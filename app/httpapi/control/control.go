@@ -255,6 +255,7 @@ func Mount(r chi.Router, d Deps) huma.API {
 	registerMyContexts(api, d, protect)
 	registerLimits(api, d, protect)
 	registerReachable(api, d, protect)
+	registerReachedBy(api, d, protect)
 	registerAccountPolicy(api, d, protect)
 	registerPolicyDuplicate(api, d, protect)
 	registerPlanIssues(api, d, protect)

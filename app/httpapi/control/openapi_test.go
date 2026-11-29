@@ -89,6 +89,7 @@ func TestControlOpenAPI(t *testing.T) {
 			{"APIErrorBody", "refusal", []string{"model_not_allowed", "host_not_reachable", "no_capacity"}},
 			{"BudgetSpec", "period", []string{"day", "week", "month"}},
 			{"BudgetSpec", "mode", []string{"hard", "alert"}},
+			{"ReachedByHop", "kind", []string{"owner", "policy", "pool", "share", "everyCredential", "credential", "account", "budget", "rateLimit"}},
 		} {
 			if got := enumOf(t, doc, tc.schema, tc.prop); !slices.Equal(got, tc.want) {
 				t.Errorf("%s.%s enum = %v, want %v", tc.schema, tc.prop, got, tc.want)
@@ -107,6 +108,9 @@ func TestControlOpenAPI(t *testing.T) {
 			for _, p := range []string{"", "/{ref}", "/by-id/{id}", "/by-id/{id}/references", "/by-id/{id}/detach"} {
 				want = append(want, "/"+kind+p)
 			}
+		}
+		for _, kind := range []string{"host-keys", "accounts", "pools", "policies", "budgets", "rate-limits"} {
+			want = append(want, "/"+kind+"/{ref}/reached-by")
 		}
 		for _, p := range want {
 			if _, ok := paths[p]; !ok {
