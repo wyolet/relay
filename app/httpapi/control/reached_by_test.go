@@ -268,6 +268,31 @@ func TestReachedBy_BudgetAndRateLimit(t *testing.T) {
 	}})
 }
 
+// A lane reaching a keyless host through its pool's anonymous slot is not listed for a key elsewhere, and is for the pool.
+func TestReachedBy_KeylessHost(t *testing.T) {
+	w := &plantest.World{}
+	h, keyless := w.Host("host-a", "http://a.example"), w.Host("ollama", "http://ollama.example")
+	keyless.Spec.NoAuth = true
+	p := w.Project(w.Team())
+	viaPool, byOwnership := w.ServiceAccount(p), w.ServiceAccount(p)
+	viaPool.Meta.DisplayName, byOwnership.Meta.DisplayName = "a-bot", "b-bot"
+	k := w.Credential(h, nil, scopeOwner(meta.OwnerProject, p.Meta.ID), "sk-p")
+	pl := w.Pool(keyless)
+	pl.Meta.Owner = scopeOwner(meta.OwnerProject, p.Meta.ID)
+	pol := w.Policy("local", policy.Spec{PoolIDs: []string{pl.Meta.ID}})
+	pol.Meta.Owner = pl.Meta.Owner
+	w.BindPolicy(pol, w.ServiceAccountAccount(viaPool))
+	hd := reachedByHarness(t, w, authz.AlwaysAllowAuthenticated{})
+
+	wantReachedBy(t, hd, "/host-keys/"+k.Meta.ID+"/reached-by", ReachedBy{Lanes: []ReachedByLane{
+		saLane(w, byOwnership, everyCredential, projectHop(p), rowHop(plan.HopCredential, k.Meta)),
+	}})
+	wantReachedBy(t, hd, "/pools/"+pl.Meta.ID+"/reached-by", ReachedBy{Lanes: []ReachedByLane{
+		saLane(w, viaPool, rowHop(plan.HopPolicy, pol.Meta), rowHop(plan.HopPool, pl.Meta)),
+	}})
+	wantReachedBy(t, hd, "/accounts/"+w.ServiceAccountAccount(viaPool).Meta.ID+"/reached-by", ReachedBy{Lanes: []ReachedByLane{saLane(w, viaPool)}})
+}
+
 func TestReachedBy_UnknownRefAndEmptyLists(t *testing.T) {
 	f := newChain(t)
 	hd := reachedByHarness(t, f.w, reachAuthz{hidden: scopeOwner(meta.OwnerTeam, f.tm.Meta.ID)})
