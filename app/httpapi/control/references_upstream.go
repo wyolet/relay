@@ -52,7 +52,7 @@ func sharesFrom(ctx context.Context, d Deps, id string) ([]referenceItem, error)
 	}
 	for _, a := range accounts {
 		if a.Spec.SourceAccountID == id {
-			out = append(out, referenceItem{Kind: "account", ID: a.Meta.ID, Name: a.Meta.Name, Via: "spec.sourceAccountId", owner: a.Meta.Owner, detachable: true, shownToSharer: sharer})
+			out = append(out, referenceItem{Kind: "account", ID: a.Meta.ID, Name: a.Meta.Name, Via: "spec.sourceAccountId", owner: a.Meta.Owner, Detachable: true, shownToSharer: sharer})
 		}
 	}
 	return out, nil

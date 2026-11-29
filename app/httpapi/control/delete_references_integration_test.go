@@ -373,6 +373,53 @@ func TestDeleteLinkedRows_ReportsThePolicies(t *testing.T) {
 	}
 }
 
+type wantReference struct {
+	kind, via          string
+	blocks, detachable bool
+}
+
+// wantReferences asserts GET references as the admin token answers exactly want, in order.
+func (f policyDeleteFixture) wantReferences(t *testing.T, plural, id string, want ...wantReference) {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodGet, "/"+plural+"/by-id/"+id+"/references", nil)
+	req.Header.Set("Authorization", "Bearer test-admin-token")
+	w := httptest.NewRecorder()
+	f.handler.ServeHTTP(w, req)
+	wantStatus(t, w, http.StatusOK)
+	var body struct {
+		Items []referenceItem `json:"items"`
+	}
+	must(t, "decode "+plural+" references", json.Unmarshal(w.Body.Bytes(), &body))
+	got := make([]wantReference, len(body.Items))
+	for i, it := range body.Items {
+		got[i] = wantReference{it.Kind, it.Via, it.Blocks, it.Detachable}
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("%s references = %+v, want %+v: %s", plural, got, want, w.Body)
+	}
+	if strings.Contains(w.Body.String(), `"deleted"`) {
+		t.Fatalf("%s references carry deleted for rows that stay: %s", plural, w.Body)
+	}
+}
+
+// References say which rows refuse a delete: a link the delete takes does not, a blocker detach can release does until detached, and a row that cannot let go always does.
+func TestReferences_SayWhichRowsBlock(t *testing.T) {
+	f, ctx := newPolicyDeleteFixture(t)
+
+	pl := &pool.Pool{Meta: meta.Metadata{ID: meta.NewID(), Name: "linked-pool", Owner: meta.Owner{Kind: meta.OwnerSystem}}, Spec: pool.Spec{HostID: f.host.Meta.ID}}
+	must(t, "upsert pool", f.stores.Pool.Upsert(ctx, pl))
+	linking := &policy.Policy{Meta: meta.Metadata{ID: meta.NewID(), Name: "linking", Owner: f.projectOwner()}, Spec: policy.Spec{PoolIDs: []string{pl.Meta.ID}}}
+	must(t, "upsert policy", f.stores.Policy.Upsert(ctx, linking))
+	f.wantReferences(t, "pools", pl.Meta.ID, wantReference{"policy", "spec.poolIds", false, false})
+
+	m := f.model(t, ctx, "priced-model", f.provider(t, ctx, "pricing-vendor").Meta.ID)
+	used := f.pricing(t, ctx, "used-pricing", m.Meta.ID)
+	f.hostBinding(t, ctx, "priced-binding", m.Meta.ID, used.Meta.ID)
+	f.wantReferences(t, "pricings", used.Meta.ID, wantReference{"host-binding", "spec.pricingId", true, true})
+
+	f.wantReferences(t, "teams", f.proj.Spec.TeamID, wantReference{"project", "spec.teamId", true, false})
+}
+
 // A policy in a project alice can't see loses its link to her rate limit
 // too; the answer counts it but never names it.
 func TestDeleteRateLimit_HiddenLinkIsCountedWithoutItsName(t *testing.T) {

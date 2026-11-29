@@ -86,7 +86,7 @@ func (d Deps) releaseShare(ctx context.Context, it referenceItem) ([]releasedRow
 	out := []releasedRow{{item: it, action: "accounts.delete", fields: []string{audit.AnyField}}}
 	for _, c := range revokeItems(changes) {
 		action := authz.Plural(c.Kind) + ".update"
-		if c.deleted {
+		if c.Deleted {
 			action = authz.Plural(c.Kind) + ".delete"
 		}
 		out = append(out, releasedRow{item: c, action: action, fields: []string{c.Via}})

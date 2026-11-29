@@ -80,7 +80,7 @@ func (d Deps) shareStores() share.Stores {
 func revokeItems(changes []share.Change) []referenceItem {
 	out := make([]referenceItem, 0, len(changes))
 	for _, c := range changes {
-		out = append(out, referenceItem{Kind: c.Kind, ID: c.ID, Name: c.Name, Via: c.Field, owner: c.Owner, deleted: c.Deleted})
+		out = append(out, referenceItem{Kind: c.Kind, ID: c.ID, Name: c.Name, Via: c.Field, owner: c.Owner, Deleted: c.Deleted})
 	}
 	return out
 }
@@ -94,7 +94,7 @@ func (d Deps) revokedLinks(ctx context.Context, changes []share.Change) *dropped
 	dl := &droppedLinks{groups: groupBlockers(ctx, d.Authz, items)}
 	for _, it := range items {
 		action := authz.Plural(it.Kind) + ".update"
-		if it.deleted {
+		if it.Deleted {
 			action = authz.Plural(it.Kind) + ".delete"
 		}
 		dl.rows = append(dl.rows, audit.Row{Action: action, Fields: []string{it.Via}, Resource: d.auditResource(it.Kind, it.ID, it.Name, it.owner)})

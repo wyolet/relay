@@ -80,12 +80,12 @@ func groupBlockers(ctx context.Context, a authz.Authorizer, items []referenceIte
 	groups := []blockerGroup{}
 	at := map[kindField]int{}
 	for _, it := range items {
-		k := kindField{it.Kind, it.Via, it.detachable, it.deleted}
+		k := kindField{it.Kind, it.Via, it.Detachable, it.Deleted}
 		i, ok := at[k]
 		if !ok {
 			i = len(groups)
 			at[k] = i
-			groups = append(groups, blockerGroup{Kind: it.Kind, Field: it.Via, Detachable: it.detachable, Deleted: it.deleted, Items: []blockerItem{}})
+			groups = append(groups, blockerGroup{Kind: it.Kind, Field: it.Via, Detachable: it.Detachable, Deleted: it.Deleted, Items: []blockerItem{}})
 		}
 		g := &groups[i]
 		g.Count++
