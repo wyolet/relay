@@ -33,21 +33,19 @@ import (
 )
 
 type referenceItem struct {
-	Kind string `json:"kind" doc:"Kind of the referencing row: an API singular (policy, host-key, role-binding, …), or overlay, settings, user."`
-	ID   string `json:"id"   doc:"Resource id."`
-	Name string `json:"name" doc:"Resource slug."`
-	Via  string `json:"via"  doc:"Field path on the referencing row that points at the target."`
+	Kind       string `json:"kind"              doc:"Kind of the referencing row: an API singular (policy, host-key, role-binding, …), or overlay, settings, user."`
+	ID         string `json:"id"                doc:"Resource id."`
+	Name       string `json:"name"              doc:"Resource slug."`
+	Via        string `json:"via"               doc:"Field path on the referencing row that points at the target."`
+	Blocks     bool   `json:"blocks"            doc:"A delete of the target refuses while this row references it; false for a link the delete takes without refusing."`
+	Detachable bool   `json:"detachable"        doc:"The row can let go of the target (POST …/detach does it); otherwise reassign or delete it first."`
+	Deleted    bool   `json:"deleted,omitempty" doc:"The row goes with the target instead of letting go of it, such as a policy binding left with no account when a share is revoked."`
 
 	// owner is the referencing row's provenance, carried for scoping only
 	// (never serialized).
 	owner meta.Owner
-	// detachable marks an optional field or a list entry: the referencing row
-	// stays valid without the target, so it can let go instead of blocking.
-	detachable bool
 	// shownToSharer names an account shared from the target to whoever asks about the target: they may share it, so they see its shares.
 	shownToSharer bool
-	// deleted marks a row that went with the target rather than letting go of it.
-	deleted bool
 }
 
 // listedTo reports whether the caller is shown it by name.
@@ -57,7 +55,7 @@ func (it referenceItem) listedTo(ctx context.Context, a authz.Authorizer) bool {
 
 type referencesOutput struct {
 	Body struct {
-		Items []referenceItem `json:"items" doc:"Rows the caller may see that reference the target, including links a delete would take without refusing."`
+		Items []referenceItem `json:"items" doc:"Rows the caller may see that reference the target, including links a delete would take without refusing. A delete refuses while any item blocks; a blocking item that is detachable can be let go with POST …/detach."`
 	}
 }
 
@@ -111,6 +109,9 @@ func registerReferences(api huma.API, d Deps, protect huma.Middlewares) {
 			items, err := scan(ctx, d, in.ID)
 			if err != nil {
 				return nil, huma.Error500InternalServerError(err.Error())
+			}
+			for i := range items {
+				items[i].Blocks = true
 			}
 			// Links a delete would take without refusing are references too.
 			if dropped, ok := droppedLinkScans[singular]; ok {
@@ -278,7 +279,7 @@ func scanModelRefs(ctx context.Context, d Deps, id string) ([]referenceItem, err
 				// targetModels needs at least one entry: a pricing can let go
 				// of this model only while it prices another.
 				out = append(out, referenceItem{Kind: "pricing", ID: p.Meta.ID, Name: p.Meta.Name, Via: "spec.targetModels", owner: p.Meta.Owner,
-					detachable: len(p.Spec.TargetModelIDs) > 1})
+					Detachable: len(p.Spec.TargetModelIDs) > 1})
 				break
 			}
 		}
@@ -318,7 +319,7 @@ func scanPricingRefs(ctx context.Context, d Deps, id string) ([]referenceItem, e
 	}
 	for _, b := range bindings {
 		if b.Spec.PricingID == id {
-			out = append(out, referenceItem{Kind: "host-binding", ID: b.Meta.ID, Name: b.Meta.Name, Via: "spec.pricingId", owner: b.Meta.Owner, detachable: true})
+			out = append(out, referenceItem{Kind: "host-binding", ID: b.Meta.ID, Name: b.Meta.Name, Via: "spec.pricingId", owner: b.Meta.Owner, Detachable: true})
 		}
 	}
 	return out, nil
@@ -558,7 +559,7 @@ func scanBindingSubjects(ctx context.Context, d Deps, subject rolebinding.Subjec
 	for _, b := range rbs {
 		if namesSubject(b.Spec.Subjects, want) {
 			out = append(out, referenceItem{Kind: "role-binding", ID: b.Meta.ID, Name: b.Meta.Name, Via: "spec.subjects", owner: b.Meta.Owner,
-				detachable: len(b.Spec.Subjects) > 1})
+				Detachable: len(b.Spec.Subjects) > 1})
 		}
 	}
 	return out, nil
@@ -577,7 +578,7 @@ func bindingsHolding(ctx context.Context, d Deps, accountID string) ([]reference
 	for _, b := range pbs {
 		if slices.Contains(b.Spec.AccountIDs, accountID) {
 			out = append(out, referenceItem{Kind: "policy-binding", ID: b.Meta.ID, Name: b.Meta.Name, Via: "spec.accountIds", owner: b.Meta.Owner,
-				detachable: len(b.Spec.AccountIDs) > 1})
+				Detachable: len(b.Spec.AccountIDs) > 1})
 		}
 	}
 	return out, nil
@@ -625,7 +626,7 @@ func scanRoleRefs(ctx context.Context, d Deps, id string) ([]referenceItem, erro
 	}
 	for _, u := range users {
 		if u.HasRole(r.Meta.Name) {
-			out = append(out, referenceItem{Kind: "user", ID: u.ID, Name: u.Username, Via: "roles", owner: meta.Global, detachable: true})
+			out = append(out, referenceItem{Kind: "user", ID: u.ID, Name: u.Username, Via: "roles", owner: meta.Global, Detachable: true})
 		}
 	}
 	return out, nil

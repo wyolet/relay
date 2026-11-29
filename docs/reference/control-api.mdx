@@ -105,6 +105,8 @@ POST /api/{plural}/by-id/{id}/detach       clear every reference to this row the
 
 Available for `providers`, `hosts`, `models`, `pricings`, `policies`, `host-keys`, `rate-limits`, `teams`, `projects`, `service-accounts`, `groups`, `roles`, `accounts`, `pools` and `budgets`. For a pool, budget, rate limit or host key, `references` also lists the links a delete would take. Detach deletes nothing.
 
+Each `references` item carries `blocks` and `detachable`. A delete answers `409` while any item has `blocks: true`; a link the delete would take has `blocks: false`. A blocking item with `detachable: true` can be released with `detach`; one with `detachable: false` has to be reassigned or deleted first.
+
 ### Host keys
 
 ```

@@ -163,7 +163,7 @@ func (d Deps) releaseAll(ctx context.Context, t detachTarget) ([]releasedRow, []
 	}
 	var released []releasedRow
 	for _, it := range callerLast(ctx, items) {
-		if !it.detachable {
+		if !it.Detachable {
 			continue
 		}
 		if it.Kind == "account" && it.Via == "spec.sourceAccountId" {
