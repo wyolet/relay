@@ -1,8 +1,8 @@
 -- 000049: an account names its policy (accounts.policy_id); policy bindings go.
 --
--- A policy an account names cannot be deleted (ON DELETE RESTRICT). Each account takes the policy of the binding that held it; a disabled binding governed nothing, so its accounts get none. A binding's owner scope is not kept: setting an account's policy is an update on the account.
+-- A policy an account names cannot be deleted, unless the same statement deletes the account too (the default NO ACTION, checked at the end of the statement). Each account takes the policy of the binding that held it; a disabled binding governed nothing, so its accounts get none. A binding's owner scope is not kept: setting an account's policy is an update on the account.
 
-ALTER TABLE accounts ADD COLUMN IF NOT EXISTS policy_id TEXT REFERENCES policies(id) ON DELETE RESTRICT;
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS policy_id TEXT REFERENCES policies(id);
 CREATE INDEX IF NOT EXISTS accounts_policy_idx ON accounts (policy_id);
 
 UPDATE accounts a SET policy_id = b.policy_id
