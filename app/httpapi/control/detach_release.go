@@ -10,6 +10,7 @@ import (
 
 	"github.com/wyolet/relay/app/audit"
 	"github.com/wyolet/relay/app/authz"
+	"github.com/wyolet/relay/app/refcheck"
 	"github.com/wyolet/relay/app/rolebinding"
 	"github.com/wyolet/relay/app/settings"
 	"github.com/wyolet/relay/app/share"
@@ -23,31 +24,68 @@ import (
 // was, when the caller may not update the row or the row would not be valid
 // without t; an error aborts the whole detach.
 func (d Deps) release(ctx context.Context, it referenceItem, t detachTarget) (*releasedRow, error) {
+	e := d.referenceEdit(it.Kind, t.gone())
+	if e == nil {
+		return nil, nil
+	}
+	return e.apply(ctx, d, it)
+}
+
+// goneRows matches the rows a referencing row lets go of: by id, as a role binding subject, and as a role an account holds by name.
+type goneRows struct {
+	id      func(string) bool
+	subject func(rolebinding.Subject) bool
+	role    func(name string) bool
+}
+
+func (t detachTarget) gone() goneRows {
+	return goneRows{id: is(t.id), subject: t.isSubject, role: is(t.name)}
+}
+
+// editRefusal is why a referencing row cannot let go: "" when it can.
+type editRefusal string
+
+const (
+	// editLeftEmpty: the row would hold no entry, or not be valid, without what it lets go of.
+	editLeftEmpty editRefusal = "left_empty"
+	// editNotPermitted: the caller may not see or update the row, or its update's guard refuses.
+	editNotPermitted editRefusal = "not_permitted"
+)
+
+// referenceEditor lets one referencing row go of what it was built for, through the checks the row's own update runs.
+type referenceEditor interface {
+	apply(ctx context.Context, d Deps, it referenceItem) (*releasedRow, error)
+	// refusal runs every check apply runs and writes nothing.
+	refusal(ctx context.Context, d Deps, it referenceItem) (editRefusal, error)
+}
+
+// referenceEdit is the edit that lets a row of kind go of the rows gone matches; nil for a kind whose references are not edited away.
+func (d Deps) referenceEdit(kind string, gone goneRows) referenceEditor {
 	s := d.Stores
-	switch it.Kind {
+	switch kind {
 	case "pricing":
 		return rowEdit[pricing.Pricing]{
 			plural: "pricings", store: s.Pricing, validate: (*pricing.Pricing).Validate,
 			metaOf: func(p *pricing.Pricing) *meta.Metadata { return &p.Meta },
-			drop:   func(p *pricing.Pricing) bool { return dropKeepingOne(&p.Spec.TargetModelIDs, is(t.id)) },
-		}.apply(ctx, d, it)
+			drop:   func(p *pricing.Pricing) bool { return dropKeepingOne(&p.Spec.TargetModelIDs, gone.id) },
+		}
 	case "host-binding":
 		return rowEdit[binding.Binding]{
 			plural: "host-bindings", store: s.Binding, validate: (*binding.Binding).Validate,
 			metaOf: func(b *binding.Binding) *meta.Metadata { return &b.Meta },
-			drop:   func(b *binding.Binding) bool { return clearID(&b.Spec.PricingID, t.id) },
-		}.apply(ctx, d, it)
+			drop:   func(b *binding.Binding) bool { return clearMatching(&b.Spec.PricingID, gone.id) },
+		}
 	case "role-binding":
 		return rowEdit[rolebinding.RoleBinding]{
 			plural: "role-bindings", store: s.RoleBinding, guard: guardRoleBinding(d),
 			validate: func(b *rolebinding.RoleBinding) error { b.StampOwner(); return b.Validate() },
 			metaOf:   func(b *rolebinding.RoleBinding) *meta.Metadata { return &b.Meta },
-			drop:     func(b *rolebinding.RoleBinding) bool { return dropKeepingOne(&b.Spec.Subjects, t.isSubject) },
-		}.apply(ctx, d, it)
+			drop:     func(b *rolebinding.RoleBinding) bool { return dropKeepingOne(&b.Spec.Subjects, gone.subject) },
+		}
 	case "user":
-		return d.releaseRole(ctx, it, t)
+		return roleEdit{gone: gone.role}
 	}
-	return nil, nil
+	return nil
 }
 
 // releaseShare revokes an account shared from the target, as its own delete does: by a caller who may share the real account or delete in the receiver's scope, always going through. It returns the share and every row the revoke changed.
@@ -100,32 +138,9 @@ func (e rowEdit[T]) valid(v *T) bool {
 }
 
 func (e rowEdit[T]) apply(ctx context.Context, d Deps, it referenceItem) (*releasedRow, error) {
-	existing, err := e.store.Get(ctx, it.ID)
-	if err != nil || existing == nil {
-		return nil, err
-	}
-	m := e.metaOf(existing)
-	if !visibleTo(ctx, d.Authz, it.Kind, it.ID, m.Owner) {
-		return nil, nil
-	}
-	if err := d.Authz.Authorize(ctx, e.plural+".update", authz.Resource{Kind: it.Kind, ID: it.ID, Owner: &m.Owner}); err != nil {
-		return nil, failOrKeep(mapAuthzErr(err))
-	}
-	if !editAllowed(d.Catalog, it.Kind, m.GovernedOwnerKind(), authz.IsAdmin(ctx)) {
-		return nil, nil // left in place: reported as a remaining blocker
-	}
-	// A second copy to edit, so existing stays the before-image for the audit diff.
-	next, err := e.store.Get(ctx, it.ID)
-	if err != nil || next == nil {
-		return nil, err
-	}
-	if !e.drop(next) || !e.valid(next) {
-		return nil, nil // left in place: reported as a remaining blocker
-	}
-	if e.guard != nil {
-		if err := e.guard(ctx, "update", existing, next); err != nil {
-			return nil, failOrKeep(mapGuardErr(err))
-		}
+	existing, next, refused, err := e.prepare(ctx, d, it)
+	if err != nil || refused != "" || existing == nil {
+		return nil, err // a refused row is left in place: reported as a remaining blocker
 	}
 	e.metaOf(next).Dirty = true
 	if err := e.store.Upsert(ctx, next); err != nil {
@@ -134,16 +149,72 @@ func (e rowEdit[T]) apply(ctx context.Context, d Deps, it referenceItem) (*relea
 	return &releasedRow{item: it, action: e.plural + ".update", fields: audit.DiffFields(existing, next)}, nil
 }
 
-// releaseRole drops the role from an account through the account's own
-// update, so its admin-only and last-admin guards decide. Sessions are ended
-// by the caller once the transaction commits.
-func (d Deps) releaseRole(ctx context.Context, it referenceItem, t detachTarget) (*releasedRow, error) {
+func (e rowEdit[T]) refusal(ctx context.Context, d Deps, it referenceItem) (editRefusal, error) {
+	_, _, refused, err := e.prepare(ctx, d, it)
+	return refused, err
+}
+
+// prepare reads the row twice, so existing stays the before-image for the audit diff, and returns next with the target dropped once every check passed; existing is nil for a row no longer stored.
+func (e rowEdit[T]) prepare(ctx context.Context, d Deps, it referenceItem) (existing, next *T, refused editRefusal, err error) {
+	existing, err = e.store.Get(ctx, it.ID)
+	if err != nil || existing == nil {
+		return nil, nil, "", err
+	}
+	next, err = e.store.Get(ctx, it.ID)
+	if err != nil || next == nil {
+		return nil, nil, "", err
+	}
+	if !e.drop(next) || !e.valid(next) {
+		return existing, nil, editLeftEmpty, nil
+	}
+	m := e.metaOf(existing)
+	if !visibleTo(ctx, d.Authz, it.Kind, it.ID, m.Owner) {
+		return existing, nil, editNotPermitted, nil
+	}
+	if err := d.Authz.Authorize(ctx, e.plural+".update", authz.Resource{Kind: it.Kind, ID: it.ID, Owner: &m.Owner}); err != nil {
+		return existing, nil, editNotPermitted, failOrKeep(mapAuthzErr(err))
+	}
+	if !editAllowed(d.Catalog, it.Kind, m.GovernedOwnerKind(), authz.IsAdmin(ctx)) {
+		return existing, nil, editNotPermitted, nil
+	}
+	if e.guard != nil {
+		if err := e.guard(ctx, "update", existing, next); err != nil {
+			return existing, nil, editNotPermitted, failOrKeep(mapGuardErr(err))
+		}
+	}
+	return existing, next, "", nil
+}
+
+// roleEdit drops the roles gone matches from an account.
+type roleEdit struct {
+	gone func(name string) bool
+}
+
+func (e roleEdit) apply(ctx context.Context, d Deps, it referenceItem) (*releasedRow, error) {
+	return d.releaseRole(ctx, it, e.gone)
+}
+
+// refusal asks what updateUser asks before it writes a change of roles: the update grant and an admin.
+func (e roleEdit) refusal(ctx context.Context, d Deps, it referenceItem) (editRefusal, error) {
+	if err := d.Authz.Authorize(ctx, "users.update", userResource(it.ID)); err != nil {
+		return editNotPermitted, failOrKeep(mapAuthzErr(err))
+	}
+	if admin := refcheck.RequireAdmin(ctx, d.Authz, "changing roles") == nil; admin {
+		return "", nil
+	}
+	return editNotPermitted, nil
+}
+
+// releaseRole drops the roles gone matches from an account through the
+// account's own update, so its admin-only and last-admin guards decide.
+// Sessions are ended by the caller once the transaction commits.
+func (d Deps) releaseRole(ctx context.Context, it referenceItem, gone func(name string) bool) (*releasedRow, error) {
 	u, err := d.Users.Get(ctx, it.ID)
 	if err != nil || u == nil {
 		return nil, err
 	}
 	roles := u.Roles
-	if !dropEntries(&roles, is(t.name)) {
+	if !dropEntries(&roles, gone) {
 		return nil, nil
 	}
 	in := &userUpdateInput{ID: u.ID}
@@ -179,9 +250,9 @@ func (t detachTarget) isSubject(s rolebinding.Subject) bool {
 	return s.Key() == want.Key()
 }
 
-// clearID empties ref when it names id.
-func clearID(ref *string, id string) bool {
-	if *ref != id {
+// clearMatching empties ref when match selects it.
+func clearMatching(ref *string, match func(string) bool) bool {
+	if *ref == "" || !match(*ref) {
 		return false
 	}
 	*ref = ""

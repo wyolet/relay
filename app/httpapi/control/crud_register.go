@@ -43,12 +43,13 @@ func registerCRUD(api huma.API, d Deps, protect huma.Middlewares) kindIndex {
 	dk := newDirectoryKinds(d, newDirectoryOps(d))
 	c := refs(d)
 
+	tc := teamChecks(d)
 	rows.add(registerKind[team.Team](
-		api, "teams", "team", dk.teams, d.Authz, tmeta,
-		func(t *team.Team) error { return t.Validate() },
+		api, tc.plural, tc.singular, dk.teams, d.Authz, tmeta,
+		tc.validate,
 		meta.OwnerOrganization,
 		listScanResolver(d.Stores.Team, tmeta),
-		nil,
+		tc.guard,
 		nil,
 		nil,
 		d.refuseInUse,
@@ -60,12 +61,13 @@ func registerCRUD(api huma.API, d Deps, protect huma.Middlewares) kindIndex {
 		nil,
 	))
 
+	projc := projectChecks(d)
 	rows.add(registerKind[project.Project](
-		api, "projects", "project", dk.projects, d.Authz, projmeta,
-		func(p *project.Project) error { return p.Validate() },
+		api, projc.plural, projc.singular, dk.projects, d.Authz, projmeta,
+		projc.validate,
 		meta.OwnerTeam,
 		listScanResolver(d.Stores.Project, projmeta),
-		guardProject(d),
+		projc.guard,
 		nil,
 		nil,
 		d.refuseInUse,
@@ -95,12 +97,13 @@ func registerCRUD(api huma.API, d Deps, protect huma.Middlewares) kindIndex {
 		nil,
 	))
 
+	gc := groupChecks(d)
 	rows.add(registerKind[group.Group](
-		api, "groups", "group", dk.groups, d.Authz, gmeta,
-		func(g *group.Group) error { return g.Validate() },
+		api, gc.plural, gc.singular, dk.groups, d.Authz, gmeta,
+		gc.validate,
 		meta.OwnerOrganization,
 		listScanResolver(d.Stores.Group, gmeta),
-		guardGroup(d),
+		gc.guard,
 		nil,
 		nil,
 		d.refuseInUse,
@@ -112,12 +115,13 @@ func registerCRUD(api huma.API, d Deps, protect huma.Middlewares) kindIndex {
 		nil,
 	))
 
+	rc := roleChecks(d)
 	rows.add(registerKind[role.Role](
-		api, "roles", "role", dk.roles, d.Authz, rolemeta,
-		func(r *role.Role) error { return r.Validate() },
+		api, rc.plural, rc.singular, dk.roles, d.Authz, rolemeta,
+		rc.validate,
 		meta.OwnerOrganization,
 		listScanResolver(d.Stores.Role, rolemeta),
-		guardRole(d),
+		rc.guard,
 		nil,
 		nil,
 		d.refuseInUse,
@@ -129,14 +133,13 @@ func registerCRUD(api huma.API, d Deps, protect huma.Middlewares) kindIndex {
 		nil,
 	))
 
+	rbc := roleBindingChecks(d)
 	rows.add(registerKind[rolebinding.RoleBinding](
-		api, "role-bindings", "role-binding", dk.roleBindings, d.Authz, rbmeta,
-		// Owner mirrors the scope exactly, so it is re-derived before the
-		// row is checked rather than in the guard that runs after.
-		func(b *rolebinding.RoleBinding) error { b.StampOwner(); return b.Validate() },
+		api, rbc.plural, rbc.singular, dk.roleBindings, d.Authz, rbmeta,
+		rbc.validate,
 		"",
 		listScanResolver(d.Stores.RoleBinding, rbmeta),
-		guardRoleBinding(d),
+		rbc.guard,
 		nil,
 		nil,
 		d.refuseInUse,
@@ -148,12 +151,13 @@ func registerCRUD(api huma.API, d Deps, protect huma.Middlewares) kindIndex {
 		nil,
 	))
 
+	pvc := providerChecks(d)
 	rows.add(registerKind[provider.Provider](
-		api, "providers", "provider", d.Stores.Provider, d.Authz, pmeta,
-		func(p *provider.Provider) error { return p.Validate() },
+		api, pvc.plural, pvc.singular, d.Stores.Provider, d.Authz, pmeta,
+		pvc.validate,
 		"",
 		listScanResolver(d.Stores.Provider, pmeta),
-		nil,
+		pvc.guard,
 		nil,
 		nil,
 		d.refuseInUse,
@@ -165,12 +169,13 @@ func registerCRUD(api huma.API, d Deps, protect huma.Middlewares) kindIndex {
 		nil,
 	))
 
+	hc := hostChecks(d)
 	rows.add(registerKind[host.Host](
-		api, "hosts", "host", d.Stores.Host, d.Authz, hmeta,
-		func(h *host.Host) error { return h.Validate() },
+		api, hc.plural, hc.singular, d.Stores.Host, d.Authz, hmeta,
+		hc.validate,
 		"",
 		listScanResolver(d.Stores.Host, hmeta),
-		nil,
+		hc.guard,
 		enrichHostStatus(d),
 		enrichHostStatusAll(d),
 		d.refuseInUse,
@@ -182,12 +187,13 @@ func registerCRUD(api huma.API, d Deps, protect huma.Middlewares) kindIndex {
 		nil,
 	))
 
+	mc := modelChecks(d)
 	rows.add(registerKind[model.Model](
-		api, "models", "model", d.Stores.Model, d.Authz, mmeta,
-		func(m *model.Model) error { return m.Validate() },
+		api, mc.plural, mc.singular, d.Stores.Model, d.Authz, mmeta,
+		mc.validate,
 		"",
 		listScanResolver(d.Stores.Model, mmeta),
-		nil,
+		mc.guard,
 		nil,
 		nil,
 		d.refuseInUse,
@@ -199,12 +205,13 @@ func registerCRUD(api huma.API, d Deps, protect huma.Middlewares) kindIndex {
 		nil,
 	))
 
+	hkc := hostKeyChecks(d)
 	rows.add(registerKind[hostkey.HostKey](
-		api, "host-keys", "host-key", d.Stores.HostKey, d.Authz, kmeta,
-		func(k *hostkey.HostKey) error { return k.Validate() },
+		api, hkc.plural, hkc.singular, d.Stores.HostKey, d.Authz, kmeta,
+		hkc.validate,
 		meta.OwnerUser,
 		listScanResolver(d.Stores.HostKey, kmeta),
-		guardHostKey(d),
+		hkc.guard,
 		enrichHostKeyPolicies(d),
 		enrichHostKeyPoliciesAll(d),
 		d.refuseInUse,
@@ -254,12 +261,13 @@ func registerCRUD(api huma.API, d Deps, protect huma.Middlewares) kindIndex {
 		}},
 	))
 
+	prc := pricingChecks(d)
 	rows.add(registerKind[pricing.Pricing](
-		api, "pricings", "pricing", d.Stores.Pricing, d.Authz, prmeta,
-		func(p *pricing.Pricing) error { return p.Validate() },
+		api, prc.plural, prc.singular, d.Stores.Pricing, d.Authz, prmeta,
+		prc.validate,
 		"",
 		listScanResolver(d.Stores.Pricing, prmeta),
-		nil,
+		prc.guard,
 		nil,
 		nil,
 		d.refuseInUse,
@@ -271,12 +279,13 @@ func registerCRUD(api huma.API, d Deps, protect huma.Middlewares) kindIndex {
 		nil,
 	))
 
+	bc := bindingChecks(d)
 	rows.add(registerKind[binding.Binding](
-		api, "host-bindings", "host-binding", d.Stores.Binding, d.Authz, bmeta,
-		func(b *binding.Binding) error { return b.Validate() },
+		api, bc.plural, bc.singular, d.Stores.Binding, d.Authz, bmeta,
+		bc.validate,
 		"",
 		listScanResolver(d.Stores.Binding, bmeta),
-		nil,
+		bc.guard,
 		nil,
 		nil,
 		d.refuseInUse,
@@ -291,12 +300,13 @@ func registerCRUD(api huma.API, d Deps, protect huma.Middlewares) kindIndex {
 	// keys uses a custom POST handler (registerKeyCreate) that
 	// generates the bearer plaintext server-side and returns it once. The
 	// generic CRUD POST is therefore skipped here.
+	kc := keyChecks(d)
 	rows.add(registerKind[key.Key](
-		api, "keys", "key", d.Stores.Key, d.Authz, rkmeta,
-		func(k *key.Key) error { return k.Validate() },
+		api, kc.plural, kc.singular, d.Stores.Key, d.Authz, rkmeta,
+		kc.validate,
 		meta.OwnerProject,
 		listScanResolver(d.Stores.Key, rkmeta),
-		guardKeyAccount(d),
+		kc.guard,
 		enrichKey(d),
 		enrichKeys(d),
 		d.refuseInUse,
