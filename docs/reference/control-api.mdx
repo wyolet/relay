@@ -109,11 +109,11 @@ Each `references` item carries `blocks` and `detachable`. A delete answers `409`
 ### Delete plans
 
 ```
-GET    /api/{plural}/by-id/{id}/delete-plan          what the delete takes along, changes and is blocked by
-DELETE /api/{plural}/by-id/{id}?plan=<fingerprint>   apply that plan
+GET  /api/{plural}/by-id/{id}/delete-plan   what the delete takes along, changes and is blocked by
+POST /api/{plural}/by-id/{id}/delete-plan   apply that plan: {"fingerprint": "sha256:…"}
 ```
 
-Available for every kind above, and for `keys`, `host-bindings` and `role-bindings`. Read the plan, show it, then send its `fingerprint` back with the delete:
+Available for every kind above, and for `keys`, `host-bindings` and `role-bindings`. Read the plan, show it, then post its `fingerprint` back to apply it:
 
 ```json
 {
@@ -136,7 +136,7 @@ Available for every kind above, and for `keys`, `host-bindings` and `role-bindin
 
 Every row in `deletes` passes your delete checks and every row in `changes` your update checks, as their own calls would; one that doesn't is a `not_permitted` block. Rows you may not see are counted in `deletesHidden`, `changesHidden` and `blocksHidden`, never named. A target you may not see answers `404`; one you may not delete, the answer its delete gives.
 
-`DELETE …?plan=<fingerprint>` computes the plan again in one transaction. When the fingerprint still matches and there are no blocks, it makes every change, deletes the target and every row in `deletes`, and answers `200` with the plan as applied; each row deleted or changed is audited as its own delete or update under the target's delete request. Otherwise nothing is written and it answers `409` with `plan` as it is now: `delete_plan_changed` when the fingerprint differs (rows were added, edited or removed since you read it; show the new plan and confirm again), `resource_in_use` when the plan has blocks. The fingerprint covers every row deleted or changed with its `resourceVersion`, and every block, hidden ones included. A `DELETE` without `plan` behaves as described above.
+`POST …/delete-plan` computes the plan again in one transaction. When the fingerprint still matches and there are no blocks, it makes every change, deletes the target and every row in `deletes`, and answers `200` with the plan as applied; the target's delete and each row deleted or changed are audited as their own delete or update, under this request. Otherwise nothing is written and it answers `409` with `{"error", "plan"}`, `plan` as it is now: `delete_plan_changed` when the fingerprint differs (rows were added, edited or removed since you read it; show the new plan and confirm again), `resource_in_use` when the plan has blocks. A `409` `conflict` means another change raced it; read the plan again. The fingerprint covers every row deleted or changed with its `resourceVersion`, and every block, hidden ones included. `DELETE` behaves as described above, whether or not you read a plan.
 
 ### Host keys
 
