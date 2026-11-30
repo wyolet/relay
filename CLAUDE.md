@@ -65,8 +65,7 @@ app/                       — the application: domain + composition + handlers
                              `key` is the inbound key.
   {team,project,group,
    serviceaccount,user,
-   role,rolebinding,
-   policybinding}/         — tenancy + RBAC entities, same shape
+   role,rolebinding}/      — tenancy + RBAC entities, same shape
   apply/                   — manifest plan/apply/prune; also drives the boot seed
   refcheck/                — cross-row reference rules shared by CRUD and apply
   audit/                   — control-plane audit emitter + store
@@ -494,7 +493,7 @@ DELETE /api/{plural}/by-id/{id}      delete (id-routed)
 
 Plurals: `providers`, `hosts`, `models`, `host-keys`, `rate-limits`,
 `policies`, `pricings`, `host-bindings`, `keys`, `teams`, `projects`,
-`service-accounts`, `groups`, `roles`, `role-bindings`, `policy-bindings`.
+`service-accounts`, `groups`, `roles`, `role-bindings`, `accounts`.
 
 Plus:
 
