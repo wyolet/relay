@@ -56,7 +56,7 @@ var allowedDrops = map[string][]allowedDrop{
 		annotated("canonical: Message.ID/Status/ProviderData dropped — CC", "input[message:*].id", "input[message:*].status", "input[message:*].provider_data"),
 		annotated("canonical: FilePart.FileURL dropped — a CC", userMsg+".content[input_file].file_url"),
 		annotated("canonical: FilePart.MediaType dropped — a CC", userMsg+".content[input_file*].media_type"),
-		annotated("canonical: reasoning items dropped — CC input", reasoning+".*"),
+		annotated("canonical: reasoning dropped without rules.ReasoningField — CC", reasoning+".*"),
 		annotated("canonical: Reasoning.BudgetTokens dropped — Chat Completions", opts+".reasoning.budget_tokens"),
 		annotated("canonical: Reasoning.Summary dropped — Chat Completions", opts+".reasoning.summary"),
 		annotated("canonical: TopK dropped — Chat Completions", opts+".sampling.top_k"),
