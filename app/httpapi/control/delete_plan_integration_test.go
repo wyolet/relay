@@ -191,6 +191,29 @@ func TestDeletePlan(t *testing.T) {
 			},
 		},
 		{
+			name: "a rate limit a policy links blocks",
+			setup: func(t *testing.T, f policyDeleteFixture, ctx context.Context) (target, planSummary) {
+				rl := f.rateLimit(t, ctx, "linked-limit", meta.Owner{Kind: meta.OwnerSystem})
+				linking := &policy.Policy{Meta: meta.Metadata{ID: meta.NewID(), Name: "linking", Owner: f.projectOwner()}, Spec: policy.Spec{RateLimits: []policy.RateLimitLink{{RateLimitID: rl.Meta.ID}}}}
+				must(t, "upsert policy", f.stores.Policy.Upsert(ctx, linking))
+				return target{"rate-limits", rl.Meta.ID, false}, planSummary{
+					Blocks: []string{"policy:linking spec.rateLimits[].rateLimitId links_rate_limit -> rate-limit:linked-limit"},
+				}
+			},
+		},
+		{
+			name: "a policy linking a deleted pool drops it",
+			setup: func(t *testing.T, f policyDeleteFixture, ctx context.Context) (target, planSummary) {
+				pl := &pool.Pool{Meta: meta.Metadata{ID: meta.NewID(), Name: "linked-pool", Owner: meta.Owner{Kind: meta.OwnerSystem}}, Spec: pool.Spec{HostID: f.host.Meta.ID}}
+				must(t, "upsert pool", f.stores.Pool.Upsert(ctx, pl))
+				linking := &policy.Policy{Meta: meta.Metadata{ID: meta.NewID(), Name: "linking", Owner: f.projectOwner()}, Spec: policy.Spec{PoolIDs: []string{pl.Meta.ID}}}
+				must(t, "upsert policy", f.stores.Policy.Upsert(ctx, linking))
+				return target{"pools", pl.Meta.ID, false}, planSummary{
+					Changes: []string{"policy:linking spec.poolIds drops_entry"},
+				}
+			},
+		},
+		{
 			name: "a pool listing other accounts too drops the deleted one",
 			setup: func(t *testing.T, f policyDeleteFixture, ctx context.Context) (target, planSummary) {
 				gone := f.providerAccount(t, ctx, "gone-org", meta.Owner{Kind: meta.OwnerSystem})

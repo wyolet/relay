@@ -24,7 +24,7 @@ func TestDeletePlanRuleFor(t *testing.T) {
 		{"account naming a policy blocks", plain, referenceItem{Kind: "account", Via: "spec.policyId"}, refRule{effect: effectBlocks, reason: blockUsesPolicy}},
 		{"policy linking a budget blocks", plain, referenceItem{Kind: "policy", Via: "spec.budgets[].budgetId"}, refRule{effect: effectBlocks, reason: blockLinksBudget}},
 		{"policy linking a rate limit blocks", plain, referenceItem{Kind: "policy", Via: "spec.rateLimits[].rateLimitId"}, refRule{effect: effectBlocks, reason: blockLinksRateLimit}},
-		{"policy linking a pool blocks", plain, referenceItem{Kind: "policy", Via: "spec.poolIds"}, refRule{effect: effectBlocks, reason: blockLinksPool}},
+		{"policy drops a pool", plain, referenceItem{Kind: "policy", Via: "spec.poolIds"}, refRule{effect: effectDropsEntry}},
 		{"settings naming a secret blocks", plain, referenceItem{Kind: "settings", Via: "auth.secretRef"}, refRule{effect: effectBlocks, reason: blockNamesSecret}},
 		{"pool drops an account", plain, referenceItem{Kind: "pool", Via: "spec.accountIds"}, refRule{effect: effectDropsEntry}},
 		{"pool drops a revoked share", shared, referenceItem{Kind: "pool", Via: "spec.accountIds"}, refRule{effect: effectDropsEntry, revoked: true}},
