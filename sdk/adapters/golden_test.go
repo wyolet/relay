@@ -49,6 +49,9 @@ var lossyRoundTrips = func() map[string]lossyRoundTrip {
 	for _, c := range []string{"service-tier", "text"} {
 		m["testdata/anthropic/"+c+" "+responseInput] = lossyRoundTrip{why: "SerializeResponse drops service_tier (annotated): the canonical tier is the serving upstream's lane name, which usage.service_tier would mislabel when another vendor served it"}
 	}
+	for _, c := range []string{"responses-text", "responses-cache-usage"} {
+		m["testdata/openai/"+c+" "+requestInput] = lossyRoundTrip{why: "SerializeRequest sends instructions as the first developer input item, since GPT-6.2 and later append top-level instructions after the input uncached; the re-parse reads that item as a positional developer message"}
+	}
 	for _, c := range []string{"tool-calls", "tool-call-ids"} {
 		m["testdata/gemini/"+c+" "+requestInput] = lossyRoundTrip{why: "SerializeRequest gives a step's unsigned first functionCall the documented skip thoughtSignature, which the re-parse reads as a signature"}
 	}

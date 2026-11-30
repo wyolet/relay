@@ -32,7 +32,15 @@ func (ResponsesTranslator) SerializeRequest(req *v1.Request) ([]byte, error) {
 	// Serialize Input as a JSON array. Hoist-flagged system items were merged
 	// into instructions by canonicalToResponsesRequest — skip them here.
 	input, _ := v1.SplitHoistedSystem(req.Input)
-	inputRaws := make([]json.RawMessage, 0, len(input))
+	inputRaws := make([]json.RawMessage, 0, len(input)+1)
+	// The instructions go out as the first input item, not top-level instructions: from GPT-6.2 on those are appended after the input and billed uncached on every request (https://developers.openai.com/api/docs/guides/prompt-caching).
+	if rreq.Instructions != "" {
+		b, err := json.Marshal(&ResponsesMessage{Role: ResponsesRoleDeveloper, Content: []ResponsesPart{&ResponsesTextPart{Text: rreq.Instructions}}})
+		if err != nil {
+			return nil, fmt.Errorf("responses serialize_request: instructions: %w", err)
+		}
+		inputRaws = append(inputRaws, b)
+	}
 	custom := newResponsesCustomLowering(req)
 	for _, item := range input {
 		ritem := responsesInputItemFromCanonical(item, custom)
@@ -54,9 +62,8 @@ func (ResponsesTranslator) SerializeRequest(req *v1.Request) ([]byte, error) {
 		Model string          `json:"model"`
 		Input json.RawMessage `json:"input"`
 
-		Instructions string               `json:"instructions,omitempty"`
-		Tools        ResponsesTools       `json:"tools,omitempty"`
-		ToolChoice   *ResponsesToolChoice `json:"tool_choice,omitempty"`
+		Tools      ResponsesTools       `json:"tools,omitempty"`
+		ToolChoice *ResponsesToolChoice `json:"tool_choice,omitempty"`
 
 		Temperature     *float64 `json:"temperature,omitempty"`
 		TopP            *float64 `json:"top_p,omitempty"`
@@ -91,7 +98,6 @@ func (ResponsesTranslator) SerializeRequest(req *v1.Request) ([]byte, error) {
 	return json.Marshal(wireReq{
 		Model:                req.Model[0],
 		Input:                inputJSON,
-		Instructions:         rreq.Instructions,
 		Tools:                rreq.Tools,
 		ToolChoice:           rreq.ToolChoice,
 		Temperature:          rreq.Temperature,

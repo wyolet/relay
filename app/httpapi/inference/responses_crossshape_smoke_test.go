@@ -89,11 +89,11 @@ func TestCrossShape_CCtoResponses_Buffered(t *testing.T) {
 	if path != "/v1/responses" {
 		t.Errorf("upstream path = %q, want /v1/responses", path)
 	}
-	// Content part types follow the role, the tool result pairs with its call by call_id, the system message becomes instructions, and reasoning stays stateless (store off, encrypted content included).
+	// Content part types follow the role, the tool result pairs with its call by call_id, the system message becomes the first developer item, and reasoning stays stateless (store off, encrypted content included).
 	wantJSON(t, "Responses request sent upstream", upReq, `{
 		"model": "test-model",
-		"instructions": "be helpful",
 		"input": [
+			{"type": "message", "role": "developer", "content": [{"type": "input_text", "text": "be helpful"}]},
 			{"type": "message", "role": "user", "content": [{"type": "input_text", "text": "weather in SF?"}]},
 			{"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "let me check", "annotations": [], "logprobs": []}]},
 			{"type": "function_call", "call_id": "call_0", "name": "get_weather", "arguments": "{}"},
