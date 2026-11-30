@@ -275,7 +275,11 @@ When params are dropped for both reasons, each reason gets its own `X-WR-Warning
 
 Start-of-conversation system instructions map to the upstream's native form: the top-level `system` field (Anthropic), `systemInstruction` (Gemini), a leading `system` message (Chat Completions), or top-level `instructions` (Responses).
 
-System messages that appear **mid-conversation** keep their position. They are never merged into the start-of-conversation system prompt, so a late instruction does not invalidate the upstream's prompt-cache prefix. Relay's canonical semantics follow the OpenAI shape here: a Chat Completions upstream gets a real `system` message in place, and a Responses upstream a `developer` input item. Where the upstream cannot take a system message there, the message is delivered in place as a user turn wholly wrapped in `<system>` markers:
+System messages that appear **mid-conversation** keep their position. They are never merged into the start-of-conversation system prompt, so a late instruction does not invalidate the upstream's prompt-cache prefix. Relay's canonical semantics follow the OpenAI shape here: a Chat Completions upstream gets a real `system` message in place, and a Responses upstream a `developer` input item.
+
+On Anthropic's API (catalog host `anthropic`, or a base URL on `api.anthropic.com`), the models that take a [mid-conversation system message](https://platform.claude.com/docs/en/build-with-claude/mid-conversation-system-messages) get one as a `role: "system"` message in place: Claude Fable 5, 5.1 and 5.2, Mythos 5, 5.1 and 5.2, Opus 4.8, Opus 5, Opus 5.5, Sonnet 5.5 and Haiku 5.5. The form depends only on the model, so a message already sent never changes form. Relay does not move the message to make it valid. Anthropic accepts it only right after a user turn or tool results, and only when an assistant turn or the end of the request follows it; anywhere else Anthropic answers 400.
+
+Where the upstream cannot take a system message there, the message is delivered in place as a user turn wholly wrapped in `<system>` markers:
 
 ```json
 {"role": "user", "content": "<system>\nFrom now on, answer in French.\n</system>"}
@@ -283,14 +287,15 @@ System messages that appear **mid-conversation** keep their position. They are n
 
 The wrapped form is used:
 
-- On Anthropic and Gemini upstreams, for every mid-conversation system message. Gemini has no system role in `contents`; recent Claude models accept a `system` message only right after a user turn and only when an assistant turn or the end of the request follows it, which depends on turns not yet sent.
+- On Gemini upstreams, for every mid-conversation system message. Gemini has no system role in `contents`.
+- On Anthropic-shape upstreams, for every model not listed above: older Claude models, Claude on Vertex AI, and the Anthropic-compatible endpoints of other providers such as MiniMax and DeepSeek.
 - On Chat Completions upstreams that reject or ignore a later system message: Alibaba DashScope, Mistral, Xiaomi MiMo, MiniMax, Google's OpenAI-compatible endpoint, and Qwen models served by Ollama. There every system message after the first message of the request is wrapped.
 
 Ollama Cloud answers a request made of system messages only with no text. A Chat Completions request to Ollama with no other turn gets its last system message repeated as a wrapped user turn at the end; the system messages themselves keep their form, so the prefix still matches once the conversation has a turn of its own.
 
 The upstream is matched by its catalog host name, else by the host in its base URL. These forms apply when Relay translates the request; a request sent in the upstream's own shape is passed through as sent.
 
-The marker round-trips on Anthropic and Gemini: a user turn that is exactly this form is restored to a system message when Relay parses the conversation back. A `<system>` tag inside longer user text is never promoted. Inbound Anthropic requests may also carry `role: "system"` messages (supported by recent Claude models); Relay accepts them and keeps them positional.
+The marker round-trips on Anthropic and Gemini: a user turn that is exactly this form is restored to a system message when Relay parses the conversation back. A `<system>` tag inside longer user text is never promoted. Inbound Anthropic requests may also carry `role: "system"` messages; Relay accepts them and keeps them positional. Translated to another shape, they take that shape's form above.
 
 A canonical system message can instead opt into full system authority with `"hoist": true`: it is merged into the upstream's start-of-conversation system form on every shape. Hoisting changes the beginning of the prompt, so it invalidates the upstream's cached prefix for that conversation. Use it for instructions that must override user content, not for routine mid-session notes.
 
