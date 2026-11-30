@@ -192,6 +192,9 @@ func TestCCSerializeRequestWithRules_UnsupportedField(t *testing.T) {
 	if _, err := (CCTranslator{}).SerializeRequestWithRules(eventRequest(), v1.WireRules{ReasoningField: "thinking"}); err == nil {
 		t.Fatal("want an error for a reasoning field CC does not define")
 	}
+	if _, err := (CCTranslator{}).SerializeRequestWithRules(eventRequest(), v1.WireRules{SystemInPlace: true, SystemAsUser: true}); err == nil {
+		t.Fatal("want an error for contradicting system rules")
+	}
 }
 
 func ccMessages(t *testing.T, req *v1.Request, rules v1.WireRules) []json.RawMessage {

@@ -11,12 +11,14 @@ import (
 // canonicalItemsToAnthropic converts canonical []v1.Item to Anthropic messages.
 // Returns also the system text merged from LEADING system/developer messages
 // (instructions that apply from the start belong in the top-level system
-// field). Mid-conversation system/developer items stay positional as
-// marker-wrapped user turns, so the cached prefix before them is untouched —
-// merging them into the system field would invalidate it. Hoist-flagged items
-// must be split off by the caller (v1.SplitHoistedSystem) before this runs.
-// cacheTTL is the request-level retention tier applied to item-anchor breakpoints.
-func canonicalItemsToAnthropic(items []v1.Item, cacheTTL string) ([]anthropicCanonMsg, string, error) {
+// field). Mid-conversation system/developer items stay positional, so the
+// cached prefix before them is untouched — merging them into the system field
+// would invalidate it: role:"system" messages where they stand when
+// systemInPlace is set, marker-wrapped user turns otherwise. Hoist-flagged
+// items must be split off by the caller (v1.SplitHoistedSystem) before this
+// runs. cacheTTL is the request-level retention tier applied to item-anchor
+// breakpoints.
+func canonicalItemsToAnthropic(items []v1.Item, cacheTTL string, systemInPlace bool) ([]anthropicCanonMsg, string, error) {
 	var msgs []anthropicCanonMsg
 	var systemParts []string
 
@@ -192,11 +194,21 @@ func canonicalItemsToAnthropic(items []v1.Item, cacheTTL string) ([]anthropicCan
 					systemParts = append(systemParts, s)
 					continue
 				}
-				// Positional system items ride as marker-wrapped user turns:
-				// works on every model, keeps position, leaves the cached
-				// prefix untouched. Real system authority is the caller's
-				// explicit choice via hoist (start-of-conversation merge,
-				// split off before this loop).
+				if systemInPlace {
+					var content any = s
+					if v.CacheConfig != nil && v.CacheConfig.Anchor {
+						content = withCacheBreakpoint(content, cacheTTL)
+					}
+					flushAssistant()
+					flushToolResults()
+					msgs = append(msgs, anthropicCanonMsg{Role: "system", Content: content})
+					continue
+				}
+				// On a model without in-place system messages they ride as
+				// marker-wrapped user turns: accepted everywhere, keeps
+				// position, leaves the cached prefix untouched. Real system
+				// authority there is the caller's explicit choice via hoist
+				// (start-of-conversation merge, split off before this loop).
 				var content any = v1.WrapSystemMarker(s)
 				if v.CacheConfig != nil && v.CacheConfig.Anchor {
 					content = withCacheBreakpoint(content, cacheTTL)

@@ -19,6 +19,9 @@ func (CCTranslator) SerializeRequestWithRules(req *v1.Request, rules v1.WireRule
 	default:
 		return nil, fmt.Errorf("cc serialize_request: unsupported reasoning field %q", rules.ReasoningField)
 	}
+	if rules.SystemInPlace && rules.SystemAsUser {
+		return nil, fmt.Errorf("cc serialize_request: wire rules SystemInPlace and SystemAsUser contradict")
+	}
 	if len(req.Model) == 0 {
 		return nil, fmt.Errorf("cc serialize_request: model is required")
 	}

@@ -8,10 +8,12 @@ import (
 )
 
 // Mid-conversation system messages: canonical system/developer items that
-// appear after conversation content stay positional as user turns wrapped in
-// the canonical marker (v1.WrapSystemMarker) — works on every model and keeps
-// the cached prefix untouched. Callers opt into real system authority per
-// item via hoist (merged into the top-level system field at serialization).
+// appear after conversation content stay positional — role:"system" messages
+// under v1.WireRules.SystemInPlace, for the models that take them, else user
+// turns wrapped in the canonical marker (v1.WrapSystemMarker), which every
+// model accepts. Either keeps the cached prefix untouched. Callers opt into
+// start-of-conversation authority per item via hoist (merged into the
+// top-level system field at serialization).
 // Inbound role:system wire messages parse to positional canonical system
 // items; marker-wrapped user turns parse back to system items too, so the
 // marker never surfaces as user text on replay.
