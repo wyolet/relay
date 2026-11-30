@@ -273,15 +273,24 @@ When params are dropped for both reasons, each reason gets its own `X-WR-Warning
 
 ## System messages
 
-Start-of-conversation system instructions map to the upstream's native form: the top-level `system` field (Anthropic), `systemInstruction` (Gemini), or a leading `system` message (OpenAI-compatible).
+Start-of-conversation system instructions map to the upstream's native form: the top-level `system` field (Anthropic), `systemInstruction` (Gemini), a leading `system` message (Chat Completions), or a leading `developer` input item (Responses). Responses requests carry no top-level `instructions`: from GPT-6.2 on the API appends those after the input and bills them uncached on every request.
 
-System messages that appear **mid-conversation** keep their position. They are never merged into the start-of-conversation system prompt, so a late instruction does not invalidate the upstream's prompt-cache prefix. Relay's canonical semantics follow the OpenAI shape here: on OpenAI-compatible upstreams the message is sent as a real `system` turn in place. Anthropic and Gemini upstreams cannot express that on every model, so there the message is delivered in place as a user turn wholly wrapped in `<system>` markers:
+System messages that appear **mid-conversation** keep their position. They are never merged into the start-of-conversation system prompt, so a late instruction does not invalidate the upstream's prompt-cache prefix. Relay's canonical semantics follow the OpenAI shape here: a Chat Completions upstream gets a real `system` message in place, and a Responses upstream a `developer` input item. Where the upstream cannot take a system message there, the message is delivered in place as a user turn wholly wrapped in `<system>` markers:
 
 ```json
 {"role": "user", "content": "<system>\nFrom now on, answer in French.\n</system>"}
 ```
 
-The marker round-trips: a user turn that is exactly this form is restored to a system message when Relay parses the conversation back. A `<system>` tag inside longer user text is never promoted. Inbound Anthropic requests may also carry `role: "system"` messages (supported by recent Claude models); Relay accepts them and keeps them positional.
+The wrapped form is used:
+
+- On Anthropic and Gemini upstreams, for every mid-conversation system message. Gemini has no system role in `contents`; recent Claude models accept a `system` message only right after a user turn and only when an assistant turn or the end of the request follows it, which depends on turns not yet sent.
+- On Chat Completions upstreams that reject or ignore a later system message: Alibaba DashScope, Mistral, Xiaomi MiMo, MiniMax, Google's OpenAI-compatible endpoint, and Qwen models served by Ollama. There every system message after the first message of the request is wrapped.
+
+Ollama Cloud answers a request made of system messages only with no text. A Chat Completions request to Ollama with no other turn gets its last system message repeated as a wrapped user turn at the end; the system messages themselves keep their form, so the prefix still matches once the conversation has a turn of its own.
+
+The upstream is matched by its catalog host name, else by the host in its base URL. These forms apply when Relay translates the request; a request sent in the upstream's own shape is passed through as sent.
+
+The marker round-trips on Anthropic and Gemini: a user turn that is exactly this form is restored to a system message when Relay parses the conversation back. A `<system>` tag inside longer user text is never promoted. Inbound Anthropic requests may also carry `role: "system"` messages (supported by recent Claude models); Relay accepts them and keeps them positional.
 
 A canonical system message can instead opt into full system authority with `"hoist": true`: it is merged into the upstream's start-of-conversation system form on every shape. Hoisting changes the beginning of the prompt, so it invalidates the upstream's cached prefix for that conversation. Use it for instructions that must override user content, not for routine mid-session notes.
 
