@@ -43,8 +43,9 @@ type deleteDetachedBody struct {
 
 // conflictBody documents a 409: the error envelope, plus blockers when the code is resource_in_use.
 type conflictBody struct {
-	Err      httpapi.APIErrorBody `json:"error"              doc:"The error. code says which conflict: resource_in_use, stale_resource_version, managed_by_source, account_shared, share_exists, reshare_refused or already_reachable."`
-	Blockers []blockerGroup       `json:"blockers,omitempty" doc:"With resource_in_use: the rows that still reference the target, grouped by kind and field."`
+	Err      httpapi.APIErrorBody `json:"error"              doc:"The error. code says which conflict: resource_in_use, delete_plan_changed, stale_resource_version, managed_by_source, account_shared, share_exists, reshare_refused or already_reachable."`
+	Blockers []blockerGroup       `json:"blockers,omitempty" doc:"With resource_in_use on a delete without plan: the rows that still reference the target, grouped by kind and field."`
+	Plan     *DeletePlan          `json:"plan,omitempty"     doc:"On a delete with plan, with resource_in_use or delete_plan_changed: the plan as it is now."`
 }
 
 // resourceInUseError is the 409 a referenced row's delete returns: the

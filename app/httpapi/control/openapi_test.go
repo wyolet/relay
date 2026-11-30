@@ -62,7 +62,11 @@ func TestControlOpenAPI(t *testing.T) {
 			"PoolSpec":            {"hostId", "accountIds", "credentialIds", "selection"},
 			"BudgetSpec":          {"amountUsd", "period", "mode"},
 			"Event":               {"lane_account_id", "via_account_id"},
-			"conflictBody":        {"blockers"},
+			"conflictBody":        {"blockers", "plan"},
+			"DeletePlan":          {"target", "deletes", "deletesHidden", "changes", "changesHidden", "blocks", "blocksHidden", "implicit", "fingerprint"},
+			"DeletePlanDelete":    {"kind", "id", "name", "via", "otherScope"},
+			"DeletePlanChange":    {"kind", "id", "name", "field", "change"},
+			"DeletePlanBlock":     {"kind", "id", "name", "field", "reason", "target"},
 			"Policy":              {"editable", "editBlockedBy"},
 			"PolicyEditBlockers":  {"accounts", "hidden"},
 			"policyInUseBody":     {"error", "blockedBy"},
@@ -86,6 +90,8 @@ func TestControlOpenAPI(t *testing.T) {
 			{"APIErrorBody", "refusal", []string{"model_not_allowed", "host_not_reachable", "no_capacity"}},
 			{"BudgetSpec", "period", []string{"day", "week", "month"}},
 			{"BudgetSpec", "mode", []string{"hard", "alert"}},
+			{"DeletePlanBlock", "reason", []string{"uses_policy", "links_budget", "links_rate_limit", "links_pool", "names_secret", "required_reference", "last_entry", "not_permitted"}},
+			{"DeletePlanChange", "change", []string{"drops_entry", "clears_field", "moves_account"}},
 			{"ReachedByHop", "kind", []string{"owner", "policy", "pool", "share", "everyCredential", "credential", "account", "budget", "rateLimit"}},
 		} {
 			if got := enumOf(t, doc, tc.schema, tc.prop); !slices.Equal(got, tc.want) {
@@ -102,7 +108,7 @@ func TestControlOpenAPI(t *testing.T) {
 	t.Run("policy model routes", func(t *testing.T) {
 		want := []string{"/accounts/{ref}/policy", "/policies/{ref}/models", "/hosts/{ref}/policies", "/accounts/{ref}/keys", "/pools/{ref}/keys"}
 		for _, kind := range []string{"accounts", "pools", "budgets"} {
-			for _, p := range []string{"", "/{ref}", "/by-id/{id}", "/by-id/{id}/references", "/by-id/{id}/detach"} {
+			for _, p := range []string{"", "/{ref}", "/by-id/{id}", "/by-id/{id}/references", "/by-id/{id}/detach", "/by-id/{id}/delete-plan"} {
 				want = append(want, "/"+kind+p)
 			}
 		}
@@ -121,11 +127,13 @@ func TestControlOpenAPI(t *testing.T) {
 		}
 	})
 
-	// Deletes answer 200 with what they detached, or 409 with what blocks them; the account pages read named schemas.
+	// Deletes answer 200 with what they detached or the plan they applied, or 409 with what blocks them; the account pages read named schemas.
 	t.Run("answers are named schemas", func(t *testing.T) {
 		for _, tc := range []struct{ path, method, code, schema string }{
-			{"/pools/by-id/{id}", "delete", "200", "deleteDetachedBody"},
+			{"/pools/by-id/{id}", "delete", "200", "deleteDetachedBody | #/components/schemas/DeletePlan"},
 			{"/pools/by-id/{id}", "delete", "409", "conflictBody"},
+			{"/projects/by-id/{id}/delete-plan", "get", "200", "DeletePlan"},
+			{"/keys/by-id/{id}/delete-plan", "get", "200", "DeletePlan"},
 			{"/accounts/{ref}/shares", "post", "201", "Account"},
 			{"/accounts/{ref}/shares", "get", "200", "AccountShares"},
 			{"/accounts/{ref}/policy", "put", "200", "Account"},
@@ -242,11 +250,20 @@ func bodyRef(op map[string]any) string {
 	return ref
 }
 
+// responseRef is the schema ref a response answers, or the refs of its oneOf joined by " | ".
 func responseRef(op map[string]any, code string) string {
 	r, _ := op["responses"].(map[string]any)[code].(map[string]any)
 	c, _ := r["content"].(map[string]any)
 	j, _ := c["application/json"].(map[string]any)
 	s, _ := j["schema"].(map[string]any)
+	if alts, ok := s["oneOf"].([]any); ok {
+		refs := make([]string, 0, len(alts))
+		for _, a := range alts {
+			ref, _ := a.(map[string]any)["$ref"].(string)
+			refs = append(refs, ref)
+		}
+		return strings.Join(refs, " | ")
+	}
 	ref, _ := s["$ref"].(string)
 	return ref
 }

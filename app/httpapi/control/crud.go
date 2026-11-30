@@ -74,6 +74,10 @@ type refInput struct {
 type idInput struct {
 	ID string `path:"id" doc:"Resource id (UUIDv7)."`
 }
+type deleteInput struct {
+	ID   string `path:"id" doc:"Resource id (UUIDv7)."`
+	Plan string `query:"plan" doc:"The fingerprint of the plan GET …/delete-plan answered. Given, the delete takes every row the plan lists, edits every row it changes, and answers the plan as applied; see the 409 codes. Omitted, the delete refuses while any row references the target."`
+}
 
 var errSlugNotFound = errors.New("not found")
 
@@ -306,6 +310,9 @@ type inUseFn func(ctx context.Context, kind, id, name string) (*droppedLinks, er
 // Validate. Nil is a no-op.
 type mergeOnUpdateFn[T any] func(existing, incoming *T)
 
+// deletePlanFn deletes kind's row id by the plan whose fingerprint the caller saw (see Deps.deleteByPlan).
+type deletePlanFn func(ctx context.Context, kind, id, fingerprint string) (*deleteOutput, error)
+
 func registerKind[T any](
 	api huma.API,
 	plural, singular string,
@@ -325,6 +332,7 @@ func registerKind[T any](
 	protect huma.Middlewares,
 	filterSchema *filter.Schema[T],
 	usable *usableFilter[T],
+	byPlan deletePlanFn,
 ) kindRows {
 	base := "/" + plural
 	tag := plural
@@ -566,17 +574,23 @@ func registerKind[T any](
 		Method:        http.MethodDelete,
 		Path:          base + "/by-id/{id}",
 		Summary:       "Delete " + singular + " by id",
-		Description:   "Deletes the " + singular + ". Answers 204, or 200 with {\"detached\": [...]} grouped like blockers when the delete took links from rows that stay: a policy that loses a rate limit or budget, or narrows to the pools and credentials it still links. While other rows still reference it, answers 409 resource_in_use with the blockers.",
+		Description:   "Deletes the " + singular + ". Without plan: answers 204, or 200 with {\"detached\": [...]} grouped like blockers when the delete took links from rows that stay: a policy that loses a rate limit or budget, or narrows to the pools and credentials it still links. While other rows still reference it, answers 409 resource_in_use with the blockers. With plan (the fingerprint GET …/delete-plan answered): in one transaction, computes the plan again, and when it is unchanged and has no blocks, deletes the target and every row in deletes, edits every row in changes, and answers 200 with the plan as applied.",
 		Tags:          []string{tag},
 		Middlewares:   protect,
 		DefaultStatus: http.StatusNoContent,
-		Errors:        []int{401, 403, 404, 500},
+		Errors:        []int{400, 401, 403, 404, 500},
 		Responses: map[string]*huma.Response{
 			"204": {Description: "The row is deleted and no other row lost a link."},
-			"200": jsonResponse(api, "The row is deleted; the body lists the links it took from rows that stay.", deleteDetachedBody{}),
+			"200": oneOfResponse(api, "The row is deleted. Without plan, the body lists the links it took from rows that stay (deleteDetachedBody); with plan, it is the plan as applied (DeletePlan).", deleteDetachedBody{}, DeletePlan{}),
 			"409": conflictResponse(api, deleteConflicts),
 		},
-	}, func(ctx context.Context, in *idInput) (*deleteOutput, error) {
+	}, func(ctx context.Context, in *deleteInput) (*deleteOutput, error) {
+		if in.Plan != "" {
+			if byPlan == nil {
+				return nil, huma.Error400BadRequest(singular + " takes no delete plan; delete it without plan")
+			}
+			return byPlan(ctx, singular, in.ID, in.Plan)
+		}
 		existing, err := store.Get(ctx, in.ID)
 		if err != nil || existing == nil {
 			return nil, huma.Error404NotFound(fmt.Sprintf("%s with id %q not found", singular, in.ID))

@@ -246,6 +246,7 @@ func Mount(r chi.Router, d Deps) huma.API {
 	registerHostKeyDetectAccount(api, d, protect)
 	registerReferences(api, d, protect)
 	registerDetach(api, d, protect)
+	registerDeletePlans(api, d, protect)
 	registerSettings(api, d, protect)
 	registerResolve(api, d, protect)
 	registerSubresources(api, d, protect)  // /models/{ref}/hosts, /models/{ref}/pricing, /hosts/{ref}/models

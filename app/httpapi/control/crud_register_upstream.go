@@ -34,6 +34,7 @@ func registerUpstreamCRUD(api huma.API, d Deps, protect huma.Middlewares, rows k
 		protect,
 		&accountFilter,
 		usableFor(c, "pool", refcheck.Checker.UsablePoolAccount).or("host-key", refcheck.Checker.UsableHostKeyAccount),
+		d.deleteByPlan,
 	))
 
 	plc := poolChecks(d)
@@ -52,6 +53,7 @@ func registerUpstreamCRUD(api huma.API, d Deps, protect huma.Middlewares, rows k
 		protect,
 		&poolFilter,
 		usableFor(c, "policy", refcheck.Checker.UsablePool),
+		d.deleteByPlan,
 	))
 
 	buc := budgetChecks(d)
@@ -70,5 +72,6 @@ func registerUpstreamCRUD(api huma.API, d Deps, protect huma.Middlewares, rows k
 		protect,
 		&budgetFilter,
 		usableFor(c, "policy", refcheck.Checker.UsableBudget),
+		d.deleteByPlan,
 	))
 }

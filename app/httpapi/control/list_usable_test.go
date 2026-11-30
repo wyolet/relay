@@ -64,6 +64,7 @@ func newUsablePoolsHarnessWith(t *testing.T, az authz.Authorizer) http.Handler {
 		listScanResolver[pool.Pool](store, plmeta),
 		nil, nil, nil, nil, nil, noSettings{}, false, nil, &poolFilter,
 		usableFor(c, "policy", refcheck.Checker.UsablePool),
+		nil,
 	)
 	return r
 }
@@ -205,6 +206,7 @@ func TestListAccountsUsableByAPool(t *testing.T) {
 		listScanResolver[account.Account](store, ameta),
 		nil, nil, nil, nil, nil, noSettings{}, false, nil, &accountFilter,
 		usableFor(c, "pool", refcheck.Checker.UsablePoolAccount).or("host-key", refcheck.Checker.UsableHostKeyAccount),
+		nil,
 	)
 	for _, tc := range []struct {
 		query string
