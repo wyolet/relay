@@ -213,7 +213,9 @@ func (b *builder) run(ctx context.Context, docs []manifest.Document) error {
 	if err := b.checkPrunedTenancy(ctx); err != nil {
 		return err
 	}
-	b.reportDetached(ctx)
+	if err := b.checkPrunedLinks(ctx); err != nil {
+		return err
+	}
 
 	for i := len(b.deletes) - 1; i >= 0; i-- {
 		b.entries = append(b.entries, b.deletes[i]...)

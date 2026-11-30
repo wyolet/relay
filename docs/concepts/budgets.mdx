@@ -55,7 +55,7 @@ To allow such a model under a budget, add or enable a pricing for its binding (`
 
 ## Deleting a budget
 
-A linked budget can be deleted. The policies that linked it act as if they never had it, and the delete lists them; see [Deleting what a policy links](/concepts/policies#deleting-what-a-policy-links).
+A budget a policy links cannot be deleted: the delete answers `409 resource_in_use` and lists the linking policies. Remove the link from each policy first; see [Deleting what a policy links](/concepts/policies#deleting-what-a-policy-links).
 
 ## Examples
 

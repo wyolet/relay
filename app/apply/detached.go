@@ -2,19 +2,23 @@ package apply
 
 import (
 	"context"
+	"fmt"
+	"net/http"
 	"slices"
 	"sort"
+	"strings"
 
+	"github.com/wyolet/relay/app/refcheck"
 	"github.com/wyolet/relay/pkg/catalogkind/policy"
 	"github.com/wyolet/relay/pkg/meta"
 )
 
 // DetachedLinks lists the policies a prune takes a link from. The prune is
-// allowed: a policy stops counting a deleted rate limit or budget, and
-// narrows to the pools it still links, never widening.
+// allowed only where the policy narrows: it keeps a pruned pool's id and
+// reaches nothing through it.
 type DetachedLinks struct {
 	// Field is the policy field that loses the link.
-	Field string `json:"field" doc:"The policy field that loses the link, such as spec.budgets."`
+	Field string `json:"field" doc:"The policy field that loses the link, such as spec.pools."`
 	// Policies names the policies the caller may see.
 	Policies []string `json:"policies,omitempty" doc:"Slugs of the affected policies the caller may see."`
 	// Hidden counts the policies the caller may not see.
@@ -35,24 +39,27 @@ type DetachedPolicy struct {
 func (e Entry) DetachedPolicies() []DetachedPolicy { return e.detachedFrom }
 
 // linkedBy maps a prunable kind to the policy field linking it (in the
-// manifest and in the audit vocabulary) and the test for whether a policy
-// links an id.
+// manifest and in the audit vocabulary), the test for whether a policy
+// links an id, and whether a policy that stays linking it refuses the prune:
+// losing a rate limit or budget would lift the policy's cap.
 var linkedBy = map[string]struct {
 	field      string
 	auditField string
 	links      func(p *policy.Policy, id string) bool
+	refuses    bool
 }{
-	"Pool":   {"spec.pools", "spec.poolIds", func(p *policy.Policy, id string) bool { return slices.Contains(p.Spec.PoolIDs, id) }},
-	"Budget": {"spec.budgets", "spec.budgets[].budgetId", func(p *policy.Policy, id string) bool { return slices.Contains(p.BudgetIDs(), id) }},
+	"Pool":   {"spec.pools", "spec.poolIds", func(p *policy.Policy, id string) bool { return slices.Contains(p.Spec.PoolIDs, id) }, false},
+	"Budget": {"spec.budgets", "spec.budgets[].budgetId", func(p *policy.Policy, id string) bool { return slices.Contains(p.BudgetIDs(), id) }, true},
 	"RateLimit": {"spec.rateLimits", "spec.rateLimits[].rateLimitId", func(p *policy.Policy, id string) bool {
 		return slices.ContainsFunc(p.Spec.RateLimits, func(l policy.RateLimitLink) bool { return l.RateLimitID == id })
-	}},
+	}, true},
 }
 
-// reportDetached fills Detached on every planned delete of a linked kind,
-// against the policies as they stand after this run: the bundle's version
-// of a declared policy, the stored one otherwise, and none for a pruned one.
-func (b *builder) reportDetached(ctx context.Context) {
+// checkPrunedLinks settles every planned delete of a linked kind against the
+// policies as they stand after this run: the bundle's version of a declared
+// policy, the stored one otherwise, and none for a pruned one. A rate limit or
+// budget such a policy still links refuses the run; a pool fills Detached.
+func (b *builder) checkPrunedLinks(ctx context.Context) error {
 	pruned := map[string]bool{}
 	for _, group := range b.deletes {
 		for _, e := range group {
@@ -87,21 +94,47 @@ func (b *builder) reportDetached(ctx context.Context) {
 				continue
 			}
 			d := &DetachedLinks{Field: link.field}
+			var from []DetachedPolicy
 			for _, p := range after {
 				if !link.links(p, e.ID) {
 					continue
 				}
-				e.detachedFrom = append(e.detachedFrom, DetachedPolicy{ID: p.Meta.ID, Name: p.Meta.Name, Owner: p.Meta.Owner, Field: link.auditField})
+				from = append(from, DetachedPolicy{ID: p.Meta.ID, Name: p.Meta.Name, Owner: p.Meta.Owner, Field: link.auditField})
 				if b.visible(ctx, "Policy", p.Meta.ID, p.Meta.Owner) {
 					d.Policies = append(d.Policies, p.Meta.Name)
 				} else {
 					d.Hidden++
 				}
 			}
-			if len(d.Policies) > 0 || d.Hidden > 0 {
-				sort.Strings(d.Policies)
-				e.Detached = d
+			if len(from) == 0 {
+				continue
 			}
+			sort.Strings(d.Policies)
+			if link.refuses {
+				return &InvalidError{Kind: e.Kind, Name: e.Name, Err: linkedCapError(d)}
+			}
+			e.detachedFrom = from
+			e.Detached = d
 		}
+	}
+	return nil
+}
+
+// linkedCapError refuses pruning a rate limit or budget that policies staying after the run still link, as the control API's delete refuses it.
+func linkedCapError(d *DetachedLinks) error {
+	named := make([]string, len(d.Policies))
+	for i, n := range d.Policies {
+		named[i] = "Policy/" + n
+	}
+	who := strings.Join(named, ", ")
+	switch {
+	case len(named) == 0:
+		who = fmt.Sprintf("%d policy(ies) you may not see", d.Hidden)
+	case d.Hidden > 0:
+		who += fmt.Sprintf(" and %d more", d.Hidden)
+	}
+	return &refcheck.Error{
+		Status: http.StatusConflict, Code: refcheck.CodeInUse,
+		Msg: fmt.Sprintf("still linked by %s in %s: remove the link from the policy, or prune the policy, first", who, d.Field),
 	}
 }

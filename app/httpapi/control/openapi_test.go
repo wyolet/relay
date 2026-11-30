@@ -91,7 +91,7 @@ func TestControlOpenAPI(t *testing.T) {
 			{"APIErrorBody", "refusal", []string{"model_not_allowed", "host_not_reachable", "no_capacity"}},
 			{"BudgetSpec", "period", []string{"day", "week", "month"}},
 			{"BudgetSpec", "mode", []string{"hard", "alert"}},
-			{"DeletePlanBlock", "reason", []string{"uses_policy", "links_budget", "links_rate_limit", "links_pool", "names_secret", "required_reference", "last_entry", "not_permitted"}},
+			{"DeletePlanBlock", "reason", []string{"uses_policy", "links_budget", "links_rate_limit", "names_secret", "required_reference", "last_entry", "not_permitted"}},
 			{"DeletePlanChange", "change", []string{"drops_entry", "clears_field", "moves_account"}},
 			{"ReachedByHop", "kind", []string{"owner", "policy", "pool", "share", "everyCredential", "credential", "account", "budget", "rateLimit"}},
 		} {

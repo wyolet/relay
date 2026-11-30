@@ -313,14 +313,52 @@ func TestDeleteHostKey_SigningKeyRefBlocks(t *testing.T) {
 	wantStatus(t, f.deleteRow(t, "host-keys", unused.Meta.ID, false), http.StatusNoContent)
 }
 
-// A rate limit, pool or budget a policy links is deleted, and the answer and the audit say which policies lost which link: the policy stops counting a rate limit or budget and keeps a pool's id, so it narrows rather than widens.
-func TestDeleteLinkedRows_ReportsThePolicies(t *testing.T) {
+// A rate limit or budget a policy links is not deleted: losing the link would widen the policy. The 409 names the policy, detach does not release it, and references mark it blocking.
+func TestDeleteLinkedCaps_RefusedWithThePolicies(t *testing.T) {
 	f, ctx := newPolicyDeleteFixture(t)
 	rl := f.rateLimit(t, ctx, "linked-limit", meta.Owner{Kind: meta.OwnerSystem})
-	pl := &pool.Pool{Meta: meta.Metadata{ID: meta.NewID(), Name: "linked-pool", Owner: meta.Owner{Kind: meta.OwnerSystem}}, Spec: pool.Spec{HostID: f.host.Meta.ID}}
-	must(t, "upsert pool", f.stores.Pool.Upsert(ctx, pl))
 	bd := &budget.Budget{Meta: meta.Metadata{ID: meta.NewID(), Name: "linked-budget", Owner: meta.Owner{Kind: meta.OwnerSystem}}, Spec: budget.Spec{AmountUSD: "10", Period: budget.PeriodMonth, Mode: budget.ModeHard}}
 	must(t, "upsert budget", f.stores.Budget.Upsert(ctx, bd))
+	linking := &policy.Policy{
+		Meta: meta.Metadata{ID: meta.NewID(), Name: "linking", Owner: f.projectOwner()},
+		Spec: policy.Spec{Budgets: []policy.BudgetLink{{BudgetID: bd.Meta.ID}}, RateLimits: []policy.RateLimitLink{{RateLimitID: rl.Meta.ID}}},
+	}
+	must(t, "upsert policy", f.stores.Policy.Upsert(ctx, linking))
+
+	for _, tc := range []struct{ plural, id, field string }{
+		{"rate-limits", rl.Meta.ID, "spec.rateLimits[].rateLimitId"},
+		{"budgets", bd.Meta.ID, "spec.budgets[].budgetId"},
+	} {
+		body := wantBlockers(t, f.deleteRow(t, tc.plural, tc.id, false), wantGroup{"policy", tc.field, false, 1})
+		if items := body.Blockers[0].Items; len(items) != 1 || items[0].ID != linking.Meta.ID {
+			t.Fatalf("%s blockers name %+v, want the linking policy", tc.plural, items)
+		}
+		detach := decodeDetach(t, f.detachRow(t, tc.plural, tc.id, false))
+		wantGroups(t, tc.plural+" detached", detach.Detached)
+		wantGroups(t, tc.plural+" blockers after detach", detach.Blockers, wantGroup{"policy", tc.field, false, 1})
+		f.wantReferences(t, tc.plural, tc.id, wantReference{"policy", tc.field, true, false})
+	}
+	if got, err := f.stores.RateLimit.Get(ctx, rl.Meta.ID); err != nil || got == nil {
+		t.Fatalf("rate limit after the refused delete = %v (err %v), want it kept", got, err)
+	}
+	if got, err := f.stores.Budget.Get(ctx, bd.Meta.ID); err != nil || got == nil {
+		t.Fatalf("budget after the refused delete = %v (err %v), want it kept", got, err)
+	}
+	got, err := f.stores.Policy.Get(ctx, linking.Meta.ID)
+	if err != nil || got == nil || len(got.Spec.RateLimits) != 1 || len(got.Spec.Budgets) != 1 {
+		t.Fatalf("policy after the refused deletes = %+v (err %v), want both caps kept", got, err)
+	}
+	wantStatus(t, f.deleteRow(t, "rate-limits", f.rateLimit(t, ctx, "unlinked-limit", meta.Owner{Kind: meta.OwnerSystem}).Meta.ID, false), http.StatusNoContent)
+}
+
+// The catalog prune keeps a rate limit, budget or pool a policy links, whether the link blocks a delete or the delete takes it.
+func TestCatalogReferences_CountPolicyLinks(t *testing.T) {
+	f, ctx := newPolicyDeleteFixture(t)
+	rl := f.rateLimit(t, ctx, "pruned-limit", meta.Owner{Kind: meta.OwnerSystem})
+	bd := &budget.Budget{Meta: meta.Metadata{ID: meta.NewID(), Name: "pruned-budget", Owner: meta.Owner{Kind: meta.OwnerSystem}}, Spec: budget.Spec{AmountUSD: "10", Period: budget.PeriodMonth, Mode: budget.ModeHard}}
+	must(t, "upsert budget", f.stores.Budget.Upsert(ctx, bd))
+	pl := &pool.Pool{Meta: meta.Metadata{ID: meta.NewID(), Name: "pruned-pool", Owner: meta.Owner{Kind: meta.OwnerSystem}}, Spec: pool.Spec{HostID: f.host.Meta.ID}}
+	must(t, "upsert pool", f.stores.Pool.Upsert(ctx, pl))
 	linking := &policy.Policy{
 		Meta: meta.Metadata{ID: meta.NewID(), Name: "linking", Owner: f.projectOwner()},
 		Spec: policy.Spec{
@@ -330,31 +368,37 @@ func TestDeleteLinkedRows_ReportsThePolicies(t *testing.T) {
 	}
 	must(t, "upsert policy", f.stores.Policy.Upsert(ctx, linking))
 
-	for _, tc := range []struct{ plural, id, field string }{
-		{"rate-limits", rl.Meta.ID, "spec.rateLimits[].rateLimitId"},
-		{"pools", pl.Meta.ID, "spec.poolIds"},
-		{"budgets", bd.Meta.ID, "spec.budgets[].budgetId"},
-	} {
-		w := f.deleteRow(t, tc.plural, tc.id, false)
-		wantStatus(t, w, http.StatusOK)
-		var body struct {
-			Detached []struct {
-				Kind, Field string
-				Items       []struct{ ID, Name string }
-			} `json:"detached"`
-		}
-		must(t, "decode "+tc.plural+" delete", json.Unmarshal(w.Body.Bytes(), &body))
-		if len(body.Detached) != 1 || body.Detached[0].Kind != "policy" || body.Detached[0].Field != tc.field ||
-			len(body.Detached[0].Items) != 1 || body.Detached[0].Items[0].Name != linking.Meta.Name {
-			t.Fatalf("%s delete answer = %s, want the linking policy under %s", tc.plural, w.Body, tc.field)
+	for kind, id := range map[string]string{"rate-limit": rl.Meta.ID, "budget": bd.Meta.ID, "pool": pl.Meta.ID} {
+		refs, err := CatalogReferences(ctx, f.stores, kind, id)
+		must(t, "catalog references of "+kind, err)
+		if len(refs) != 1 || refs[0].Kind != "policy" || refs[0].ID != linking.Meta.ID {
+			t.Fatalf("%s catalog references = %+v, want the linking policy", kind, refs)
 		}
 	}
-	wantStatus(t, f.deleteRow(t, "rate-limits", f.rateLimit(t, ctx, "unlinked-limit", meta.Owner{Kind: meta.OwnerSystem}).Meta.ID, false), http.StatusNoContent)
+}
+
+// A pool a policy links is deleted, and the answer and the audit name the policy: it keeps the pool's id, so it narrows rather than widens.
+func TestDeleteLinkedPool_ReportsThePolicy(t *testing.T) {
+	f, ctx := newPolicyDeleteFixture(t)
+	pl := &pool.Pool{Meta: meta.Metadata{ID: meta.NewID(), Name: "linked-pool", Owner: meta.Owner{Kind: meta.OwnerSystem}}, Spec: pool.Spec{HostID: f.host.Meta.ID}}
+	must(t, "upsert pool", f.stores.Pool.Upsert(ctx, pl))
+	linking := &policy.Policy{Meta: meta.Metadata{ID: meta.NewID(), Name: "linking", Owner: f.projectOwner()}, Spec: policy.Spec{PoolIDs: []string{pl.Meta.ID}}}
+	must(t, "upsert policy", f.stores.Policy.Upsert(ctx, linking))
+
+	w := f.deleteRow(t, "pools", pl.Meta.ID, false)
+	wantStatus(t, w, http.StatusOK)
+	var body struct {
+		Detached []blockerGroup `json:"detached"`
+	}
+	must(t, "decode pool delete", json.Unmarshal(w.Body.Bytes(), &body))
+	wantGroups(t, "detached", body.Detached, wantGroup{"policy", "spec.poolIds", false, 1})
+	if items := body.Detached[0].Items; len(items) != 1 || items[0].Name != linking.Meta.Name {
+		t.Fatalf("pool delete answer = %s, want the linking policy", w.Body)
+	}
 
 	got, err := f.stores.Policy.Get(ctx, linking.Meta.ID)
-	if err != nil || got == nil || !slices.Equal(got.Spec.PoolIDs, []string{pl.Meta.ID}) ||
-		len(got.Spec.RateLimits) != 0 || len(got.Spec.Budgets) != 0 {
-		t.Fatalf("policy after the deletes = %+v (err %v), want the pool id kept and the caps gone", got, err)
+	if err != nil || got == nil || !slices.Equal(got.Spec.PoolIDs, []string{pl.Meta.ID}) {
+		t.Fatalf("policy after the delete = %+v (err %v), want the pool id kept", got, err)
 	}
 
 	f.emitter.Close()
@@ -364,8 +408,8 @@ func TestDeleteLinkedRows_ReportsThePolicies(t *testing.T) {
 			updates++
 		}
 	}
-	if updates != 3 {
-		t.Fatalf("audit rows for the policy's lost links = %d, want 3", updates)
+	if updates != 1 {
+		t.Fatalf("audit rows for the policy's lost link = %d, want 1", updates)
 	}
 }
 
@@ -416,8 +460,8 @@ func TestReferences_SayWhichRowsBlock(t *testing.T) {
 	f.wantReferences(t, "teams", f.proj.Spec.TeamID, wantReference{"project", "spec.teamId", true, false})
 }
 
-// A policy in a project alice can't see loses its link to her rate limit
-// too; the answer counts it but never names it.
+// A policy in a project alice can't see that links her rate limit blocks its
+// delete too; the answer counts it but never names it.
 func TestDeleteRateLimit_HiddenLinkIsCountedWithoutItsName(t *testing.T) {
 	f, ctx := newPolicyDeleteFixture(t)
 	rl := f.rateLimit(t, ctx, "alice-limit", meta.Owner{Kind: meta.OwnerUser, ID: f.alice.ID})
@@ -434,17 +478,12 @@ func TestDeleteRateLimit_HiddenLinkIsCountedWithoutItsName(t *testing.T) {
 	must(t, "upsert policy", f.stores.Policy.Upsert(ctx, hidden))
 
 	w := f.deleteRow(t, "rate-limits", rl.Meta.ID, true)
-	wantStatus(t, w, http.StatusOK)
 	if strings.Contains(w.Body.String(), hidden.Meta.Name) || strings.Contains(w.Body.String(), hidden.Meta.ID) {
 		t.Fatalf("delete answer names a row the caller may not see: %s", w.Body.String())
 	}
-	var body struct {
-		Detached []blockerGroup `json:"detached"`
-	}
-	must(t, "decode delete", json.Unmarshal(w.Body.Bytes(), &body))
-	if len(body.Detached) != 1 || body.Detached[0].Count != 2 || body.Detached[0].Hidden != 1 ||
-		len(body.Detached[0].Items) != 1 || body.Detached[0].Items[0].ID != own.Meta.ID {
-		t.Fatalf("detached = %+v, want alice's policy listed and one hidden", body.Detached)
+	body := wantBlockers(t, w, wantGroup{"policy", "spec.rateLimits[].rateLimitId", false, 2})
+	if g := body.Blockers[0]; g.Hidden != 1 || len(g.Items) != 1 || g.Items[0].ID != own.Meta.ID {
+		t.Fatalf("blockers = %+v, want alice's policy listed and one hidden", body.Blockers)
 	}
 }
 

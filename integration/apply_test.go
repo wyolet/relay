@@ -14,7 +14,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -281,10 +280,11 @@ func TestIntegration_ApplyPrune(t *testing.T) {
 	}
 }
 
-// Pruning a pool or a rate limit a policy links is allowed, as the control
-// API's delete is: the plan names the policy, the rate limit's link goes,
-// and the pool's id stays so the policy narrows.
-func TestIntegration_ApplyPruneReportsLinkedPoolsAndRateLimits(t *testing.T) {
+// Pruning a rate limit a policy the apply keeps still links is refused, as
+// the control API's delete is, and nothing is written. Once the same bundle
+// drops that link the prune goes through: the plan names the policy that
+// loses the pool, and the pool's id stays so the policy narrows.
+func TestIntegration_ApplyPruneRefusesLinkedRateLimitsAndReportsLinkedPools(t *testing.T) {
 	t.Parallel()
 	st := newStack(t)
 	ctx := context.Background()
@@ -329,16 +329,40 @@ func TestIntegration_ApplyPruneReportsLinkedPoolsAndRateLimits(t *testing.T) {
 	}
 	mustUpsert(t, st.stores.Policy.Upsert(ctx, side), "policy")
 
-	code, plan, raw := st.applyBundle(bundle, "prune=true&selector=managed=gitops")
+	code, _, raw := st.applyBundle(bundle, "prune=true&selector=managed=gitops")
+	if code != http.StatusConflict || !strings.Contains(string(raw), `"resource_in_use"`) ||
+		!strings.Contains(string(raw), "Policy/side-policy") || !strings.Contains(string(raw), "spec.rateLimits") {
+		t.Fatalf("prune of a linked rate limit: %d %s, want 409 resource_in_use naming side-policy and spec.rateLimits", code, raw)
+	}
+	if got, err := st.stores.RateLimit.Get(ctx, rl.Meta.ID); err != nil || got == nil {
+		t.Fatalf("rate limit after the refused prune = %v (err %v), want it kept", got, err)
+	}
+	if got, err := st.stores.Pool.Get(ctx, pl.Meta.ID); err != nil || got == nil {
+		t.Fatalf("pool after the refused prune = %v (err %v), want it kept", got, err)
+	}
+
+	dropsLimit := bundle + `---
+apiVersion: relay.wyolet.dev/v1alpha3
+kind: Policy
+metadata:
+  name: side-policy
+  owner: {kind: project, name: ml-search}
+spec:
+  pools: [acme-pool]
+`
+	code, plan, raw := st.applyBundle(dropsLimit, "prune=true&selector=managed=gitops")
 	if code != http.StatusOK {
-		t.Fatalf("prune: %d %s", code, raw)
+		t.Fatalf("prune with the link dropped: %d %s", code, raw)
 	}
 	if plan.action("Pool", "acme-pool") != "delete" || plan.action("RateLimit", "burst") != "delete" {
 		t.Fatalf("prune plan = %+v", plan.Plan)
 	}
 	for _, e := range plan.Plan {
-		if (e.Kind == "Pool" || e.Kind == "RateLimit") && (e.Detached == nil || len(e.Detached.Policies) != 1 || e.Detached.Policies[0] != "side-policy") {
-			t.Fatalf("%s %s detached = %+v, want side-policy named", e.Kind, e.Name, e.Detached)
+		switch {
+		case e.Kind == "Pool" && (e.Detached == nil || len(e.Detached.Policies) != 1 || e.Detached.Policies[0] != "side-policy"):
+			t.Fatalf("pool %s detached = %+v, want side-policy named", e.Name, e.Detached)
+		case e.Kind == "RateLimit" && e.Detached != nil:
+			t.Fatalf("rate limit %s detached = %+v, want nothing: the bundle dropped the link", e.Name, e.Detached)
 		}
 	}
 	got, err := st.stores.Policy.Get(ctx, side.Meta.ID)
@@ -349,8 +373,7 @@ func TestIntegration_ApplyPruneReportsLinkedPoolsAndRateLimits(t *testing.T) {
 		t.Fatalf("policy after prune: poolIds=%v rateLimits=%v, want the pool id kept and the limit gone", got.Spec.PoolIDs, got.Spec.RateLimits)
 	}
 
-	// Each link the prune took is audited as an update of the policy, as the control API's delete audits it.
-	want := map[string]bool{"spec.poolIds": true, "spec.rateLimits[].rateLimitId": true}
+	// The pool link the prune took is audited as an update of the policy, as the control API's delete audits it; the rate limit's link went with the bundle's own edit.
 	deadline := time.Now().Add(15 * time.Second)
 	for {
 		seen := map[string]bool{}
@@ -359,11 +382,14 @@ func TestIntegration_ApplyPruneReportsLinkedPoolsAndRateLimits(t *testing.T) {
 				seen[ev.Change.Fields[0]] = true
 			}
 		}
-		if maps.Equal(seen, want) {
+		if seen["spec.rateLimits[].rateLimitId"] {
+			t.Fatalf("policies.update rows for side-policy = %v: the prune took the rate limit's link", seen)
+		}
+		if seen["spec.poolIds"] {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("policies.update rows for side-policy = %v, want %v", seen, want)
+			t.Fatalf("policies.update rows for side-policy = %v, want spec.poolIds", seen)
 		}
 		time.Sleep(100 * time.Millisecond)
 	}

@@ -161,19 +161,19 @@ A negotiated tier is a policy you write yourself, usually starting from a preset
 
 ## Deleting what a policy links
 
-Deleting a rate limit, budget or pool that policies link is allowed, and the policies lose the link:
+A delete never widens a policy:
 
-- **Rate limit or budget.** The policy acts as if it never had that cap.
-- **Pool.** The policy keeps the deleted id and reaches nothing through it; it narrows to what it still links and never falls back to the ownership reach. A policy left with nothing reachable refuses with `no_keys`. Saving that policy again requires removing the stale id, since every link is checked on save. A deleted host key drops out of every pool.
+- **Rate limit or budget.** The delete is refused with `409 resource_in_use` while a policy links it, since the policy would lose that cap. The blockers list the policies under `spec.rateLimits[].rateLimitId` or `spec.budgets[].budgetId`, not detachable: remove the link from each policy first.
+- **Pool.** The delete goes through. The policy keeps the deleted id and reaches nothing through it; it narrows to what it still links and never falls back to the ownership reach. A policy left with nothing reachable refuses with `no_keys`. Saving that policy again requires removing the stale id, since every link is checked on save. A deleted host key drops out of every pool.
 
-The delete answers `200` with the links it took, grouped by the kind and field that held them, or `204` when it took none:
+A pool's delete answers `200` with the links it took, grouped by the kind and field that held them, or `204` when it took none:
 
 ```json
-{"detached": [{"kind": "policy", "field": "spec.budgets[].budgetId", "detachable": false, "count": 2, "hidden": 0,
+{"detached": [{"kind": "policy", "field": "spec.poolIds", "detachable": false, "count": 2, "hidden": 0,
   "items": [{"id": "…", "name": "ml"}, {"id": "…", "name": "search"}]}]}
 ```
 
-`GET /api/{plural}/by-id/{id}/references` lists the same before you delete. Some deletes are refused with `409 resource_in_use` instead: a policy an account still names (the blockers list those accounts under `spec.policyId`; set another policy on them first), an account still named by host keys or relay keys, and a host that still has accounts or pools.
+`GET /api/{plural}/by-id/{id}/references` lists the same before you delete. Other deletes are refused with `409 resource_in_use` too: a policy an account still names (the blockers list those accounts under `spec.policyId`; set another policy on them first), an account still named by host keys or relay keys, and a host that still has accounts or pools.
 
 ## Finding problems
 

@@ -93,7 +93,7 @@ Every read returns `metadata.resourceVersion`, an opaque string that changes on 
 
 Every write is applied to each pod's in-memory catalog within about a second; no reload is needed. Edits and deletes of catalog-owned rows are governed by the `governance:*` settings; see [Settings](/reference/settings).
 
-A `DELETE` answers `204`, or `200` with `{"detached": [...]}` when it took links from rows that stay: policies that lose a rate limit or budget, or that keep a deleted pool's id and narrow, and pools that lose a deleted host key. Each entry groups the rows by `kind` and `field`, with `count`, `hidden` (rows you may not see) and `items`. A row still referenced where the link cannot be dropped answers `409` with the code `resource_in_use` and the same groups as `blockers`.
+A `DELETE` answers `204`, or `200` with `{"detached": [...]}` when it took links from rows that stay: policies that keep a deleted pool's id and narrow, and pools that lose a deleted host key. Each entry groups the rows by `kind` and `field`, with `count`, `hidden` (rows you may not see) and `items`. A row still referenced where the link cannot be dropped answers `409` with the code `resource_in_use` and the same groups as `blockers`. A rate limit or budget a policy links is one: losing the link would lift the policy's cap, so the blockers list the policies under `spec.rateLimits[].rateLimitId` or `spec.budgets[].budgetId`, not detachable.
 
 ### References and detach
 
@@ -102,7 +102,7 @@ GET  /api/{plural}/by-id/{id}/references   rows that reference this one, before 
 POST /api/{plural}/by-id/{id}/detach       clear every reference to this row the caller may edit; returns what still references it
 ```
 
-Available for `providers`, `hosts`, `models`, `pricings`, `policies`, `host-keys`, `rate-limits`, `teams`, `projects`, `service-accounts`, `groups`, `roles`, `accounts`, `pools` and `budgets`. For a pool, budget, rate limit or host key, `references` also lists the links a delete would take. Detach deletes nothing.
+Available for `providers`, `hosts`, `models`, `pricings`, `policies`, `host-keys`, `rate-limits`, `teams`, `projects`, `service-accounts`, `groups`, `roles`, `accounts`, `pools` and `budgets`. For a pool or host key, `references` also lists the links a delete would take. Detach deletes nothing.
 
 Each `references` item carries `blocks` and `detachable`. A delete answers `409` while any item has `blocks: true`; a link the delete would take has `blocks: false`. A blocking item with `detachable: true` can be released with `detach`; one with `detachable: false` has to be reassigned or deleted first.
 
@@ -131,8 +131,8 @@ Available for every kind above, and for `keys`, `host-bindings` and `role-bindin
 
 - `deletes` are the rows that go with the target: what it owns, and what means nothing without it (a service account's relay keys, a host's host keys, bindings, pricings and accounts), recursively. `via` is the field on the row that points at the row it goes with. `otherScope: true` marks a share of a deleted account received by a scope the delete leaves; relay keys running in it move to their principal's own account.
 - `implicit` counts the rows relay keeps for a deleted team, project or service account (its own account, with that account's policy) and for its members; they go without being listed.
-- `changes` are rows that stay and lose the deleted rows: `drops_entry` (a role binding's subjects, a pool's accounts or host keys, a pricing's models), `clears_field` (a host binding's pricing), `moves_account` (a relay key in a revoked share).
-- `blocks` refuse the delete until fixed. `reason` is `uses_policy` (an account names a deleted policy), `links_budget`, `links_rate_limit` or `links_pool` (a policy links a deleted budget, rate limit or pool: remove the link from the policy), `names_secret` (a settings section names a deleted host key's stored secret), `required_reference` (the row means nothing without the deleted row), `last_entry` (the deleted row is the last entry of a list the row needs, such as a role binding's only subject) or `not_permitted` (you may not delete or update a row the delete would). `target` is the deleted row the block points at, which may be deep in what the delete takes.
+- `changes` are rows that stay and lose the deleted rows: `drops_entry` (a role binding's subjects, a pool's accounts or host keys, a pricing's models, a policy's pools: the policy keeps a deleted pool's id and narrows), `clears_field` (a host binding's pricing), `moves_account` (a relay key in a revoked share).
+- `blocks` refuse the delete until fixed. `reason` is `uses_policy` (an account names a deleted policy), `links_budget` or `links_rate_limit` (a policy links a deleted budget or rate limit: remove the link from the policy), `names_secret` (a settings section names a deleted host key's stored secret), `required_reference` (the row means nothing without the deleted row), `last_entry` (the deleted row is the last entry of a list the row needs, such as a role binding's only subject) or `not_permitted` (you may not delete or update a row the delete would). `target` is the deleted row the block points at, which may be deep in what the delete takes.
 
 Every row in `deletes` passes your delete checks and every row in `changes` your update checks, as their own calls would; one that doesn't is a `not_permitted` block. Rows you may not see are counted in `deletesHidden`, `changesHidden` and `blocksHidden`, never named. A target you may not see answers `404`; one you may not delete, the answer its delete gives.
 

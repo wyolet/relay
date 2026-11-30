@@ -20,7 +20,6 @@ const (
 	blockUsesPolicy        = "uses_policy"
 	blockLinksBudget       = "links_budget"
 	blockLinksRateLimit    = "links_rate_limit"
-	blockLinksPool         = "links_pool"
 	blockNamesSecret       = "names_secret"
 	blockRequiredReference = "required_reference"
 	blockLastEntry         = "last_entry"
@@ -95,7 +94,7 @@ func ruleFor(parent *planNode, it referenceItem) refRule {
 		return refRule{effect: effectGoes}
 	case "spec.policyId":
 		return refRule{effect: effectBlocks, reason: blockUsesPolicy}
-	case "spec.subjects", "spec.targetModels", "spec.credentialIds", "roles":
+	case "spec.subjects", "spec.targetModels", "spec.credentialIds", "roles", "spec.poolIds":
 		return refRule{effect: effectDropsEntry}
 	case "spec.accountIds":
 		return refRule{effect: effectDropsEntry, revoked: share}
@@ -103,8 +102,6 @@ func ruleFor(parent *planNode, it referenceItem) refRule {
 		return refRule{effect: effectClearsField}
 	case "spec.rateLimits[].rateLimitId":
 		return refRule{effect: effectBlocks, reason: blockLinksRateLimit}
-	case "spec.poolIds":
-		return refRule{effect: effectBlocks, reason: blockLinksPool}
 	case "spec.budgets[].budgetId":
 		return refRule{effect: effectBlocks, reason: blockLinksBudget}
 	}

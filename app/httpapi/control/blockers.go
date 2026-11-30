@@ -38,7 +38,7 @@ type blockerGroup struct {
 
 // deleteDetachedBody is the 200 a delete answers when it took links from rows that stay.
 type deleteDetachedBody struct {
-	Detached []blockerGroup `json:"detached" doc:"Links the delete took from rows that stay, grouped like blockers: a policy that lost a rate limit or budget, or narrowed to the pools and credentials it still links."`
+	Detached []blockerGroup `json:"detached" doc:"Links the delete took from rows that stay, grouped like blockers: a policy that narrowed to the pools it still links, a pool that lost a deleted host key or account."`
 }
 
 // conflictBody documents a 409: the error envelope, plus blockers when the code is resource_in_use.

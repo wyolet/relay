@@ -57,7 +57,7 @@ type DeletePlanChange struct {
 	ID     string `json:"id"     doc:"Id of the row."`
 	Name   string `json:"name"   doc:"Slug of the row."`
 	Field  string `json:"field"  doc:"The field that changes."`
-	Change string `json:"change" enum:"drops_entry,clears_field,moves_account" doc:"drops_entry: the list loses the entries naming deleted rows. clears_field: the field is emptied. moves_account: a relay key whose account was a deleted share moves to its principal's own account."`
+	Change string `json:"change" enum:"drops_entry,clears_field,moves_account" doc:"drops_entry: the list loses the entries naming deleted rows; a policy keeps a deleted pool's id and reaches nothing through it. clears_field: the field is emptied. moves_account: a relay key whose account was a deleted share moves to its principal's own account."`
 }
 
 // DeletePlanBlock is a row that refuses the delete until it is fixed.
@@ -66,7 +66,7 @@ type DeletePlanBlock struct {
 	ID     string        `json:"id"     doc:"Id of the row; a settings section's name."`
 	Name   string        `json:"name"   doc:"Slug of the row."`
 	Field  string        `json:"field"  doc:"The field on the row that names the target."`
-	Reason string        `json:"reason" enum:"uses_policy,links_budget,links_rate_limit,links_pool,names_secret,required_reference,last_entry,not_permitted" doc:"uses_policy: an account names a deleted policy. links_budget, links_rate_limit, links_pool: a policy links a deleted budget, rate limit or pool; remove the link from the policy first. names_secret: a settings section names a deleted host key's stored secret. required_reference: the row means nothing without the deleted row. last_entry: the deleted row is the last entry of a list the row needs. not_permitted: the caller may not delete or update the row, which the delete would."`
+	Reason string        `json:"reason" enum:"uses_policy,links_budget,links_rate_limit,names_secret,required_reference,last_entry,not_permitted" doc:"uses_policy: an account names a deleted policy. links_budget, links_rate_limit: a policy links a deleted budget or rate limit; remove the link from the policy first. names_secret: a settings section names a deleted host key's stored secret. required_reference: the row means nothing without the deleted row. last_entry: the deleted row is the last entry of a list the row needs. not_permitted: the caller may not delete or update the row, which the delete would."`
 	Target DeletePlanRef `json:"target" doc:"The deleted row the block points at; it may be deep in what the delete takes."`
 }
 
@@ -215,7 +215,7 @@ func (p *deletePlan) apply(ctx context.Context, d Deps) ([]audit.Row, []released
 		res := d.auditResource(c.item.Kind, c.item.ID, c.m.Name, c.item.owner)
 		e := d.referenceEdit(c.item.Kind, p.gone)
 		if e == nil {
-			// A pool loses a deleted account or host key, and a key in a revoked share moves, through the delete itself.
+			// A pool loses a deleted account or host key, a policy narrows past a deleted pool, and a key in a revoked share moves, through the delete itself.
 			rows = append(rows, audit.Row{Action: authz.Plural(c.item.Kind) + ".update", Resource: res, Fields: []string{c.item.Via}})
 			continue
 		}

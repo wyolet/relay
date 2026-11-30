@@ -16,6 +16,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"slices"
 	"sort"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -27,6 +28,7 @@ import (
 	"github.com/wyolet/relay/app/overlay"
 	"github.com/wyolet/relay/app/rolebinding"
 	"github.com/wyolet/relay/app/settings"
+	"github.com/wyolet/relay/pkg/catalogkind/policy"
 	"github.com/wyolet/relay/pkg/meta"
 )
 
@@ -356,10 +358,12 @@ func scanHostKeyRefs(ctx context.Context, d Deps, id string) ([]referenceItem, e
 	return out, nil
 }
 
-// scanRateLimitRefs finds nothing that blocks a rate limit's delete: the
-// policies linking it lose the link (droppedLinkScans).
-func scanRateLimitRefs(context.Context, Deps, string) ([]referenceItem, error) {
-	return []referenceItem{}, nil
+// scanRateLimitRefs lists the policies linking the rate limit. They block its
+// delete: a policy that lost the link would stop counting the cap, widening.
+func scanRateLimitRefs(ctx context.Context, d Deps, id string) ([]referenceItem, error) {
+	return policiesLinking(ctx, d, "spec.rateLimits[].rateLimitId", func(p *policy.Policy) bool {
+		return slices.ContainsFunc(p.Spec.RateLimits, func(l policy.RateLimitLink) bool { return l.RateLimitID == id })
+	})
 }
 
 func scanTeamRefs(ctx context.Context, d Deps, id string) ([]referenceItem, error) {

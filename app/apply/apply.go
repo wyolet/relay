@@ -62,8 +62,8 @@ type Entry struct {
 	// the row its name resolved to. Ids stay server-owned: the document's
 	// id is ignored and the mismatch reported.
 	IDMismatch string `json:"idMismatch,omitempty" doc:"The document's metadata.id when it differs from the stored row's; ids stay server-owned, so it is ignored."`
-	// Detached is set on a delete that takes links from policies that stay.
-	Detached *DetachedLinks `json:"detached,omitempty" doc:"On a delete: the policies that lose a link to the row."`
+	// Detached is set on a pool's delete that takes links from policies that stay.
+	Detached *DetachedLinks `json:"detached,omitempty" doc:"On a pool's delete: the policies that lose a link to it. They keep its id and narrow."`
 	// Revokes is set on the delete of a shared account: what revoking it changes.
 	Revokes []RevokeImpact `json:"revokes,omitempty" doc:"On the delete of a shared account (pruned, or pruned with its real account): what revoking it changes. Relay keys whose lane it was move to their principal's own account; pools lose it."`
 
