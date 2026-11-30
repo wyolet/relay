@@ -132,9 +132,7 @@ func TestIntegration_Migration45RoundTrip(t *testing.T) {
 	}
 	before44["role_bindings_scope"] = tableRows(t, db, "role_bindings", "scope_kind, scope_id")
 
-	if err := storage.MigrateTo(dsn, 45); err != nil {
-		t.Fatalf("migrate up to 45: %v", err)
-	}
+	storagetest.MigrateUpTo(t, dsn, 45)
 	for table, cols := range movedTables {
 		if diff := cmp.Diff(beforeMoved[table], tableRows(t, db, table, cols)); diff != "" {
 			t.Errorf("%s changed beside the owner (-44 +45):\n%s", table, diff)

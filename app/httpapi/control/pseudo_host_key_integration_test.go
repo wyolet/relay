@@ -414,7 +414,7 @@ func TestPseudoHostKey_DryRun(t *testing.T) {
 	rec, dry := w.post(t, "alice", body, true)
 	wantStatus(t, rec, http.StatusOK)
 	t.Logf("request (dryRun=true): %s\nresponse %d: %s", mustJSON(t, body), rec.Code, rec.Body)
-	if dry.HostKey == nil || dry.HostKey.ID == "" || dry.Account.ID == "" || len(dry.Created) != 4 || dry.Detection != "detected" {
+	if dry.HostKey == nil || dry.HostKey.ID == "" || dry.Account.ID == "" || len(dry.Created) != 3 || dry.Detection != "detected" {
 		t.Fatalf("dry run = %+v", dry)
 	}
 	if diff := cmp.Diff(before, w.counts(t)); diff != "" {

@@ -79,9 +79,7 @@ func TestMigrateUpMovesCredentialSubjectsToTheirAccount(t *testing.T) {
 	dsn, _, acct, ids := credentialSubjectsAt37(t, []string{"on-keys"}, func(keys [2]string, _ string) map[string][]string {
 		return map[string][]string{"on-keys": {"credential:" + keys[0], "credential:" + keys[1]}}
 	})
-	if err := storagemod.MigrateTo(dsn, lastBindingSchema); err != nil {
-		t.Fatalf("migrate up: %v", err)
-	}
+	storagetest.MigrateUpTo(t, dsn, lastBindingSchema)
 	rows, err := testPool(t, dsn).Query(ctx, "SELECT account_id FROM policy_binding_accounts WHERE binding_id = $1", ids["on-keys"])
 	if err != nil {
 		t.Fatalf("read bound accounts: %v", err)
