@@ -69,6 +69,12 @@ func IsForeignKeyViolation(err error, constraint string) bool {
 	return errors.As(err, &pgErr) && pgErr.Code == sqlstateForeignKeyViolation && pgErr.ConstraintName == constraint
 }
 
+// IsAnyForeignKeyViolation reports whether err is Postgres refusing a write that would break any foreign key.
+func IsAnyForeignKeyViolation(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == sqlstateForeignKeyViolation
+}
+
 // IsConflict reports whether err is Postgres refusing a transaction because a
 // concurrent one changed what it read (serialization failure) or locked what
 // it needed (deadlock). Nothing was written; the same request may be retried.
