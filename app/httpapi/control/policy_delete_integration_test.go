@@ -197,23 +197,29 @@ func TestDeletePolicy_UnboundHostTierDeletes(t *testing.T) {
 	}
 }
 
-func TestDeletePolicy_BoundByPolicyBindingIsRefusedNotDetachable(t *testing.T) {
+func TestDeletePolicy_NamedByAnAccountIsRefusedNotDetachable(t *testing.T) {
 	f, ctx := newPolicyDeleteFixture(t)
 	pol := f.policy(t, ctx, "bound-policy", meta.Owner{Kind: meta.OwnerProject, ID: f.proj.Meta.ID})
-	pb := f.policyBinding(t, ctx, "del-binding", pol.Meta.ID, f.accountOf(t, ctx, f.account))
+	acct := f.accountOf(t, ctx, f.account)
+	f.namePolicy(t, ctx, pol.Meta.ID, acct)
 
 	body := decodeInUse(t, f.deletePolicy(t, pol.Meta.ID, false))
 	if len(body.Blockers) != 1 {
 		t.Fatalf("blockers = %+v, want one group", body.Blockers)
 	}
 	g := body.Blockers[0]
-	if g.Kind != "policy-binding" || g.Field != "spec.policyId" || g.Detachable || g.Count != 1 {
-		t.Fatalf("group = %+v, want one non-detachable policy-binding via spec.policyId", g)
+	if g.Kind != "account" || g.Field != "spec.policyId" || g.Detachable || g.Count != 1 {
+		t.Fatalf("group = %+v, want one non-detachable account via spec.policyId", g)
 	}
-	// The binding's FK cascades on a policy delete, so a delete that slipped
-	// through would have taken it along.
-	if got, err := f.stores.PolicyBinding.Get(ctx, pb.Meta.ID); err != nil || got == nil {
-		t.Fatalf("policy binding after refused delete: %v", err)
+	if !f.policyExists(t, ctx, pol.Meta.ID) {
+		t.Fatal("the refused delete removed the policy")
+	}
+	if got, err := f.stores.Account.Get(ctx, acct); err != nil || got == nil || got.Spec.PolicyID != pol.Meta.ID {
+		t.Fatalf("account after the refused delete = %+v, %v; want it naming the policy", got, err)
+	}
+	// The store refuses too: the foreign key restricts, it never clears the account's policy.
+	if err := f.stores.Policy.Delete(ctx, pol.Meta.ID); err == nil {
+		t.Fatal("the store deleted a policy an account names")
 	}
 }
 
@@ -222,19 +228,20 @@ func TestDeletePolicy_BoundByPolicyBindingIsRefusedNotDetachable(t *testing.T) {
 func TestDeletePolicy_HiddenReferenceBlocksWithoutItsName(t *testing.T) {
 	f, ctx := newPolicyDeleteFixture(t)
 	pol := f.policy(t, ctx, "alice-policy", meta.Owner{Kind: meta.OwnerUser, ID: f.alice.ID})
-	hidden := f.policyBinding(t, ctx, "hidden-binding", pol.Meta.ID, f.accountOf(t, ctx, f.account))
+	hidden := f.accountOf(t, ctx, f.account)
+	f.namePolicy(t, ctx, pol.Meta.ID, hidden)
 
 	w := f.deletePolicy(t, pol.Meta.ID, true)
 	body := decodeInUse(t, w)
-	if strings.Contains(w.Body.String(), hidden.Meta.Name) || strings.Contains(w.Body.String(), hidden.Meta.ID) {
+	if strings.Contains(w.Body.String(), hidden) {
 		t.Fatalf("409 body names a row the caller may not see: %s", w.Body.String())
 	}
 	if len(body.Blockers) != 1 {
 		t.Fatalf("blockers = %+v, want one group", body.Blockers)
 	}
 	g := body.Blockers[0]
-	if g.Kind != "policy-binding" || g.Count != 1 || g.Hidden != 1 || len(g.Items) != 0 {
-		t.Fatalf("group = %+v, want one hidden binding and no items", g)
+	if g.Kind != "account" || g.Count != 1 || g.Hidden != 1 || len(g.Items) != 0 {
+		t.Fatalf("group = %+v, want one hidden account and no items", g)
 	}
 	if !f.policyExists(t, ctx, pol.Meta.ID) {
 		t.Fatal("the refused delete removed the policy")

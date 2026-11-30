@@ -23,7 +23,6 @@ import (
 	"github.com/wyolet/relay/app/group"
 	"github.com/wyolet/relay/app/hostkey"
 	"github.com/wyolet/relay/app/httpapi"
-	"github.com/wyolet/relay/app/policybinding"
 	"github.com/wyolet/relay/app/project"
 	"github.com/wyolet/relay/app/refcheck"
 	"github.com/wyolet/relay/app/role"
@@ -589,14 +588,14 @@ type failingStore struct {
 func (s failingStore) Upsert(context.Context, *group.Group) error { return s.err }
 func (s failingStore) Delete(context.Context, string) error       { return s.err }
 
-// A write the store refuses answers by what the refusal is: a row its provisioning source manages, a stale version, a refused grant and a bound account are the caller's; a delete failing any other way answers as a missing row, with the reason.
+// A write the store refuses answers by what the refusal is: a row its provisioning source manages, a stale version and a refused grant are the caller's; a delete failing any other way answers as a missing row, with the reason.
 func TestCRUDStoreWriteErrors(t *testing.T) {
 	const id = "01a12c00-0000-7000-8000-000000000001"
 	const managedMsg = "group is managed by scim-okta; apply with force to override"
 	managed := &directory.ManagedError{Kind: "group", Name: "ops", Source: "scim-okta"}
 	gone := func(err error) string { return fmt.Sprintf("group with id %q not found: %s", id, err) }
 	pgDown, stale := fmt.Errorf("pg down"), fmt.Errorf("upsert: %w", meta.ErrStaleResourceVersion)
-	refused, bound := fmt.Errorf("grant: %w", authz.ErrForbidden), fmt.Errorf("%w: account a-1", policybinding.ErrAccountBound)
+	refused := fmt.Errorf("grant: %w", authz.ErrForbidden)
 	for _, tc := range []struct {
 		name            string
 		err             error
@@ -610,7 +609,6 @@ func TestCRUDStoreWriteErrors(t *testing.T) {
 		{"stale version at the store", stale, 409, "stale_resource_version",
 			fmt.Sprintf("group %q changed since you opened it; reload it and apply your change again", id), 404, "", gone(stale)},
 		{"refused grant", refused, 403, "", refused.Error(), 404, "", gone(refused)},
-		{"account already bound", bound, 409, refcheck.CodeDuplicateBinding, bound.Error(), 404, "", gone(bound)},
 		{"a status error passes through a delete", huma.Error409Conflict("raced"), 500, "internal_error", "raced", 409, "", "raced"},
 		{"anything else", pgDown, 500, "internal_error", "pg down", 404, "", gone(pgDown)},
 	} {
@@ -773,7 +771,7 @@ func TestHostKeyRefusesReservedEnvRef(t *testing.T) {
 func TestOmittedOwnerIsTheCallers(t *testing.T) {
 	_, api := testAPI(t, nil)
 	rows := registerCRUD(api, mountDeps(t), nil)
-	for _, plural := range []string{"host-keys", "pools", "accounts", "budgets", "rate-limits", "policies", "policy-bindings"} {
+	for _, plural := range []string{"host-keys", "pools", "accounts", "budgets", "rate-limits", "policies"} {
 		if got := rows[plural].defaultOwner; got != meta.OwnerUser {
 			t.Errorf("%s: an omitted owner defaults to %q, want %q", plural, got, meta.OwnerUser)
 		}
@@ -845,7 +843,7 @@ func newRescopeFixture(t *testing.T, secondRole string) *rescopeFixture {
 	cat := catalogtest.Catalog{}.New()
 	cat.UseTenancy(catalogtest.Rows[team.Team]{tm}, catalogtest.Rows[project.Project]{projects[p1ID], projects[p2ID]},
 		accounts, catalogtest.Rows[group.Group](nil),
-		catalogtest.Rows[role.Role](builtins), roleBindings, catalogtest.Rows[policybinding.PolicyBinding](nil))
+		catalogtest.Rows[role.Role](builtins), roleBindings)
 	if err := cat.Reload(context.Background()); err != nil {
 		t.Fatalf("reload: %v", err)
 	}

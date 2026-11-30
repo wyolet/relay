@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/wyolet/relay/app/key"
-	"github.com/wyolet/relay/app/policybinding"
 	"github.com/wyolet/relay/pkg/meta"
 )
 
@@ -23,9 +22,9 @@ func benchKey(f principalFixture, plaintext string) *key.Key {
 // benchFixture binds a policy at the project and one at the service account, so the principal's caller plan has two policy rungs.
 func benchFixture() principalFixture {
 	f := newPrincipalFixture()
-	f.bindings = []*policybinding.PolicyBinding{
-		boundTo(f, "b-project", f.boundPol.Meta.ID, "project:"+f.project.Meta.ID),
-		boundTo(f, "b-sa", f.keyPol.Meta.ID, "serviceaccount:"+f.sa.Meta.ID),
+	f.accountPolicies = []accountPolicy{
+		boundTo(f, f.boundPol.Meta.ID, "project:"+f.project.Meta.ID),
+		boundTo(f, f.keyPol.Meta.ID, "serviceaccount:"+f.sa.Meta.ID),
 	}
 	return f
 }

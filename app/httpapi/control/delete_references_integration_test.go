@@ -23,7 +23,6 @@ import (
 	"github.com/wyolet/relay/app/group"
 	"github.com/wyolet/relay/app/hostkey"
 	"github.com/wyolet/relay/app/overlay"
-	"github.com/wyolet/relay/app/policybinding"
 	"github.com/wyolet/relay/app/pool"
 	"github.com/wyolet/relay/app/project"
 	"github.com/wyolet/relay/app/role"
@@ -175,15 +174,12 @@ func (f policyDeleteFixture) roleBinding(t *testing.T, ctx context.Context, name
 	return b
 }
 
-// policyBinding binds the accounts to the policy, owned by the fixture's project.
-func (f policyDeleteFixture) policyBinding(t *testing.T, ctx context.Context, name, policyID string, accountIDs ...string) *policybinding.PolicyBinding {
+// namePolicy makes each of the accounts name the policy.
+func (f policyDeleteFixture) namePolicy(t *testing.T, ctx context.Context, policyID string, accountIDs ...string) {
 	t.Helper()
-	b := &policybinding.PolicyBinding{
-		Meta: meta.Metadata{ID: meta.NewID(), Name: name, Owner: f.projectOwner()},
-		Spec: policybinding.Spec{PolicyID: policyID, AccountIDs: accountIDs},
+	for _, id := range accountIDs {
+		must(t, "set account policy", f.stores.Account.SetPolicy(ctx, id, policyID))
 	}
-	must(t, "upsert policy binding", f.stores.PolicyBinding.Upsert(ctx, b))
-	return b
 }
 
 // accountOf is the id of the service account's own account, made as relay makes it.
@@ -548,7 +544,7 @@ func TestDeleteProject_RowsUnderItBlock(t *testing.T) {
 	wantStatus(t, f.deleteRow(t, "projects", empty.Meta.ID, false), http.StatusNoContent)
 }
 
-// A binding can let go of a subject or account only while it names another.
+// A role binding can let go of a subject only while it names another; the service account's account goes with it, policy and all.
 func TestDeleteServiceAccount_KeysAndBindingsBlock(t *testing.T) {
 	f, ctx := newPolicyDeleteFixture(t)
 	f.projectKey(t, ctx, "key-d")
@@ -556,11 +552,10 @@ func TestDeleteServiceAccount_KeysAndBindingsBlock(t *testing.T) {
 	sa := rolebinding.Subject{Kind: rolebinding.SubjectServiceAccount, ID: f.account.Meta.ID}
 	f.roleBinding(t, ctx, "shared-grant", r.Meta.ID, f.projectOwner(),
 		sa, rolebinding.Subject{Kind: rolebinding.SubjectUser, ID: f.alice.ID})
-	f.policyBinding(t, ctx, "sole-grant", f.policy(t, ctx, "bound", f.projectOwner()).Meta.ID, f.accountOf(t, ctx, f.account))
+	f.namePolicy(t, ctx, f.policy(t, ctx, "bound", f.projectOwner()).Meta.ID, f.accountOf(t, ctx, f.account))
 
 	wantBlockers(t, f.deleteRow(t, "service-accounts", f.account.Meta.ID, false),
 		wantGroup{"key", "spec.principal.id", false, 1},
-		wantGroup{"policy-binding", "spec.accountIds", false, 1},
 		wantGroup{"role-binding", "spec.subjects", true, 1},
 	)
 }
@@ -640,9 +635,7 @@ func TestDeleteBindings_Unreferenced(t *testing.T) {
 	hb := f.hostBinding(t, ctx, "lone-binding", m.Meta.ID, "")
 	rb := f.roleBinding(t, ctx, "lone-grant", f.customRole(t, ctx, "lone-role").Meta.ID, f.projectOwner(),
 		rolebinding.Subject{Kind: rolebinding.SubjectUser, ID: f.alice.ID})
-	pb := f.policyBinding(t, ctx, "lone-policy", f.policy(t, ctx, "lone-bound", f.projectOwner()).Meta.ID, f.accountOf(t, ctx, f.account))
 
 	wantStatus(t, f.deleteRow(t, "host-bindings", hb.Meta.ID, false), http.StatusNoContent)
 	wantStatus(t, f.deleteRow(t, "role-bindings", rb.Meta.ID, false), http.StatusNoContent)
-	wantStatus(t, f.deleteRow(t, "policy-bindings", pb.Meta.ID, false), http.StatusNoContent)
 }

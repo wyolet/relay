@@ -26,7 +26,7 @@ var legacySharedCatalogKinds = map[string]bool{
 
 var legacyScopedKinds = map[string]bool{
 	"keys": true, "policies": true, "host-keys": true, "service-accounts": true,
-	"policy-bindings": true, "role-bindings": true, "projects": true,
+	"role-bindings": true, "projects": true,
 	"teams": true, "groups": true,
 }
 
@@ -45,7 +45,6 @@ var legacyPlurals = map[string]string{
 	"group":           "groups",
 	"role":            "roles",
 	"role-binding":    "role-bindings",
-	"policy-binding":  "policy-bindings",
 	"service-account": "service-accounts",
 	"user":            "users",
 	"token":           "tokens",

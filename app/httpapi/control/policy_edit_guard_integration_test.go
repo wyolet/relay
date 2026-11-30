@@ -14,7 +14,6 @@ import (
 
 	"github.com/wyolet/relay/app/account"
 	"github.com/wyolet/relay/app/audit"
-	"github.com/wyolet/relay/app/policybinding"
 	"github.com/wyolet/relay/app/role"
 	"github.com/wyolet/relay/app/rolebinding"
 	"github.com/wyolet/relay/pkg/catalogkind/policy"
@@ -23,13 +22,12 @@ import (
 	"github.com/wyolet/relay/pkg/meta"
 )
 
-// tierWorld adds to the policy world a tier preset of the share host linking one of the host's rate limits, bound to team one's account by a team-one binding. Dave edits tiers everywhere (a custom role at the system scope), administers team one and only views team two, whose account is "Research".
+// tierWorld adds to the policy world a tier preset of the share host linking one of the host's rate limits, named by team one's account. Dave edits tiers everywhere (a custom role at the system scope), administers team one and only views team two, whose account is "Research".
 type tierWorld struct {
 	*policyWorld
 	tier             *policy.Policy
 	tierRPM          *ratelimit.RateLimit
 	oneAcct, twoAcct string
-	bindOne          *policybinding.PolicyBinding
 }
 
 func newTierWorld(t *testing.T, opts ...func(*Deps)) *tierWorld {
@@ -53,7 +51,7 @@ func newTierWorld(t *testing.T, opts ...func(*Deps)) *tierWorld {
 	must(t, "team one's account", err)
 	w.twoAcct, err = w.stores.Account.EnsureManaged(ctx, account.ForTeam(w.teamTwo.Meta.ID, "two", "Research"))
 	must(t, "team two's account", err)
-	w.bindOne = w.bindTier(t, "tier-one", meta.Owner{Kind: meta.OwnerTeam, ID: w.teamOne.Meta.ID}, w.oneAcct)
+	w.useTier(t, w.oneAcct)
 
 	editor := &role.Role{
 		Meta: meta.Metadata{ID: ids.New(), Name: "tier-editor", Owner: meta.Owner{Kind: meta.OwnerSystem}},
@@ -73,21 +71,17 @@ func newTierWorld(t *testing.T, opts ...func(*Deps)) *tierWorld {
 	return w
 }
 
-func (w *tierWorld) bindTier(t *testing.T, name string, owner meta.Owner, accountID string) *policybinding.PolicyBinding {
+// useTier makes the account name the tier.
+func (w *tierWorld) useTier(t *testing.T, accountID string) {
 	t.Helper()
-	b := &policybinding.PolicyBinding{
-		Meta: meta.Metadata{ID: ids.New(), Name: name, Owner: owner},
-		Spec: policybinding.Spec{PolicyID: w.tier.Meta.ID, AccountIDs: []string{accountID}},
-	}
-	must(t, "binding "+name, w.stores.PolicyBinding.Upsert(t.Context(), b))
+	must(t, "account policy", w.stores.Account.SetPolicy(t.Context(), accountID, w.tier.Meta.ID))
 	must(t, "reload", w.cat.Reload(t.Context()))
-	return b
 }
 
-// bindTwo binds the tier to team two's account too.
+// bindTwo makes team two's account name the tier too.
 func (w *tierWorld) bindTwo(t *testing.T) {
 	t.Helper()
-	w.bindTier(t, "tier-two", meta.Owner{Kind: meta.OwnerTeam, ID: w.teamTwo.Meta.ID}, w.twoAcct)
+	w.useTier(t, w.twoAcct)
 }
 
 func (w *tierWorld) editTier(who string) *httptest.ResponseRecorder {
@@ -175,7 +169,7 @@ func TestPolicyEdit_RefusedWhileAppliedToAccountsTheEditorMayNotSet(t *testing.T
 		}
 	})
 
-	// The checks on the bindings are probes: the request's audit row is the policy's update.
+	// The checks on the accounts are probes: the request's audit row is the policy's update.
 	t.Run("the audit row names the policy", func(t *testing.T) {
 		sink := &auditSink{}
 		em := audit.NewEmitter(sink, slog.New(slog.DiscardHandler))
@@ -186,23 +180,6 @@ func TestPolicyEdit_RefusedWhileAppliedToAccountsTheEditorMayNotSet(t *testing.T
 		if len(evs) != 1 || evs[0].Action != "policies.update" || evs[0].Resource.ID != w.tier.Meta.ID {
 			t.Fatalf("audit events = %+v, want one policies.update of the tier", evs)
 		}
-	})
-
-	// A disabled binding applies the policy to nobody.
-	t.Run("a disabled binding does not block", func(t *testing.T) {
-		w := newTierWorld(t)
-		w.bindTwo(t)
-		no := false
-		all, err := w.stores.PolicyBinding.List(t.Context())
-		must(t, "list", err)
-		for _, b := range all {
-			if b.Spec.PolicyID == w.tier.Meta.ID && b.Meta.Owner.ID == w.teamTwo.Meta.ID {
-				b.Spec.Enabled = &no
-				must(t, "disable", w.stores.PolicyBinding.Upsert(t.Context(), b))
-			}
-		}
-		must(t, "reload", w.cat.Reload(t.Context()))
-		wantStatus(t, w.editTier("dave"), http.StatusOK)
 	})
 }
 
@@ -305,11 +282,11 @@ func TestPolicyDuplicate(t *testing.T) {
 	if cp.Editable == nil || !*cp.Editable {
 		t.Fatalf("copy editable = %v, want true", cp.Editable)
 	}
-	all, err := w.stores.PolicyBinding.List(t.Context())
-	must(t, "list bindings", err)
-	for _, b := range all {
-		if b.Spec.PolicyID == cp.Meta.ID {
-			t.Fatalf("copy is bound by %s", b.Meta.Name)
+	all, err := w.stores.Account.List(t.Context())
+	must(t, "list accounts", err)
+	for _, a := range all {
+		if a.Spec.PolicyID == cp.Meta.ID {
+			t.Fatalf("account %s names the copy", a.Meta.Name)
 		}
 	}
 

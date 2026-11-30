@@ -19,7 +19,6 @@ import (
 	"github.com/wyolet/relay/app/httpapi"
 	"github.com/wyolet/relay/app/key"
 	"github.com/wyolet/relay/app/plan/plantest"
-	"github.com/wyolet/relay/app/policybinding"
 	"github.com/wyolet/relay/app/project"
 	"github.com/wyolet/relay/app/revocation"
 	"github.com/wyolet/relay/app/serviceaccount"
@@ -50,10 +49,10 @@ type principalFixture struct {
 	group   *group.Group
 	user    string
 
-	// saPol, keyPol and boundPol are project policies a test can bind to the
-	// service account, the key's principal or the project.
+	// saPol, keyPol and boundPol are project policies a test can set on the
+	// service account's, the key principal's or the project's account.
 	saPol, keyPol, boundPol *policy.Policy
-	bindings                []*policybinding.PolicyBinding
+	accountPolicies         []accountPolicy
 	versions                stubVersions
 
 	// The accounts relay keeps for the team, the project, the service account, and the user's personal and member (in the project) places.
@@ -131,6 +130,11 @@ func (f principalFixture) mint(t testing.TB, mutate func(*crypto.TokenClaims)) s
 
 func (f principalFixture) stack(t testing.TB, keys ...*key.Key) *principalStack {
 	t.Helper()
+	for _, ap := range f.accountPolicies {
+		for _, a := range ap.accounts {
+			a.Spec.PolicyID = ap.policyID
+		}
+	}
 	c := catalogtest.Catalog{
 		Policies:        []*policy.Policy{f.saPol, f.keyPol, f.boundPol},
 		Keys:            keys,
@@ -138,7 +142,6 @@ func (f principalFixture) stack(t testing.TB, keys ...*key.Key) *principalStack 
 		Projects:        []*project.Project{f.project},
 		ServiceAccounts: []*serviceaccount.ServiceAccount{f.sa},
 		Groups:          []*group.Group{f.group},
-		PolicyBindings:  f.bindings,
 	}.New()
 	c.UseTokenVersions(f.versions)
 	if err := c.Reload(context.Background()); err != nil {
@@ -146,7 +149,6 @@ func (f principalFixture) stack(t testing.TB, keys ...*key.Key) *principalStack 
 	}
 	w := plantest.World{
 		Policies:        []*policy.Policy{f.saPol, f.keyPol, f.boundPol},
-		PolicyBindings:  f.bindings,
 		Accounts:        f.accounts(),
 		Teams:           []*team.Team{f.team},
 		Projects:        []*project.Project{f.project},

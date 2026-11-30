@@ -8,7 +8,6 @@ import (
 
 	"github.com/wyolet/relay/app/account"
 	"github.com/wyolet/relay/app/hostkey"
-	"github.com/wyolet/relay/app/policybinding"
 	"github.com/wyolet/relay/pkg/catalogkind/policy"
 	"github.com/wyolet/relay/pkg/meta"
 )
@@ -24,7 +23,6 @@ const (
 	freeID        = "01a20b40-0000-7000-8000-000000000107"
 	paidID        = "01a20b40-0000-7000-8000-000000000108"
 	twoPolicyID   = "01a20b40-0000-7000-8000-000000000109"
-	heldID        = "01a20b40-0000-7000-8000-00000000010a"
 	twoID         = "01a20b40-0000-7000-8000-00000000010b"
 	bobID         = "01a20b40-0000-7000-8000-00000000010c"
 	keyOwnerID    = "01a20b40-0000-7000-8000-00000000010d"
@@ -39,16 +37,15 @@ var (
 	bob      = meta.Owner{Kind: meta.OwnerUser, ID: bobID}
 )
 
-// hostKeyWorld is what a host key expansion reads: the owner's work account at the host, holding org-a and bound to the free tier, the owner's other account there holding org-b, bob's account there, a share of the work account with team two, the host's free and paid tiers and a policy of the team.
+// hostKeyWorld is what a host key expansion reads: the owner's work account at the host, holding org-a and naming the free tier, the owner's other account there holding org-b, bob's account there, a share of the work account with team two, the host's free and paid tiers and a policy of the team.
 type hostKeyWorld struct {
 	work, other, bobs, share *account.Account
 	free, paid, teamPolicy   *policy.Policy
-	held                     *policybinding.PolicyBinding
 }
 
 func newHostKeyWorld() *hostKeyWorld {
 	w := &hostKeyWorld{
-		work:       &account.Account{Meta: meta.Metadata{ID: workID, Name: "work", Owner: keyOwner}, Spec: account.Spec{HostID: hkHostID, OrgID: "org-a"}},
+		work:       &account.Account{Meta: meta.Metadata{ID: workID, Name: "work", Owner: keyOwner}, Spec: account.Spec{HostID: hkHostID, OrgID: "org-a", PolicyID: freeID}},
 		other:      &account.Account{Meta: meta.Metadata{ID: otherID, Name: "other", Owner: keyOwner}, Spec: account.Spec{HostID: hkHostID, OrgID: "org-b"}},
 		bobs:       &account.Account{Meta: meta.Metadata{ID: bobsID, Name: "bobs", Owner: bob}, Spec: account.Spec{HostID: hkHostID}},
 		free:       &policy.Policy{Meta: meta.Metadata{ID: freeID, Name: "alpha-free", Owner: hostA}},
@@ -56,7 +53,6 @@ func newHostKeyWorld() *hostKeyWorld {
 		teamPolicy: &policy.Policy{Meta: meta.Metadata{ID: twoPolicyID, Name: "two-policy", Owner: two}},
 	}
 	w.share = &account.Account{Meta: meta.Metadata{ID: workShareID, Name: "work-for-two", Owner: two}, Spec: account.Spec{HostID: hkHostID, SourceAccountID: workID}}
-	w.held = &policybinding.PolicyBinding{Meta: meta.Metadata{ID: heldID, Name: "alpha-free-work", Owner: keyOwner}, Spec: policybinding.Spec{PolicyID: freeID, AccountIDs: []string{workID}}}
 	return w
 }
 
@@ -92,10 +88,9 @@ func TestExpandHostKey(t *testing.T) {
 	toBob := account.Receiver{Kind: account.ReceiverUser, ID: bobID}
 	toOwner := account.Receiver{Kind: account.ReceiverUser, ID: keyOwnerID}
 
-	newAcct := &account.Account{Meta: meta.Metadata{ID: "id-1", Name: "work", DisplayName: "Work", Owner: keyOwner}, Spec: account.Spec{HostID: hkHostID, OrgID: "org-c"}}
-	newBinding := &policybinding.PolicyBinding{Meta: meta.Metadata{ID: "id-2", Name: "alpha-paid-work", Owner: keyOwner}, Spec: policybinding.Spec{PolicyID: paidID, AccountIDs: []string{"id-1"}}}
+	newAcct := &account.Account{Meta: meta.Metadata{ID: "id-1", Name: "work", DisplayName: "Work", Owner: keyOwner}, Spec: account.Spec{HostID: hkHostID, OrgID: "org-c", PolicyID: paidID}}
 	bobsShareOfNew := account.Share(newAcct, toBob, bob, "bob")
-	bobsShareOfNew.Meta.ID = "id-3"
+	bobsShareOfNew.Meta.ID = "id-2"
 	bobsShareOfWork := account.Share(w.work, toBob, bob, "bob")
 	bobsShareOfWork.Meta.ID = "id-1"
 	envKey := &hostkey.HostKey{
@@ -119,31 +114,27 @@ func TestExpandHostKey(t *testing.T) {
 			},
 			want: []Row{
 				{Kind: "account", Pointer: "/spec/account", Meta: &newAcct.Meta, Value: newAcct},
-				{Kind: "policy-binding", Pointer: "/spec/tierPolicyId", Meta: &newBinding.Meta, Value: newBinding},
 				storedKeyRow("id-1"),
 				{Kind: "account", Pointer: "/spec/shareWith/1", Meta: &bobsShareOfNew.Meta, Value: bobsShareOfNew},
 			},
 		},
 		{
-			name: "an existing account with the detected organization, rebound to a tier, a key from the environment, a receiver that holds a share already and one that has none",
+			name: "an existing account with the detected organization, moved to another tier, a key from the environment, a receiver that holds a share already and one that has none",
 			spec: HostKeyFormSpec{ValueFrom: &hostkey.ValueFrom{Kind: hostkey.ValueKindEnv, Env: "WORK_KEY"}, AccountID: workID, TierPolicyID: paidID, ShareWith: []account.Receiver{toTwo, toBob}},
 			edit: func(in *HostKeyReads) {
-				in.Account, in.Holding, in.Tier, in.Detected = w.work, w.held, w.paid, &Organization{ID: "org-a"}
+				in.Account, in.Tier, in.Detected = w.work, w.paid, &Organization{ID: "org-a"}
 				in.Receivers = []ShareReceiver{{Owner: two, Name: "two", Share: w.share}, {Owner: bob, Name: "bob"}}
 			},
 			want: []Row{
-				func() Row {
-					rb := &AccountRebinding{Account: w.work, PolicyID: paidID}
-					return Row{Kind: "policy-binding", Pointer: "/spec/tierPolicyId", Meta: &rb.Binding.Meta, Value: rb}
-				}(),
+				setPolicy(w.work, paidID, "/spec/tierPolicyId"),
 				{Kind: "host-key", Pointer: "/metadata", Meta: &envKey.Meta, Value: envKey},
 				{Kind: "account", Pointer: "/spec/shareWith/1", Meta: &bobsShareOfWork.Meta, Value: bobsShareOfWork},
 			},
 		},
 		{
-			name: "an existing account already bound to the tier, no organization named",
+			name: "an existing account already naming the tier, no organization named",
 			spec: HostKeyFormSpec{Value: "sk-test", PricingStrategy: hostkey.StrategySub, AccountID: workID, TierPolicyID: freeID},
-			edit: func(in *HostKeyReads) { in.Account, in.Holding, in.Tier = w.work, w.held, w.free },
+			edit: func(in *HostKeyReads) { in.Account, in.Tier = w.work, w.free },
 			want: []Row{storedKeyRow(workID)},
 		},
 		{

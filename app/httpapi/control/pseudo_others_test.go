@@ -25,8 +25,7 @@ func TestOthersUnchanged(t *testing.T) {
 	a, b := w.ProjectAccount(w.Project(team)), w.ProjectAccount(w.Project(team))
 	pl := w.Pool(h, cred)
 	shared := w.Policy("shared", policy.Spec{PoolIDs: []string{pl.Meta.ID}})
-	w.BindPolicy(shared, a)
-	other := w.BindPolicy(shared, b)
+	w.BindPolicy(shared, a, b)
 	alone := w.Policy("alone", policy.Spec{PoolIDs: []string{pl.Meta.ID}})
 	plans := w.Load(t)
 	live := plans.Engine.View()
@@ -37,6 +36,8 @@ func TestOthersUnchanged(t *testing.T) {
 	grown.Spec.CredentialIDs = append(grown.Spec.CredentialIDs, cred2.Meta.ID)
 	soloEdit := *alone
 	soloEdit.Spec.Models = []string{"acme/m1"}
+	unset := *b
+	unset.Spec.PolicyID = ""
 	for _, tc := range []struct {
 		name     string
 		proposed []any
@@ -45,8 +46,8 @@ func TestOthersUnchanged(t *testing.T) {
 		{"a shared policy edited", []any{&narrowed}, true},
 		{"a pool another account's policy links deleted", []any{plan.Deleted{Row: pl}}, true},
 		{"a pool another account draws on grown", []any{&grown}, true},
-		{"another account's binding deleted", []any{plan.Deleted{Row: other}}, true},
-		{"a policy no other account is bound to edited", []any{&soloEdit}, false},
+		{"another account's policy cleared", []any{&unset}, true},
+		{"a policy no other account names edited", []any{&soloEdit}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f, err := plan.NewCheck(false, time.Minute).Find(t.Context(), live, nil, tc.proposed)

@@ -18,7 +18,6 @@ import (
 	appcatalog "github.com/wyolet/relay/app/catalog"
 	"github.com/wyolet/relay/app/hostkey"
 	"github.com/wyolet/relay/app/key"
-	"github.com/wyolet/relay/app/policybinding"
 	"github.com/wyolet/relay/app/pool"
 	"github.com/wyolet/relay/app/project"
 	"github.com/wyolet/relay/app/role"
@@ -286,11 +285,10 @@ func TestShares_Delete(t *testing.T) {
 	two := toTeam.Meta.Owner
 	p := &pool.Pool{Meta: meta.Metadata{ID: ids.New(), Name: "two-pool", Owner: two}, Spec: pool.Spec{HostID: w.host.Meta.ID, AccountIDs: []string{toTeam.Meta.ID}}}
 	must(t, "pool", w.stores.Pool.Upsert(ctx, p))
-	// The receivers' own rows on the shares, which the sharer may neither see nor edit: a binding holding only the team's share, and a key of bob's whose lane is his share.
+	// The receivers' own rows on the shares, which the sharer may neither see nor edit: a policy the team's share names, and a key of bob's whose lane is his share.
 	pol := &policy.Policy{Meta: meta.Metadata{ID: ids.New(), Name: "two-cap", Owner: two}}
 	must(t, "policy", w.stores.Policy.Upsert(ctx, pol))
-	pb := &policybinding.PolicyBinding{Meta: meta.Metadata{ID: ids.New(), Name: "two-cap-binding", Owner: two}, Spec: policybinding.Spec{PolicyID: pol.Meta.ID, AccountIDs: []string{toTeam.Meta.ID}}}
-	must(t, "policy binding", w.stores.PolicyBinding.Upsert(ctx, pb))
+	must(t, "share policy", w.stores.Account.SetPolicy(ctx, toTeam.Meta.ID, pol.Meta.ID))
 	bobKey := &key.Key{Meta: meta.Metadata{ID: ids.New(), Name: "bob-on-share", Owner: meta.Owner{Kind: meta.OwnerUser, ID: w.users["bob"]}},
 		Spec: key.Spec{Principal: key.Principal{Kind: key.PrincipalUser, ID: w.users["bob"]}, AccountID: toBob.Meta.ID, KeyHash: strings.Repeat("ab", 32)}}
 	must(t, "key", w.stores.Key.Upsert(ctx, bobKey))
@@ -304,11 +302,11 @@ func TestShares_Delete(t *testing.T) {
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("a stranger deletes a share: %d, want 404", rec.Code)
 	}
-	// Revoking always goes through, though the sharer may edit neither row: the binding left with no account goes and the pool loses the share, each listed (by name, as dave views team two).
+	// Revoking always goes through, though the sharer may edit neither row: the pool loses the share, listed (by name, as dave views team two); the policy the share named stays.
 	rec = w.send("dave", http.MethodDelete, "/accounts/by-id/"+toTeam.Meta.ID, "")
 	wantStatus(t, rec, http.StatusOK)
 	answer := rec.Body.String()
-	for _, want := range []string{`"kind":"pool","field":"spec.accountIds","detachable":false,"count":1`, `"name":"two-pool"`, `"kind":"policy-binding","field":"spec.accountIds","detachable":false,"deleted":true,"count":1`, `"name":"two-cap-binding"`} {
+	for _, want := range []string{`"kind":"pool","field":"spec.accountIds","detachable":false,"count":1`, `"name":"two-pool"`} {
 		if !strings.Contains(answer, want) {
 			t.Fatalf("share delete answer = %s, want %s", answer, want)
 		}
@@ -316,8 +314,8 @@ func TestShares_Delete(t *testing.T) {
 	if got, _ := w.stores.Pool.Get(ctx, p.Meta.ID); got == nil || len(got.Spec.AccountIDs) != 0 {
 		t.Fatalf("pool after the share went = %+v", got)
 	}
-	if got, _ := w.stores.PolicyBinding.Get(ctx, pb.Meta.ID); got != nil {
-		t.Fatalf("binding left with no account = %+v, want it gone", got)
+	if got, _ := w.stores.Policy.Get(ctx, pol.Meta.ID); got == nil {
+		t.Fatal("the policy the share named went with it")
 	}
 
 	rec = w.share("dave", w.teamAcct, account.ReceiverTeam, w.teamTwo.Meta.ID)

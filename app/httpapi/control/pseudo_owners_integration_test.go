@@ -16,7 +16,6 @@ import (
 	"github.com/wyolet/relay/app/account"
 	"github.com/wyolet/relay/app/limits"
 	"github.com/wyolet/relay/app/plan"
-	"github.com/wyolet/relay/app/policybinding"
 	"github.com/wyolet/relay/app/pseudo"
 	"github.com/wyolet/relay/app/settings"
 	"github.com/wyolet/relay/app/user"
@@ -165,7 +164,7 @@ func TestPseudoKinds_TeamAndUserOwnedAgents(t *testing.T) {
 			for _, r := range removal.Deleted {
 				removed = append(removed, r.Kind+"/"+r.ID)
 			}
-			wantRemoved := []string{"key/" + agent.Key.ID, "policy-binding/" + removal.Deleted[1].ID, "service-account/" + agent.ServiceAccount.ID, "account/" + agent.Account.ID, "policy/" + agent.Policy.ID, "pool/" + agent.Pools[0].ID}
+			wantRemoved := []string{"key/" + agent.Key.ID, "service-account/" + agent.ServiceAccount.ID, "account/" + agent.Account.ID, "policy/" + agent.Policy.ID, "pool/" + agent.Pools[0].ID}
 			if diff := cmp.Diff(wantRemoved, removed); diff != "" || len(removal.Kept) != 0 {
 				t.Errorf("removal kept %v, deleted (-want +got):\n%s", removal.Kept, diff)
 			}
@@ -191,7 +190,7 @@ func TestPseudoKinds_TeamAndUserOwnedAgents(t *testing.T) {
 	}
 }
 
-// A user's agent sits under the user's personal account: the plan check warns of a model the personal policy above it leaves out, and the user still changes the agent's own policy in place under that policy. A binding of the agent's account an admin made in the organization is above the user, whose change is refused naming the organization.
+// A user's agent sits under the user's personal account: the plan check warns of a model the personal policy above it leaves out, and the user still changes the agent's own policy in place under that policy. An organization policy an admin set on the agent's account is above the user, whose change is refused naming the organization.
 func TestPseudoAgents_UnderThePersonalAccount(t *testing.T) {
 	w := ownersWorld(t)
 	ctx := t.Context()
@@ -206,7 +205,7 @@ func TestPseudoAgents_UnderThePersonalAccount(t *testing.T) {
 	must(t, "personal account", err)
 	onlyOther := &policy.Policy{Meta: meta.Metadata{ID: ids.New(), Name: "carol-only-other", Owner: meta.Global}, Spec: policy.Spec{Models: []string{"alpha-provider/alpha-other"}}}
 	must(t, "personal policy", w.stores.Policy.Upsert(ctx, onlyOther))
-	must(t, "personal binding", w.stores.PolicyBinding.Upsert(ctx, &policybinding.PolicyBinding{Meta: meta.Metadata{ID: ids.New(), Name: "carol-personal", Owner: meta.Global}, Spec: policybinding.Spec{PolicyID: onlyOther.Meta.ID, AccountIDs: []string{personalID}}}))
+	must(t, "personal account policy", w.stores.Account.SetPolicy(ctx, personalID, onlyOther.Meta.ID))
 	must(t, "reload", w.cat.Reload(ctx))
 
 	// A user's agent climbs no team, so a change on a team counts the same lanes under it before and after one exists.
@@ -252,7 +251,7 @@ func TestPseudoAgents_UnderThePersonalAccount(t *testing.T) {
 	wantStatus(t, w.sendAs(t, "carol", "/pseudo-agents", map[string]any{"metadata": map[string]any{"displayName": "Carol bare", "owner": carol}, "spec": map[string]any{"access": map[string]any{"everyCredential": true}}}, &bare), http.StatusCreated)
 	orgPolicy := &policy.Policy{Meta: meta.Metadata{ID: ids.New(), Name: "org-bots", Owner: meta.Global}}
 	must(t, "org policy", w.stores.Policy.Upsert(ctx, orgPolicy))
-	must(t, "org binding", w.stores.PolicyBinding.Upsert(ctx, &policybinding.PolicyBinding{Meta: meta.Metadata{ID: ids.New(), Name: "org-bots-carol-bare", Owner: meta.Global}, Spec: policybinding.Spec{PolicyID: orgPolicy.Meta.ID, AccountIDs: []string{bare.Account.ID}}}))
+	must(t, "org policy on the agent's account", w.stores.Account.SetPolicy(ctx, bare.Account.ID, orgPolicy.Meta.ID))
 	must(t, "reload", w.cat.Reload(ctx))
 	w.loadPlans(t)
 	rec := w.sendAs(t, "carol", "/pseudo-access", map[string]any{"spec": map[string]any{"target": map[string]string{"kind": "service-account", "id": bare.ServiceAccount.ID}, "access": map[string]any{"everyCredential": true, "models": []string{"alpha-provider"}}}}, nil)

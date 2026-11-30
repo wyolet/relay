@@ -14,7 +14,6 @@ import (
 	"github.com/wyolet/relay/app/hostkey"
 	"github.com/wyolet/relay/app/key"
 	"github.com/wyolet/relay/app/manifest"
-	"github.com/wyolet/relay/app/policybinding"
 	apppool "github.com/wyolet/relay/app/pool"
 	"github.com/wyolet/relay/app/project"
 	"github.com/wyolet/relay/app/role"
@@ -141,18 +140,6 @@ func TestPruneRefusesAKeyInAPrunedProject(t *testing.T) {
 	}
 }
 
-// A binding owned by the project goes with it.
-func TestPruneRefusesAPolicyBindingInAPrunedProject(t *testing.T) {
-	rows := prunedScopeRows(false)
-	acct := account.ForProject(rows.Projects[0].Meta.ID, rows.Projects[0].Meta.Name, "")
-	acct.Meta.ID = meta.NewID()
-	rows.Accounts = []*account.Account{acct}
-	rows.Policies = []*policy.Policy{{Meta: meta.Metadata{ID: meta.NewID(), Name: "shared-policy", Owner: meta.Owner{Kind: meta.OwnerSystem}}}}
-	doc := "kind: PolicyBinding\nmetadata: {name: ml-binding, owner: {kind: project, name: ml-search}}\n" +
-		"spec: {policy: shared-policy, accounts: [" + acct.Meta.Name + "]}\n"
-	wantRefused(t, planPruned(t, rows, doc), "PolicyBinding", "ml-binding", authmanifest.ErrScopePruned)
-}
-
 // Nothing deletes a policy with its project, so it would be left owned by a project that no longer exists.
 func TestPruneRefusesAPolicyOwnedByAPrunedProject(t *testing.T) {
 	doc := "kind: Policy\nmetadata: {name: ml-policy, owner: {kind: project, name: ml-search}}\nspec: {}\n"
@@ -232,18 +219,6 @@ func accountRoleBinding(rows *Rows, sa *serviceaccount.ServiceAccount, labels ma
 	return rb
 }
 
-func accountPolicyBinding(rows *Rows, sa *serviceaccount.ServiceAccount, labels map[string]string) *policybinding.PolicyBinding {
-	pol := &policy.Policy{Meta: meta.Metadata{ID: meta.NewID(), Name: "ml-policy", Owner: sa.Meta.Owner}}
-	rows.Policies = append(rows.Policies, pol)
-	acct := account.ForServiceAccount(sa.Meta.ID, sa.Meta.Name, "", sa.Meta.Owner)
-	acct.Meta.ID = meta.NewID()
-	rows.Accounts = append(rows.Accounts, acct)
-	pb := &policybinding.PolicyBinding{Meta: meta.Metadata{ID: meta.NewID(), Name: "indexer-policy", Owner: sa.Meta.Owner, Labels: labels}}
-	pb.Spec.PolicyID = pol.Meta.ID
-	pb.Spec.AccountIDs = []string{acct.Meta.ID}
-	return pb
-}
-
 // wantAccountBlocked asserts the service account's prune is refused, naming the row in the way.
 func wantAccountBlocked(t *testing.T, err error, row string) {
 	t.Helper()
@@ -298,9 +273,6 @@ func TestPruneRefusesAServiceAccountStillBound(t *testing.T) {
 		{"RoleBinding", func(rows *Rows, sa *serviceaccount.ServiceAccount, labels map[string]string) {
 			rows.RoleBindings = []*rolebinding.RoleBinding{accountRoleBinding(rows, sa, labels)}
 		}},
-		{"PolicyBinding", func(rows *Rows, sa *serviceaccount.ServiceAccount, labels map[string]string) {
-			rows.PolicyBindings = []*policybinding.PolicyBinding{accountPolicyBinding(rows, sa, labels)}
-		}},
 	} {
 		t.Run(tc.kind, func(t *testing.T) {
 			rows, sa := accountRows()
@@ -346,14 +318,13 @@ func teamOwnedRows(ownedLabelled bool) *Rows {
 	hostID := meta.NewID()
 	named := &account.Account{Meta: md("team-account"), Spec: account.Spec{HostID: hostID}}
 	return &Rows{
-		Teams:          []*team.Team{tm},
-		Policies:       []*policy.Policy{{Meta: md("team-policy")}},
-		HostKeys:       []*hostkey.HostKey{{Meta: md("team-key"), Spec: hostkey.Spec{HostID: hostID, AccountID: named.Meta.ID}}},
-		RateLimits:     []*ratelimit.RateLimit{{Meta: md("team-limit")}},
-		Accounts:       []*account.Account{named},
-		Pools:          []*apppool.Pool{{Meta: md("team-pool"), Spec: apppool.Spec{HostID: hostID}}},
-		Budgets:        []*budget.Budget{{Meta: md("team-budget"), Spec: budget.Spec{AmountUSD: "10"}}},
-		PolicyBindings: []*policybinding.PolicyBinding{{Meta: md("team-binding")}},
+		Teams:      []*team.Team{tm},
+		Policies:   []*policy.Policy{{Meta: md("team-policy")}},
+		HostKeys:   []*hostkey.HostKey{{Meta: md("team-key"), Spec: hostkey.Spec{HostID: hostID, AccountID: named.Meta.ID}}},
+		RateLimits: []*ratelimit.RateLimit{{Meta: md("team-limit")}},
+		Accounts:   []*account.Account{named},
+		Pools:      []*apppool.Pool{{Meta: md("team-pool"), Spec: apppool.Spec{HostID: hostID}}},
+		Budgets:    []*budget.Budget{{Meta: md("team-budget"), Spec: budget.Spec{AmountUSD: "10"}}},
 	}
 }
 
@@ -365,7 +336,7 @@ func TestPruneRefusesATeamThatStillOwnsRows(t *testing.T) {
 	if !errors.As(err, &invalid) || invalid.Kind != "Team" || !errors.As(err, &deps) {
 		t.Fatalf("err = %v, want the team refused naming its rows", err)
 	}
-	want := []string{"Policy/team-policy", "HostKey/team-key", "RateLimit/team-limit", "Account/team-account", "Pool/team-pool", "Budget/team-budget", "PolicyBinding/team-binding"}
+	want := []string{"Policy/team-policy", "HostKey/team-key", "RateLimit/team-limit", "Account/team-account", "Pool/team-pool", "Budget/team-budget"}
 	if strings.Join(deps.Rows, ",") != strings.Join(want, ",") || deps.Hidden != 0 {
 		t.Fatalf("blocking rows = %v (+%d hidden), want %v", deps.Rows, deps.Hidden, want)
 	}
@@ -454,7 +425,7 @@ func TestPruneDeletesATeamWithTheRowsItOwns(t *testing.T) {
 			deleted = append(deleted, e.Kind+"/"+e.Name)
 		}
 	}
-	want := []string{"PolicyBinding/team-binding", "Policy/team-policy", "Pool/team-pool", "HostKey/team-key",
+	want := []string{"Policy/team-policy", "Pool/team-pool", "HostKey/team-key",
 		"Budget/team-budget", "RateLimit/team-limit", "Account/team-account", "Team/platform"}
 	if !slices.Equal(deleted, want) {
 		t.Fatalf("deletes = %v, want %v (dependents before what they reference, the team last)", deleted, want)

@@ -11,7 +11,6 @@ import (
 	appcatalog "github.com/wyolet/relay/app/catalog"
 	"github.com/wyolet/relay/app/hostkey"
 	"github.com/wyolet/relay/app/plan"
-	"github.com/wyolet/relay/app/policybinding"
 	"github.com/wyolet/relay/app/pool"
 	"github.com/wyolet/relay/app/project"
 	"github.com/wyolet/relay/app/serviceaccount"
@@ -31,7 +30,7 @@ func loadPlans(t *testing.T, stores *appcatalog.Stores) *engine.View {
 	e := engine.New(engine.Options{Cells: cells})
 	plan.Register(e, cells, plan.Sources{
 		Providers: stores.Provider, Hosts: stores.Host, Models: stores.Model, Bindings: stores.Binding, Pricings: stores.Pricing,
-		Policies: stores.Policy, PolicyBindings: stores.PolicyBinding, RateLimits: stores.RateLimit, Budgets: stores.Budget,
+		Policies: stores.Policy, RateLimits: stores.RateLimit, Budgets: stores.Budget,
 		Pools: stores.Pool, Accounts: stores.Account, Credentials: stores.HostKey, Teams: stores.Team, Projects: stores.Project,
 		ServiceAccounts: stores.ServiceAccount, Users: stores.Users, Keys: stores.Key, RoleBindings: stores.RoleBinding,
 	})
@@ -79,10 +78,7 @@ func TestIntegration_DeletedPoolNarrowsAfterReload(t *testing.T) {
 	must("upsert policy", stores.Policy.Upsert(ctx, pol))
 	saAccount, err := stores.Account.EnsureManaged(ctx, account.ForServiceAccount(sa.Meta.ID, sa.Meta.Name, "", meta.Owner{Kind: meta.OwnerProject, ID: prj.Meta.ID}))
 	must("ensure the service account's account", err)
-	must("upsert binding", stores.PolicyBinding.Upsert(ctx, &policybinding.PolicyBinding{
-		Meta: meta.Metadata{ID: meta.NewID(), Name: "links-binding", Owner: meta.Owner{Kind: meta.OwnerProject, ID: prj.Meta.ID}},
-		Spec: policybinding.Spec{PolicyID: pol.Meta.ID, AccountIDs: []string{saAccount}},
-	}))
+	must("set the account's policy", stores.Account.SetPolicy(ctx, saAccount, pol.Meta.ID))
 	principal := "account:" + saAccount
 
 	if cp := engine.Get[plan.CallerPlan](loadPlans(t, stores), principal); cp == nil || len(cp.Pools) != 1 || len(cp.Pools[0].Slots) != 1 {

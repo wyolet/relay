@@ -141,32 +141,16 @@ func TestRoute_DisabledPolicyRefusesOnItsRungWithoutFallThrough(t *testing.T) {
 	wantHops(t, h.route(b.key, "m1"), ids(b.a1), ids(b.a2), ids(b.b1))
 }
 
-func TestRoute_DuplicateBindingRefusesAndFlagsBoth(t *testing.T) {
-	b := newBasic()
-	p1, p2 := b.w.policy("p1", policy.Spec{}), b.w.policy("p2", policy.Spec{})
-	pb1 := b.w.bindPolicy(p1, b.w.projectAccount(b.proj))
-	pb2 := b.w.bindPolicy(p2, b.w.projectAccount(b.proj))
-	h := b.w.start(t)
-
-	_ = wantRefused(t, h.route(b.key, "m1"), CodeDuplicateBinding, limits.RungProject)
-	for _, pb := range []string{pb1.Meta.ID, pb2.Meta.ID} {
-		h.wantIssue(KindPolicyBinding, pb, CodeDuplicateBinding, true)
-	}
-	del(h, KindPolicyBinding, pb2.Meta.ID)
-	wantHops(t, h.route(b.key, "m1"), ids(b.a1), ids(b.a2), ids(b.b1))
-	h.wantIssue(KindPolicyBinding, pb1.Meta.ID, CodeDuplicateBinding, false)
-}
-
-// A binding whose owner's scope does not hold the account (a team binding a user's personal account) is ignored for it and says so.
-func TestRoute_BindingOutsideItsOwnersScopeIsIgnored(t *testing.T) {
+// A personal account naming a team's policy, whose scope does not hold it, has it ignored and says so.
+func TestRoute_PolicyOutsideTheAccountsScopeIsIgnored(t *testing.T) {
 	b := newBasic()
 	u := b.w.user()
 	uk := b.w.userKey(u)
 	p := b.w.policy("p", policy.Spec{Models: []string{"acme/none"}})
-	pb := b.w.bindPolicy(p, b.w.personal(u))
-	pb.Meta.Owner = meta.Owner{Kind: meta.OwnerTeam, ID: b.team.Meta.ID}
+	p.Meta.Owner = meta.Owner{Kind: meta.OwnerTeam, ID: b.team.Meta.ID}
+	b.w.bindPolicy(p, b.w.personal(u))
 	h := b.w.start(t)
-	h.wantIssue(KindPolicyBinding, pb.Meta.ID, IssueSubjectOutOfScope, true)
+	h.wantIssue(KindAccount, b.w.personal(u).Meta.ID, IssuePolicyOutOfScope, true)
 	wantHops(t, h.route(uk, "m1"), ids(b.a1), ids(b.a2), ids(b.b1))
 }
 
@@ -274,7 +258,7 @@ func TestRoute_UnpricedUnderBudgetIsRefusedAndFlagged(t *testing.T) {
 	b.w.bind(m2, b.hostA)
 	bud := b.w.budget("50")
 	p := b.w.policy("capped", policy.Spec{Budgets: []policy.BudgetLink{{BudgetID: bud.Meta.ID}}})
-	pb := b.w.bindPolicy(p, b.w.teamAccount(b.team))
+	b.w.bindPolicy(p, b.w.teamAccount(b.team))
 	h := b.w.start(t)
 
 	r := wantRefused(t, h.route(b.key, "m2"), CodeUnpricedUnderBudget, limits.RungTeam)
@@ -285,7 +269,7 @@ func TestRoute_UnpricedUnderBudgetIsRefusedAndFlagged(t *testing.T) {
 	wantHops(t, h.route(b.key, "m1"), ids(b.a1), ids(b.a2), ids(b.b1))
 
 	// Without a budget the unpriced binding serves, marked unpriced.
-	del(h, KindPolicyBinding, pb.Meta.ID)
+	setPolicy(h, nil, b.w.teamAccount(b.team))
 	if hop := h.route(b.key, "m2").Hops[0]; hop.Priced || hop.Pricing != nil {
 		t.Fatal("an unpriced hop is marked priced")
 	}
@@ -300,7 +284,7 @@ func TestRoute_DisabledPricingUnderBudgetIsRefusedAndFlagged(t *testing.T) {
 	pr.Spec.Enabled = boolp(false)
 	bud := b.w.budget("50")
 	p := b.w.policy("capped", policy.Spec{Budgets: []policy.BudgetLink{{BudgetID: bud.Meta.ID}}})
-	pb := b.w.bindPolicy(p, b.w.teamAccount(b.team))
+	b.w.bindPolicy(p, b.w.teamAccount(b.team))
 	h := b.w.start(t)
 
 	_ = wantRefused(t, h.route(b.key, "m2"), CodeUnpricedUnderBudget, limits.RungTeam)
@@ -318,7 +302,7 @@ func TestRoute_DisabledPricingUnderBudgetIsRefusedAndFlagged(t *testing.T) {
 
 	// Without a budget the disabled pricing's binding serves unpriced, naming no pricing.
 	apply(h, pr)
-	del(h, KindPolicyBinding, pb.Meta.ID)
+	setPolicy(h, nil, b.w.teamAccount(b.team))
 	if hop := h.route(b.key, "m2").Hops[0]; hop.Priced || hop.Pricing != nil {
 		t.Fatalf("a disabled pricing's hop: priced %v, pricing %v; want unpriced and none", hop.Priced, hop.Pricing)
 	}

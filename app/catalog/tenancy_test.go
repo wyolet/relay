@@ -75,7 +75,7 @@ func (f tenancyFixture) catalog(t *testing.T) *Catalog {
 	t.Helper()
 	c := New(provList{}, hostList{}, polList{f.pol}, modList{}, keyList{}, rlList{f.rl}, rkList{}, rcList{}, bndList{})
 	c.UseTenancy(teamList{f.team, f.other}, projList{f.zeta, f.alpha, f.orphan}, saList{}, grpList{},
-		roleList{}, rbList{}, pbList{})
+		roleList{}, rbList{})
 	must(t, c.Reload(context.Background()))
 	return c
 }
@@ -169,7 +169,7 @@ func TestApplyTeamDeleteOrDisable_EvictsSubtreeAsABuildWould(t *testing.T) {
 				t.Errorf("snapshot holds %v, want only the other team %v", got, want)
 			}
 			fresh := New(provList{}, hostList{}, polList{f.pol}, modList{}, keyList{}, rlList{f.rl}, rkList{}, rcList{}, bndList{})
-			fresh.UseTenancy(teamList{f.other}, projList{f.zeta, f.alpha, f.orphan}, saList{}, grpList{}, roleList{}, rbList{}, pbList{})
+			fresh.UseTenancy(teamList{f.other}, projList{f.zeta, f.alpha, f.orphan}, saList{}, grpList{}, roleList{}, rbList{})
 			must(t, fresh.Reload(context.Background()))
 			assertSameMembership(t, c.Current(), fresh.Current())
 		})

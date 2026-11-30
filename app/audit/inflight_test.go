@@ -214,7 +214,6 @@ func TestRefusedRouteKindMatchesTheHandlerVocabulary(t *testing.T) {
 		{http.MethodPut, "/api/policies/by-id/p-1/keys/k-1/attach", "policies.attach", "policy"},
 		{http.MethodPost, "/api/service-accounts", "service-accounts.create", "service-account"},
 		{http.MethodPost, "/api/role-bindings", "role-bindings.create", "role-binding"},
-		{http.MethodPost, "/api/policy-bindings", "policy-bindings.create", "policy-binding"},
 		{http.MethodDelete, "/api/rate-limits/by-id/r-1", "rate-limits.delete", "rate-limit"},
 		{http.MethodPost, "/api/host-bindings", "host-bindings.create", "host-binding"},
 		// Kinds that are already plural map to themselves.

@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/wyolet/relay/app/key"
-	"github.com/wyolet/relay/app/policybinding"
 	"github.com/wyolet/relay/app/project"
 	"github.com/wyolet/relay/app/serviceaccount"
 	"github.com/wyolet/relay/app/team"
@@ -21,7 +20,6 @@ type disabledPolicyFixture struct {
 	pol     *policy.Policy
 	sa      *serviceaccount.ServiceAccount
 	key     *key.Key
-	binding *policybinding.PolicyBinding
 }
 
 func newDisabledPolicyFixture(enabled bool) disabledPolicyFixture {
@@ -48,10 +46,6 @@ func newDisabledPolicyFixture(enabled bool) disabledPolicyFixture {
 			KeyHash:   "hash-k",
 		},
 	}
-	f.binding = &policybinding.PolicyBinding{
-		Meta: meta.Metadata{ID: meta.NewID(), Name: "pb", Owner: meta.Owner{Kind: meta.OwnerProject, ID: f.project.Meta.ID}},
-		Spec: policybinding.Spec{PolicyID: f.pol.Meta.ID, AccountIDs: []string{meta.NewID()}},
-	}
 	return f
 }
 
@@ -60,14 +54,13 @@ func (f disabledPolicyFixture) catalog(t *testing.T) *Catalog {
 	c := New(provList{}, hostList{}, polList{f.pol}, modList{}, keyList{}, rlList{},
 		rkList{f.key}, rcList{}, bndList{})
 	c.UseTenancy(teamList{f.team}, projList{f.project}, saList{f.sa}, grpList{},
-		roleList{}, rbList{}, pbList{f.binding})
+		roleList{}, rbList{})
 	must(t, c.Reload(context.Background()))
 	return c
 }
 
-// A policy binding naming a disabled policy stays in the snapshot, with the
-// project's key and service account; the policy itself is out of the enabled
-// index but resolvable.
+// A disabled policy keeps the project's key and service account in the
+// snapshot; the policy itself is out of the enabled index but resolvable.
 func TestDisabledPolicyKeepsDependentRows(t *testing.T) {
 	f := newDisabledPolicyFixture(false)
 	s := f.catalog(t).Current()
@@ -83,9 +76,6 @@ func TestDisabledPolicyKeepsDependentRows(t *testing.T) {
 	}
 	if _, ok := s.ServiceAccount(f.sa.Meta.ID); !ok {
 		t.Error("the service account was dropped")
-	}
-	if got := s.PolicyBindingsForProject(f.project.Meta.ID); len(got) != 1 {
-		t.Errorf("policy bindings = %d, want the one naming the disabled policy kept", len(got))
 	}
 }
 
@@ -107,9 +97,6 @@ func TestDisablePolicyViaReconcileKeepsDependentRows(t *testing.T) {
 	}
 	if k, _ := s.KeyByHash("hash-k"); k == nil {
 		t.Error("disabling the policy evicted its key")
-	}
-	if got := s.PolicyBindingsForProject(f.project.Meta.ID); len(got) != 1 {
-		t.Errorf("policy bindings = %d, want the binding kept", len(got))
 	}
 
 	// Re-enabling puts it back in the routing index.

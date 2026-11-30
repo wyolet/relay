@@ -265,7 +265,7 @@ func TestPool_DrawsOnAShare(t *testing.T) {
 	pol := s.w.policy("team-pool", policy.Spec{PoolIDs: []string{p.Meta.ID}})
 	pol.Meta.Owner = teamOwner
 	sa := s.w.sa(proj)
-	b := s.w.bindPolicy(pol, s.w.saAccount(sa))
+	s.w.bindPolicy(pol, s.w.saAccount(sa))
 	key := s.w.saKey(sa)
 	h := s.w.start(t)
 
@@ -273,7 +273,7 @@ func TestPool_DrawsOnAShare(t *testing.T) {
 	if r.Refused != nil || len(r.Hops) != 1 || len(r.Hops[0].Slots) != 1 || r.Hops[0].Slots[0].Via.Account.Meta.ID != shared.Meta.ID {
 		t.Fatalf("route %v refused %v, want the team's share alone", slotIDs(r), r.Refused)
 	}
-	h.wantIssue(KindPolicyBinding, b.Meta.ID, IssueLinkOutOfScope, true)
+	h.wantIssue(KindAccount, s.w.saAccount(sa).Meta.ID, IssueLinkOutOfScope, true)
 	if got := len(get[PoolPlan](h, p.Meta.ID).Slots); got != 2 {
 		t.Errorf("pool slots = %d, want 2: each share reaches the key under its own limits", got)
 	}

@@ -62,7 +62,7 @@ func benchCatalog(b *testing.B, n int) *Catalog {
 	c := New(provList{}, hostList{}, polList{}, modList{}, keyList{}, rlList{},
 		rkList(keys), rcList{}, bndList{})
 	c.UseTenancy(teamList{tm}, projList{proj}, saList{}, grpList(groups),
-		roleList{}, rbList{}, pbList{})
+		roleList{}, rbList{})
 	must(b, c.Reload(context.Background()))
 	return c
 }

@@ -2,11 +2,10 @@ package manifest_test
 
 import (
 	"errors"
-	"github.com/wyolet/relay/app/policybinding"
-	"github.com/wyolet/relay/app/role"
 	"testing"
 
 	"github.com/wyolet/relay/app/manifest"
+	"github.com/wyolet/relay/app/role"
 	"github.com/wyolet/relay/app/rolebinding"
 	"github.com/wyolet/relay/pkg/meta"
 )
@@ -45,21 +44,9 @@ spec:
   scope: {kind: system}
   subjects:
     - {kind: group, name: system:authenticated}
----
-apiVersion: relay.wyolet.dev/v1alpha3
-kind: PolicyBinding
-metadata:
-  name: ml-search-everyone
-  owner: {kind: project, name: ml-search}
-spec:
-  policy: ml-search-default
-  accounts: [project-ml-search]
 `
 
-const (
-	roleUUID           = "0195f8a0-0000-7000-8000-000000000022"
-	projectAccountUUID = "0195f8a0-0000-7000-8000-000000000023"
-)
+const roleUUID = "0195f8a0-0000-7000-8000-000000000022"
 
 var rbacResolver = manifest.MapResolver{
 	Teams:           map[string]string{"platform": teamUUID},
@@ -68,7 +55,6 @@ var rbacResolver = manifest.MapResolver{
 	ServiceAccounts: map[string]string{"search-indexer": saUUID},
 	Roles:           map[string]string{"developer": roleUUID},
 	Users:           map[string]string{"alice": aliceUUID},
-	Accounts:        map[string]string{"project-ml-search": projectAccountUUID},
 }
 
 var rbacRev = manifest.MapReverseResolver{
@@ -82,9 +68,8 @@ var rbacRev = manifest.MapReverseResolver{
 
 // Names resolve to ids, a binding's owner mirrors its scope, and each row exports back to the document it came from.
 func TestRoundTrip_RBAC(t *testing.T) {
-	docs := parseDocs(t, rbacYAML, 4)
+	docs := parseDocs(t, rbacYAML, 3)
 	rev := rbacRev
-	rev.Accounts = map[string]string{projectAccountUUID: "project-ml-search"}
 	org := meta.Global
 	team := meta.Owner{Kind: meta.OwnerTeam, ID: teamUUID}
 
@@ -122,15 +107,9 @@ func TestRoundTrip_RBAC(t *testing.T) {
 	wantDoc.Spec.Scope = manifest.WireOwner{Kind: meta.OwnerOrganization}
 	exported(t, "FromRoleBinding system-scoped", wantDoc, manifest.FromRoleBinding(global, rev))
 
-	pb := translated(t, "ToPolicyBinding", &policybinding.PolicyBinding{
-		Meta: meta.Metadata{Name: "ml-search-everyone", Owner: meta.Owner{Kind: meta.OwnerProject, ID: projectUUID}},
-		Spec: policybinding.Spec{PolicyID: policyUUID, AccountIDs: []string{projectAccountUUID}},
-	})(manifest.ToPolicyBinding(*docs[3].PolicyBinding, rbacResolver))
-	exported(t, "FromPolicyBinding", *docs[3].PolicyBinding, manifest.FromPolicyBinding(pb, rev))
-
 	// What apply would write must pass each row's own rules once it has an id.
-	r.Meta.ID, scoped.Meta.ID, global.Meta.ID, pb.Meta.ID = meta.NewID(), meta.NewID(), meta.NewID(), meta.NewID()
-	for kind, err := range map[string]error{"role": r.Validate(), "team binding": scoped.Validate(), "system binding": global.Validate(), "policy binding": pb.Validate()} {
+	r.Meta.ID, scoped.Meta.ID, global.Meta.ID = meta.NewID(), meta.NewID(), meta.NewID()
+	for kind, err := range map[string]error{"role": r.Validate(), "team binding": scoped.Validate(), "system binding": global.Validate()} {
 		if err != nil {
 			t.Errorf("%s does not validate: %v", kind, err)
 		}

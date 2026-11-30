@@ -26,7 +26,7 @@ func TestExpandLimits(t *testing.T) {
 				in.Policy = &policy.Policy{Meta: meta.Metadata{ID: "pol", Name: "pol", Owner: proj}, Spec: cloneSpec(kept)}
 				switch c {
 				case CaseNone:
-					in.Held, in.Policy = nil, nil
+					in.Policy = nil
 				case CaseCopy:
 					in.Alone = false
 				}
@@ -92,7 +92,7 @@ func TestExpandLimits_Link(t *testing.T) {
 				in.Policy = &policy.Policy{Meta: meta.Metadata{ID: "pol", Name: "pol", Owner: proj}, Spec: cloneSpec(held)}
 				switch c {
 				case CaseNone:
-					in.Held, in.Policy = nil, nil
+					in.Policy = nil
 				case CaseCopy:
 					in.Alone = false
 				}

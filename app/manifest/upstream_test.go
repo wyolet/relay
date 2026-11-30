@@ -4,7 +4,6 @@ import (
 	"errors"
 	"github.com/wyolet/relay/app/account"
 	"github.com/wyolet/relay/app/hostkey"
-	"github.com/wyolet/relay/app/policybinding"
 	"github.com/wyolet/relay/app/pool"
 	"github.com/wyolet/relay/pkg/meta"
 	"strings"
@@ -134,39 +133,38 @@ func TestProviderAccountWithoutOwnerIsTheOrganizations(t *testing.T) {
 	}
 }
 
-// A policy binding names its accounts, which resolve by name and render back.
-func TestPolicyBinding_AccountsRoundTrip(t *testing.T) {
+// An account names its policy, which resolves by name and renders back.
+func TestAccount_PolicyRoundTrip(t *testing.T) {
 	doc := parseOne(t, `
 apiVersion: relay.wyolet.dev/v1alpha3
-kind: PolicyBinding
-metadata: {name: tiers, owner: {kind: organization}}
+kind: Account
+metadata: {name: acme, owner: {kind: organization}}
 spec:
+  host: anthropic-direct
   policy: cheap-tier
-  accounts: [acme-anthropic]
 `)
-	b := translated(t, "ToPolicyBinding", &policybinding.PolicyBinding{
-		Meta: meta.Metadata{Name: "tiers", Owner: meta.Global},
-		Spec: policybinding.Spec{PolicyID: "policy-ddd", AccountIDs: []string{"acc-mmm"}},
-	})(manifest.ToPolicyBinding(*doc.PolicyBinding, testResolver))
-	exported(t, "FromPolicyBinding", *doc.PolicyBinding, manifest.FromPolicyBinding(b, testRev))
+	a := translated(t, "ToAccount", &account.Account{
+		Meta: meta.Metadata{Name: "acme", Owner: meta.Global},
+		Spec: account.Spec{HostID: "host-bbb", PolicyID: "policy-ddd"},
+	})(manifest.ToAccount(*doc.Account, testResolver))
+	exported(t, "FromAccount", *doc.Account, manifest.FromAccount(a, testRev))
 
-	_, err := manifest.ToPolicyBinding(*doc.PolicyBinding, manifest.MapResolver{Policies: testResolver.Policies})
+	_, err := manifest.ToAccount(*doc.Account, manifest.MapResolver{Hosts: testResolver.Hosts})
 	var notFound *manifest.RefNotFoundError
-	if got, want := errText(err), `policybinding "tiers": account "acme-anthropic" not found`; got != want || !errors.As(err, &notFound) {
-		t.Errorf("binding an unknown account:\n got %q\nwant %s", got, want)
+	if got, want := errText(err), `account "acme": policy "cheap-tier" not found`; got != want || !errors.As(err, &notFound) {
+		t.Errorf("naming an unknown policy:\n got %q\nwant %s", got, want)
 	}
 }
 
-// The v0.20 fields a policy and a binding no longer have are refused, not dropped: a silently dropped restriction would widen access.
+// The v0.20 fields a policy and a binding no longer have, and the PolicyBinding kind, are refused, not dropped: a silently dropped restriction would widen access.
 func TestRemovedPolicyAndBindingFieldsAreRefused(t *testing.T) {
 	for _, tc := range []struct{ doc, want string }{
 		{"kind: Policy\nmetadata: {name: p}\nspec: {credentials: [k]}", "wire: doc 0 kind=Policy name=p: Policy no longer has spec.credentials (use pools (a Pool of the one host key))"},
 		{"kind: Policy\nmetadata: {name: p}\nspec: {includeDeprecated: true}", "wire: doc 0 kind=Policy name=p: Policy no longer has spec.includeDeprecated (use nothing: models grant deprecated models like any other)"},
 		{"kind: Policy\nmetadata: {name: p}\nspec: {payloadLoggingEnabled: true}", "wire: doc 0 kind=Policy name=p: Policy no longer has spec.payloadLoggingEnabled (use payloadLogging on the accounts the policy is bound to)"},
-		{"kind: PolicyBinding\nmetadata: {name: b}\nspec: {policy: p, subjects: [{kind: team, name: t}]}", "wire: doc 0 kind=PolicyBinding name=b: PolicyBinding no longer has spec.subjects (use accounts (account names))"},
-		{"kind: PolicyBinding\nmetadata: {name: b}\nspec: {policy: p, project: x, accounts: [a]}", "wire: doc 0 kind=PolicyBinding name=b: PolicyBinding no longer has spec.project (use metadata.owner)"},
-		{"kind: ServiceAccount\nmetadata: {name: sa}\nspec: {project: p, policy: x}", "wire: doc 0 kind=ServiceAccount name=sa: ServiceAccount no longer has spec.policy (use a PolicyBinding on the service account's account)"},
-		{"kind: HostKey\nmetadata: {name: k}\nspec: {hostId: h, policyId: p}", "wire: doc 0 kind=HostKey name=k: HostKey no longer has spec.policyId (use account, plus a PolicyBinding of the account's tier policy)"},
+		{"kind: PolicyBinding\nmetadata: {name: b}\nspec: {policy: p, accounts: [a]}", "wire: doc 0 kind=PolicyBinding name=b: the kind is gone: name the policy in spec.policy of each Account it bound"},
+		{"kind: ServiceAccount\nmetadata: {name: sa}\nspec: {project: p, policy: x}", "wire: doc 0 kind=ServiceAccount name=sa: ServiceAccount no longer has spec.policy (use spec.policy on the service account's account)"},
+		{"kind: HostKey\nmetadata: {name: k}\nspec: {hostId: h, policyId: p}", "wire: doc 0 kind=HostKey name=k: HostKey no longer has spec.policyId (use account, plus the account's spec.policy naming its tier policy)"},
 		{"kind: RelayKey\nmetadata: {name: legacy}\nspec: {policy: p}", `wire: doc 0 kind=RelayKey name=legacy: unknown kind "RelayKey"`},
 	} {
 		_, err := manifest.Parse(strings.NewReader("apiVersion: relay.wyolet.dev/v1alpha3\n" + tc.doc))

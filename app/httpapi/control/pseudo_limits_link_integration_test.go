@@ -32,9 +32,9 @@ func TestPseudoLimits_LinkOptions(t *testing.T) {
 				kept := policy.Spec{PoolIDs: []string{w.twoPool.Meta.ID}}
 				switch c {
 				case pseudo.CaseOwn:
-					w.bind(t, w.policy(t, "two-app-own", w.owner, kept), w.owner, w.projTwoOwn)
+					w.usePolicy(t, w.policy(t, "two-app-own", w.owner, kept), w.projTwoOwn)
 				case pseudo.CaseCopy:
-					w.bind(t, w.policy(t, "two-shared", w.two, kept), w.two, w.teamTwoOwn, w.projTwoOwn)
+					w.usePolicy(t, w.policy(t, "two-shared", w.two, kept), w.teamTwoOwn, w.projTwoOwn)
 				}
 				w.loadPlans(t)
 				rec, out := w.limits(t, "bob", target("project", w.projTwo.Meta.ID), opt.limit, false)

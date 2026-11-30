@@ -12,7 +12,6 @@ import (
 
 	"github.com/wyolet/relay/app/account"
 	"github.com/wyolet/relay/app/catalogstore"
-	"github.com/wyolet/relay/app/policybinding"
 	"github.com/wyolet/relay/app/team"
 	"github.com/wyolet/relay/app/user"
 	storagemod "github.com/wyolet/relay/internal/storage"
@@ -110,8 +109,9 @@ func TestMigrateUpFansUserBindingsOutToTheirAccounts(t *testing.T) {
 	d.roleBinding("alice-search", "project", search, alice)
 	d.roleBinding("alice-lab", "project", lab, alice)
 	d.roleBinding("bob-eval", "project", eval, bob)
-	teamWide := d.userBinding("ml-alice", "team:"+ml, d.policy("quiet", `{}`, `[]`), alice)
-	everywhere := d.userBinding("bob-everywhere", "system:", d.policy("recorded", `{"payloadLoggingEnabled": true}`, `[]`), bob)
+	quiet, recorded := d.policy("quiet", `{}`, `[]`), d.policy("recorded", `{"payloadLoggingEnabled": true}`, `[]`)
+	d.userBinding("ml-alice", "team:"+ml, quiet, alice)
+	d.userBinding("bob-everywhere", "system:", recorded, bob)
 
 	if err := storagemod.MigrateUp(d.dsn); err != nil {
 		t.Fatalf("migrate up: %v", err)
@@ -121,25 +121,18 @@ func TestMigrateUpFansUserBindingsOutToTheirAccounts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	byID := map[string]*account.Account{}
-	for _, a := range all {
-		byID[a.Meta.ID] = a
-	}
-	bindings := policybinding.NewStore(d.conn)
-	for id, want := range map[string]struct {
+	for policyID, want := range map[string]struct {
 		places  []string
 		logging account.PayloadLogging
 	}{
-		teamWide:   {[]string{"member:project:" + search + ":" + alice, "member:team:" + ml + ":" + alice}, account.PayloadLoggingOff},
-		everywhere: {[]string{"member:project:" + eval + ":" + bob, "personal:" + bob}, account.PayloadLoggingOn},
+		quiet:    {[]string{"member:project:" + search + ":" + alice, "member:team:" + ml + ":" + alice}, account.PayloadLoggingOff},
+		recorded: {[]string{"member:project:" + eval + ":" + bob, "personal:" + bob}, account.PayloadLoggingOn},
 	} {
-		b, err := bindings.Get(d.ctx, id)
-		if err != nil || b == nil {
-			t.Fatalf("binding %s: %v", id, err)
-		}
 		var places []string
-		for _, accountID := range b.Spec.AccountIDs {
-			a := byID[accountID]
+		for _, a := range all {
+			if a.Spec.PolicyID != policyID {
+				continue
+			}
 			places = append(places, a.ManagedKey())
 			if a.Spec.PayloadLogging != want.logging {
 				t.Errorf("%s payloadLogging = %q, want %q", a.Meta.Name, a.Spec.PayloadLogging, want.logging)
@@ -147,7 +140,7 @@ func TestMigrateUpFansUserBindingsOutToTheirAccounts(t *testing.T) {
 		}
 		slices.Sort(places)
 		if !slices.Equal(places, want.places) {
-			t.Errorf("binding %s binds %v, want %v", b.Meta.Name, places, want.places)
+			t.Errorf("policy %s is named by %v, want %v", policyID, places, want.places)
 		}
 	}
 	for _, a := range all {
@@ -244,9 +237,6 @@ func TestMigrateDownKeepsOneBindingPerUserAndScope(t *testing.T) {
 	}
 	pol := &policy.Policy{Meta: meta.Metadata{ID: meta.NewID(), Name: "shared", Owner: meta.Owner{Kind: meta.OwnerSystem}}}
 	mustUpsert(t, catalogstore.NewPolicyStore(db).Upsert(ctx, pol), "policy")
-	bindings := policybinding.NewStore(db)
-	older := &policybinding.PolicyBinding{Meta: meta.Metadata{ID: meta.NewID(), Name: "older", Owner: meta.Owner{Kind: meta.OwnerSystem}}, Spec: policybinding.Spec{PolicyID: pol.Meta.ID, AccountIDs: []string{personal}}}
-	mustUpsert(t, bindings.Upsert(ctx, older), "older binding")
 	// A second system binding on another account of alice's maps back to the same user subject at 38.
 	ml := &team.Team{Meta: meta.Metadata{ID: meta.NewID(), Name: "ml", Owner: meta.Owner{Kind: meta.OwnerSystem}}}
 	mustUpsert(t, team.NewStore(db).Upsert(ctx, ml), "team")
@@ -254,9 +244,11 @@ func TestMigrateDownKeepsOneBindingPerUserAndScope(t *testing.T) {
 	if err != nil {
 		t.Fatalf("member account: %v", err)
 	}
-	newer := &policybinding.PolicyBinding{Meta: meta.Metadata{ID: meta.NewID(), Name: "newer", Owner: meta.Owner{Kind: meta.OwnerSystem}}, Spec: policybinding.Spec{PolicyID: pol.Meta.ID, AccountIDs: []string{member}}}
-	mustUpsert(t, bindings.Upsert(ctx, newer), "newer binding")
 	st.Close()
+	system := meta.Owner{Kind: meta.OwnerSystem}
+	older := policyBindingRow{ID: meta.NewID(), Name: "older", PolicyID: pol.Meta.ID, Owner: system, AccountIDs: []string{personal}}
+	newer := policyBindingRow{ID: meta.NewID(), Name: "newer", PolicyID: pol.Meta.ID, Owner: system, AccountIDs: []string{member}}
+	downToBindings(t, dsn, older, newer)
 
 	conn := testPool(t, dsn)
 	if err := storagemod.MigrateTo(dsn, 38); err != nil {
@@ -269,7 +261,7 @@ func TestMigrateDownKeepsOneBindingPerUserAndScope(t *testing.T) {
 		}
 		return n
 	}
-	if count(older.Meta.ID) != 1 || count(newer.Meta.ID) != 0 {
-		t.Fatalf("alice at 38: older binding %d, newer %d; want the older binding alone to keep her", count(older.Meta.ID), count(newer.Meta.ID))
+	if count(older.ID) != 1 || count(newer.ID) != 0 {
+		t.Fatalf("alice at 38: older binding %d, newer %d; want the older binding alone to keep her", count(older.ID), count(newer.ID))
 	}
 }

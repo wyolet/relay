@@ -28,7 +28,6 @@ import (
 	appcatalog "github.com/wyolet/relay/app/catalog"
 	"github.com/wyolet/relay/app/hostkey"
 	"github.com/wyolet/relay/app/plan"
-	"github.com/wyolet/relay/app/policybinding"
 	"github.com/wyolet/relay/app/project"
 	"github.com/wyolet/relay/app/role"
 	"github.com/wyolet/relay/app/rolebinding"
@@ -72,7 +71,6 @@ type hostKeyFormWorld struct {
 	alpha, beta, local    *host.Host
 	free, paid, betaFree  *policy.Policy
 	work, other, bobsAcct *account.Account
-	workBinding           *policybinding.PolicyBinding
 	teamOne, teamTwo      *team.Team
 	proj                  *project.Project
 }
@@ -165,14 +163,12 @@ func newHostKeyFormWorld(t *testing.T, opts ...func(*Deps)) *hostKeyFormWorld {
 	}
 
 	alice := meta.Owner{Kind: meta.OwnerUser, ID: w.users["alice"]}
-	w.work = &account.Account{Meta: meta.Metadata{ID: ids.New(), Name: "alice-work", Owner: alice}, Spec: account.Spec{HostID: w.alpha.Meta.ID, OrgID: "org-a"}}
+	w.work = &account.Account{Meta: meta.Metadata{ID: ids.New(), Name: "alice-work", Owner: alice}, Spec: account.Spec{HostID: w.alpha.Meta.ID, OrgID: "org-a", PolicyID: w.paid.Meta.ID}}
 	w.other = &account.Account{Meta: meta.Metadata{ID: ids.New(), Name: "alice-other", Owner: alice}, Spec: account.Spec{HostID: w.alpha.Meta.ID, OrgID: "org-b"}}
 	w.bobsAcct = &account.Account{Meta: meta.Metadata{ID: ids.New(), Name: "bob-alpha", Owner: meta.Owner{Kind: meta.OwnerUser, ID: w.users["bob"]}}, Spec: account.Spec{HostID: w.alpha.Meta.ID}}
 	for _, a := range []*account.Account{w.work, w.other, w.bobsAcct} {
 		must(t, "account "+a.Meta.Name, stores.Account.Upsert(ctx, a))
 	}
-	w.workBinding = &policybinding.PolicyBinding{Meta: meta.Metadata{ID: ids.New(), Name: "alpha-paid-alice-work", Owner: alice}, Spec: policybinding.Spec{PolicyID: w.paid.Meta.ID, AccountIDs: []string{w.work.Meta.ID}}}
-	must(t, "work binding", stores.PolicyBinding.Upsert(ctx, w.workBinding))
 	must(t, "reload", cat.Reload(ctx))
 
 	deps := mountDeps(t)
@@ -214,7 +210,7 @@ func (w *hostKeyFormWorld) loadPlans(t *testing.T) {
 	s := w.stores
 	plan.Register(w.plans, cells, plan.Sources{
 		Providers: s.Provider, Hosts: s.Host, Models: s.Model, Bindings: s.Binding, Pricings: s.Pricing,
-		Policies: s.Policy, PolicyBindings: s.PolicyBinding, RateLimits: s.RateLimit, Budgets: s.Budget, Pools: s.Pool,
+		Policies: s.Policy, RateLimits: s.RateLimit, Budgets: s.Budget, Pools: s.Pool,
 		Accounts: s.Account, Credentials: s.HostKey, Teams: s.Team, Projects: s.Project, ServiceAccounts: s.ServiceAccount,
 		Users: s.Users, Keys: s.Key, Roles: s.Role, RoleBindings: s.RoleBinding, Groups: s.Group, RBAC: true,
 	})
@@ -253,13 +249,17 @@ func (w *hostKeyFormWorld) counts(t *testing.T) map[string]int {
 	ctx := t.Context()
 	accs, err := w.stores.Account.List(ctx)
 	must(t, "accounts", err)
-	pbs, err := w.stores.PolicyBinding.List(ctx)
-	must(t, "policy bindings", err)
+	named := 0
+	for _, a := range accs {
+		if a.Spec.PolicyID != "" {
+			named++
+		}
+	}
 	keys, err := w.stores.HostKey.List(ctx)
 	must(t, "host keys", err)
 	values, err := gen.New(w.pool).ListSecretValues(ctx, gen.ListSecretValuesParams{After: "", MaxRows: 1000})
 	must(t, "secret values", err)
-	return map[string]int{"account": len(accs), "policy-binding": len(pbs), "host-key": len(keys), "secret-value": len(values)}
+	return map[string]int{"account": len(accs), "account-policy": named, "host-key": len(keys), "secret-value": len(values)}
 }
 
 func createdNames(c PseudoHostKeyCreated) []string {
@@ -270,7 +270,7 @@ func createdNames(c PseudoHostKeyCreated) []string {
 	return out
 }
 
-// A new account takes the organization the host names and is bound to the tier; the key's value is sealed and resolves; the account is shared with team two, and alice, who owns it, is answered as reaching it. Each row is audited as its own create.
+// A new account takes the organization the host names and names the tier; the key's value is sealed and resolves; the account is shared with team two, and alice, who owns it, is answered as reaching it. Each row is audited as its own create.
 func TestPseudoHostKey_NewAccount(t *testing.T) {
 	sink := &auditSink{}
 	em := audit.NewEmitter(sink, slog.New(slog.DiscardHandler))
@@ -284,7 +284,7 @@ func TestPseudoHostKey_NewAccount(t *testing.T) {
 	wantStatus(t, rec, http.StatusCreated)
 	em.Close()
 	t.Logf("request: %s\nresponse %d: %s", mustJSON(t, body), rec.Code, rec.Body)
-	if diff := cmp.Diff([]string{"account/work-c", "policy-binding/alpha-paid-work-c", "host-key/work-key", "account/work-c-for-two"}, createdNames(out)); diff != "" {
+	if diff := cmp.Diff([]string{"account/work-c", "host-key/work-key", "account/work-c-for-two"}, createdNames(out)); diff != "" {
 		t.Fatalf("created (-want +got):\n%s", diff)
 	}
 	if out.Detection != "detected" || out.Detected == nil || *out.Detected != (DetectedOrganization{OrgID: "org-c", OrgName: "ORG-C"}) {
@@ -293,11 +293,8 @@ func TestPseudoHostKey_NewAccount(t *testing.T) {
 	acc, err := w.stores.Account.Get(ctx, out.Account.ID)
 	must(t, "account", err)
 	alice := meta.Owner{Kind: meta.OwnerUser, ID: w.users["alice"]}
-	if acc == nil || acc.Spec.OrgID != "org-c" || acc.Meta.Owner != alice || acc.Spec.HostID != w.alpha.Meta.ID {
+	if acc == nil || acc.Spec.OrgID != "org-c" || acc.Meta.Owner != alice || acc.Spec.HostID != w.alpha.Meta.ID || acc.Spec.PolicyID != w.paid.Meta.ID {
 		t.Fatalf("account = %+v", acc)
-	}
-	if held, err := w.stores.PolicyBinding.Holding(ctx, acc.Meta.ID); err != nil || held == nil || held.Spec.PolicyID != w.paid.Meta.ID {
-		t.Fatalf("account held by %+v (%v), want the paid tier", held, err)
 	}
 	k, err := w.stores.HostKey.Get(ctx, out.HostKey.ID)
 	must(t, "host key", err)
@@ -319,13 +316,13 @@ func TestPseudoHostKey_NewAccount(t *testing.T) {
 			actions = append(actions, ev.Action+" "+ev.Resource.ID)
 		}
 	}
-	want := []string{"accounts.create " + acc.Meta.ID, "policy-bindings.create " + out.Created[1].ID, "host-keys.create " + k.Meta.ID, "accounts.create " + share.Meta.ID}
+	want := []string{"accounts.create " + acc.Meta.ID, "host-keys.create " + k.Meta.ID, "accounts.create " + share.Meta.ID}
 	if diff := cmp.Diff(want, actions); diff != "" {
 		t.Errorf("audit (-want +got):\n%s", diff)
 	}
 }
 
-// An existing account is rebound to the tier through PUT /accounts/{ref}/policy's write: the binding that held it alone goes. A second key in it with the share already made answers that share as existing and makes nothing but the key.
+// An existing account is moved to the tier through PUT /accounts/{ref}/policy's write. A second key in it with the share already made answers that share as existing and makes nothing but the key.
 func TestPseudoHostKey_ExistingAccount(t *testing.T) {
 	w := newHostKeyFormWorld(t)
 	ctx := t.Context()
@@ -333,19 +330,16 @@ func TestPseudoHostKey_ExistingAccount(t *testing.T) {
 
 	rec, out := w.post(t, "alice", w.body("alice", map[string]any{"value": keyOrgA, "accountId": w.work.Meta.ID, "tierPolicyId": w.free.Meta.ID, "shareWith": []any{toTwo}}), false)
 	wantStatus(t, rec, http.StatusCreated)
-	if diff := cmp.Diff([]string{"policy-binding/alpha-free-alice-work", "host-key/work-key", "account/alice-work-for-two"}, createdNames(out)); diff != "" {
+	if diff := cmp.Diff([]string{"host-key/work-key", "account/alice-work-for-two"}, createdNames(out)); diff != "" {
 		t.Fatalf("created (-want +got):\n%s", diff)
 	}
 	if out.Account != (RowRef{ID: w.work.Meta.ID, Name: w.work.Meta.Name}) || out.Detection != "detected" {
 		t.Errorf("account %+v, detection %q", out.Account, out.Detection)
 	}
-	held, err := w.stores.PolicyBinding.Holding(ctx, w.work.Meta.ID)
-	must(t, "holding", err)
-	if held == nil || held.Meta.ID != out.Created[0].ID || held.Spec.PolicyID != w.free.Meta.ID {
-		t.Fatalf("work held by %+v, want the free tier binding answered", held)
-	}
-	if old, err := w.stores.PolicyBinding.Get(ctx, w.workBinding.Meta.ID); err != nil || old != nil {
-		t.Fatalf("the paid binding that held only work is %+v (%v), want it deleted", old, err)
+	stored, err := w.stores.Account.Get(ctx, w.work.Meta.ID)
+	must(t, "account", err)
+	if stored.Spec.PolicyID != w.free.Meta.ID {
+		t.Fatalf("work names %q, want the free tier", stored.Spec.PolicyID)
 	}
 
 	before := w.counts(t)
@@ -354,12 +348,12 @@ func TestPseudoHostKey_ExistingAccount(t *testing.T) {
 	if diff := cmp.Diff([]string{"host-key/work-key-2"}, createdNames(again)); diff != "" {
 		t.Errorf("created (-want +got):\n%s", diff)
 	}
-	wantShare := []PseudoHostKeyShare{{Receiver: account.Receiver{Kind: account.ReceiverTeam, ID: w.teamTwo.Meta.ID}, ID: out.Created[2].ID, Name: "alice-work-for-two", Existing: true}}
+	wantShare := []PseudoHostKeyShare{{Receiver: account.Receiver{Kind: account.ReceiverTeam, ID: w.teamTwo.Meta.ID}, ID: out.Created[1].ID, Name: "alice-work-for-two", Existing: true}}
 	if diff := cmp.Diff(wantShare, again.Shares); diff != "" {
 		t.Errorf("shares (-want +got):\n%s", diff)
 	}
 	after := w.counts(t)
-	if after["host-key"]-before["host-key"] != 1 || after["account"] != before["account"] || after["policy-binding"] != before["policy-binding"] || after["secret-value"]-before["secret-value"] != 1 {
+	if after["host-key"]-before["host-key"] != 1 || after["account"] != before["account"] || after["account-policy"] != before["account-policy"] || after["secret-value"]-before["secret-value"] != 1 {
 		t.Errorf("rows before %v after %v, want one more host key and its value only", before, after)
 	}
 }
@@ -455,7 +449,7 @@ func TestPseudoHostKey_Refusals(t *testing.T) {
 		{name: "an account the caller may not see", who: "alice", spec: map[string]any{"value": keyOrgC, "accountId": w.bobsAcct.Meta.ID}, status: 404, pointer: "/spec/accountId"},
 		{name: "another user as owner", who: "carol", spec: map[string]any{"value": keyOrgC, "account": newAcct}, status: 400, pointer: "/metadata/owner"},
 		{name: "the account's grant", who: "alice", deny: "accounts.create", spec: map[string]any{"value": keyOrgC, "account": newAcct}, status: 403, pointer: "/spec/account"},
-		{name: "the tier binding's grant", who: "alice", deny: "policy-bindings.create", spec: map[string]any{"value": keyOrgC, "account": newAcct, "tierPolicyId": w.paid.Meta.ID}, status: 403, pointer: "/spec/tierPolicyId"},
+		{name: "the tier's grant", who: "alice", deny: "accounts.update", spec: map[string]any{"value": keyOrgA, "accountId": w.work.Meta.ID, "tierPolicyId": w.free.Meta.ID}, status: 403, pointer: "/spec/tierPolicyId"},
 		{name: "the host key's grant, before its value is sealed", who: "alice", deny: "host-keys.create", spec: map[string]any{"value": keyOrgC, "account": newAcct}, status: 403, pointer: "/metadata/owner"},
 		{name: "an env value from a non-admin", who: "alice", spec: map[string]any{"valueFrom": map[string]string{"kind": "env", "env": "HKFORM_ENV_KEY"}, "account": newAcct}, status: 403, pointer: "/metadata"},
 		{name: "a share with a receiver the caller may not see", who: "alice", spec: map[string]any{"value": keyOrgC, "account": newAcct, "shareWith": []any{map[string]string{"kind": "team", "id": w.teamOne.Meta.ID}}}, status: 404, pointer: "/spec/shareWith/0"},

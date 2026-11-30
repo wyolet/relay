@@ -145,7 +145,6 @@ func TestOrganizationOwnerKinds(t *testing.T) {
 		{"teams", "team", 201, ""},
 		{"groups", "group", 201, ""},
 		{"roles", "role", 201, ""},
-		{"policy-bindings", "policy-binding", 201, ""},
 		{"hosts", "host", 400, refused("host")},
 		{"models", "model", 400, refused("model")},
 		{"keys", "key", 400, refused("key")},
@@ -186,7 +185,7 @@ func TestRefuseOrganizationOwner(t *testing.T) {
 		{"admin, single mode", "root", authz.AlwaysAllowAuthenticated{}, "policy", org, 0},
 		{"global admin binding", "granted", globalAdminRBAC(t), "policy", org, 0},
 		{"admin, host", "root", testRBAC(), "host", org, 400},
-		{"user, policy binding", "alice", testRBAC(), "policy-binding", org, 0},
+		{"user, account", "alice", testRBAC(), "account", org, 0},
 		{"user, team", "alice", testRBAC(), "team", org, 0},
 		{"another owner is not judged", "alice", testRBAC(), "host-key", meta.Owner{Kind: meta.OwnerUser}, 0},
 	} {

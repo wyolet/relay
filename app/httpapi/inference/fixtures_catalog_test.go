@@ -130,17 +130,18 @@ func applyModel(t *testing.T, cat *catalog.Catalog, m *model.Model) error {
 	return cat.ApplyModelUpsert(m)
 }
 
-// limitCaller binds a policy capping the fixture user at perHour requests an hour, and refreshes the principal the test holds.
+// limitCaller sets a policy capping the fixture user at perHour requests an hour on their lane, and refreshes the principal the test holds.
 func limitCaller(t *testing.T, cat *catalog.Catalog, perHour int64) {
 	t.Helper()
 	f := fixtureOf(t, cat)
 	var w plantest.World
 	rl := w.RateLimit(ratelimit.Rule{Meter: ratelimit.MeterRequests, Amount: perHour, Window: ratelimit.Window(time.Hour), Strategy: ratelimit.StrategyFixedWindow})
 	pol := w.Policy("hourly", policy.Spec{RateLimits: []policy.RateLimitLink{{RateLimitID: rl.Meta.ID}}})
-	pb := w.BindPolicy(pol, f.principal.Caller.Lane)
+	lane := *f.principal.Caller.Lane
+	w.BindPolicy(pol, &lane)
 	plantest.Apply(t, f.plans, rl)
 	plantest.Apply(t, f.plans, pol)
-	plantest.Apply(t, f.plans, pb)
+	plantest.Apply(t, f.plans, &lane)
 	*f.principal = *f.resolve(t)
 }
 

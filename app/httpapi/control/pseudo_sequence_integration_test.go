@@ -95,7 +95,7 @@ func TestPseudoKinds_InSequence(t *testing.T) {
 	for _, r := range removal.Deleted {
 		removed = append(removed, r.Kind+"/"+r.ID)
 	}
-	wantRemoved := []string{"key/" + agent.Key.ID, "policy-binding/" + removal.Deleted[1].ID, "service-account/" + agent.ServiceAccount.ID, "account/" + agent.Account.ID, "policy/" + agent.Policy.ID, "pool/" + agent.Pools[0].ID}
+	wantRemoved := []string{"key/" + agent.Key.ID, "service-account/" + agent.ServiceAccount.ID, "account/" + agent.Account.ID, "policy/" + agent.Policy.ID, "pool/" + agent.Pools[0].ID}
 	if diff := cmp.Diff(wantRemoved, removed); diff != "" || len(removal.Kept) != 0 || removal.Warnings == nil {
 		t.Errorf("removal kept %v, warnings %v, deleted (-want +got):\n%s", removal.Kept, removal.Warnings, diff)
 	}
