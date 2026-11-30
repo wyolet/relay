@@ -30,7 +30,7 @@ type PlanIssueRef struct {
 type PlanIssue struct {
 	Code     string         `json:"code"     doc:"Stable snake_case diagnostic identifier, such as ref_missing or host_mismatch."`
 	Message  string         `json:"message"  doc:"Human-readable explanation of what is wrong."`
-	Kind     string         `json:"kind"     doc:"Kind of the object carrying the issue (e.g. key, policybinding)."`
+	Kind     string         `json:"kind"     doc:"Kind of the object carrying the issue (e.g. key, account)."`
 	ID       string         `json:"id"       doc:"Id (UUIDv7) of the object carrying the issue."`
 	Name     string         `json:"name"     doc:"Slug of the object; empty for derived objects that have no slug."`
 	Field    string         `json:"field"    doc:"Spec path of the object the issue is about, such as spec.models[2] or spec.poolIds[0]; empty when it is about the object as a whole."`
@@ -39,7 +39,7 @@ type PlanIssue struct {
 }
 
 type planIssuesInput struct {
-	Kind   string   `query:"kind"   optional:"true" doc:"Filter by object kind, such as key or policybinding. Omit for all kinds."`
+	Kind   string   `query:"kind"   optional:"true" doc:"Filter by object kind, such as key or account. Omit for all kinds."`
 	ID     string   `query:"id"     optional:"true" doc:"Filter by object id (UUIDv7). Takes effect only together with kind."`
 	Target string   `query:"target" optional:"true" pattern:"^[a-z]+:[^:]+$" doc:"Only issues whose refs name this object, as kind:id (e.g. ratelimit:<id>): the issues other objects have because of it."`
 	About  []string `query:"about,explode" doc:"Only issues on one of these objects or naming one in their refs, each as kind:id (repeatable, any may match): a policy page passes the policy and its pools to get every issue it shows in one call."`

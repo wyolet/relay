@@ -267,8 +267,8 @@ func TestIntegration_SubmitAcceptsATokenCaller(t *testing.T) {
 	}
 }
 
-// The policy recorded is the one the auth layer resolved (key → service
-// account → policy binding), not the key row's own field, which is empty for
+// The policy recorded is the one the auth layer resolved (key → account →
+// policy), not the key row's own field, which is empty for
 // a key that inherits its policy.
 func TestIntegration_SubmitRecordsTheResolvedPolicy(t *testing.T) {
 	echo := func(_ context.Context, job *jobq.Job) ([]byte, error) { return job.Input(), nil }

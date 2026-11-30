@@ -33,6 +33,8 @@ func (w *pseudoWrite) update(ctx context.Context, tx *appcatalog.Stores, r pseud
 	var fields []string
 	var err error
 	switch v := r.Value.(type) {
+	case *pseudo.AccountPolicy:
+		return w.setPolicyStep(ctx, d, v)
 	case *policy.Policy:
 		fields, err = updateStep(ctx, d.Stores.Policy, policyChecks(d), func(p *policy.Policy) *meta.Metadata { return &p.Meta }, v)
 	case *pool.Pool:

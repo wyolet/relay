@@ -25,6 +25,7 @@ var accountFilter = filter.Schema[account.Account]{
 		{Name: "closed", Kind: filter.Bool, GetBool: func(a *account.Account) bool { return a.Spec.Closed }},
 		{Name: "host_id", Kind: filter.String, Repeat: true, Get: func(a *account.Account) string { return a.Spec.HostID }},
 		{Name: "org_id", Kind: filter.String, Get: func(a *account.Account) string { return a.Spec.OrgID }},
+		{Name: "policy_id", Kind: filter.String, Repeat: true, Get: func(a *account.Account) string { return a.Spec.PolicyID }},
 		{Name: "created", Kind: filter.Time, Sortable: true, GetTime: func(a *account.Account) time.Time { return a.Meta.CreatedAt }},
 		{Name: "updated", Kind: filter.Time, Sortable: true, GetTime: func(a *account.Account) time.Time { return a.Meta.UpdatedAt }},
 	},

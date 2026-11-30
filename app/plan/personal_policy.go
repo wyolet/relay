@@ -1,17 +1,15 @@
-// A personal policy is bound by its owner: to themselves, or from a team or project where the owner may manage policy bindings, the rule app/refcheck enforces on save. The plan holds to it as well, so a binding whose owner lost that permission (a role binding revoked) is ignored for its subjects rather than applied. The permission is decided by the RBAC authorizer over the roles, role bindings and groups the engine holds, so a change to them re-folds the rungs that asked.
+// A personal policy governs its owner's own accounts, or accounts of a team or project where the owner may update accounts, the rule app/refcheck enforces on save. The plan holds to it as well, so an account whose policy's owner lost that permission (a role binding revoked) has its policy ignored rather than applied. The permission is decided by the RBAC authorizer over the roles, role bindings and groups the engine holds, so a change to them re-folds the rungs that asked.
 
 package plan
 
 import (
 	"context"
-	"fmt"
 	"slices"
 
 	"github.com/wyolet/relay/app/actor"
 	"github.com/wyolet/relay/app/authz"
 	appcatalog "github.com/wyolet/relay/app/catalog"
 	"github.com/wyolet/relay/app/group"
-	"github.com/wyolet/relay/app/policybinding"
 	"github.com/wyolet/relay/app/project"
 	"github.com/wyolet/relay/app/role"
 	"github.com/wyolet/relay/app/rolebinding"
@@ -22,29 +20,7 @@ import (
 	"github.com/wyolet/relay/pkg/meta"
 )
 
-// bindingsPermitted keeps the bindings whose policy their owner may use and files an issue for each one it drops. Only personal policies are checked here; the other owner rules have no state that changes after save.
-func (c *controllers) bindingsPermitted(tx *engine.Txn, subject string, bs []*policybinding.PolicyBinding) []*policybinding.PolicyBinding {
-	kept := bs[:0:0]
-	for _, b := range bs {
-		p := engine.Get[policy.Policy](tx, b.Spec.PolicyID)
-		if p == nil || p.Meta.Owner.Kind != meta.OwnerUser {
-			kept = append(kept, b)
-			continue
-		}
-		why := c.personalPolicyRefusal(tx, p, b.Meta.Owner)
-		if why == "" {
-			kept = append(kept, b)
-			continue
-		}
-		tx.Issue(engine.Issue{
-			Severity: engine.SeverityError, Code: IssuePolicyNotBindable, Source: engine.Ref{Kind: KindPolicyBinding, ID: b.Meta.ID}, Target: engine.Ref{Kind: KindPolicy, ID: p.Meta.ID}, Field: "spec.policyId",
-			Message: fmt.Sprintf("policy %s is owned by %s, %s; the binding is ignored for %s", p.Meta.Name, ownerKey(p.Meta.Owner), why, subject),
-		})
-	}
-	return kept
-}
-
-// personalPolicyRefusal says why a binding owned by scope may not use the personal policy p, "" when it may.
+// personalPolicyRefusal says why an account owned by scope may not use the personal policy p, "" when it may.
 func (c *controllers) personalPolicyRefusal(tx *engine.Txn, p *policy.Policy, scope meta.Owner) string {
 	switch scope.Kind {
 	case meta.OwnerUser:
@@ -52,16 +28,16 @@ func (c *controllers) personalPolicyRefusal(tx *engine.Txn, p *policy.Policy, sc
 			return ""
 		}
 	case meta.OwnerTeam, meta.OwnerProject:
-		if !c.rbac || mayBindIn(tx, p.Meta.Owner.ID, scope) {
+		if !c.rbac || mayUpdateAccountsIn(tx, p.Meta.Owner.ID, scope) {
 			return ""
 		}
-		return "who may not manage policy bindings in " + ownerKey(scope)
+		return "who may not update accounts in " + ownerKey(scope)
 	}
-	return "and only that user or a team or project they manage binds it, not " + ownerKey(scope)
+	return "and only that user's accounts, or a team's or project's they manage, use it, not " + ownerKey(scope)
 }
 
-// mayBindIn asks the RBAC authorizer, as user userID, whether they may create a policy binding owned by scope. Any refusal, including a missing user, counts as no.
-func mayBindIn(tx *engine.Txn, userID string, scope meta.Owner) bool {
+// mayUpdateAccountsIn asks the RBAC authorizer, as user userID, whether they may update an account owned by scope. Any refusal, including a missing user, counts as no.
+func mayUpdateAccountsIn(tx *engine.Txn, userID string, scope meta.Owner) bool {
 	u := engine.Get[user.User](tx, userID)
 	if u == nil {
 		return false
@@ -69,7 +45,7 @@ func mayBindIn(tx *engine.Txn, userID string, scope meta.Owner) bool {
 	rows := &rbacRows{tx: tx}
 	a := &actor.Actor{UserID: u.ID, Username: u.Username, Roles: u.Roles, Subjects: appcatalog.UserSubjects(u.ID, rows.groupsOf(u.ID), nil)}
 	ctx := actor.WithActor(context.Background(), a)
-	return authz.RBAC{Snap: func() authz.Snapshot { return rows }}.Authorize(ctx, "policy-bindings.create", authz.Resource{Kind: "policy-binding", Owner: &scope}) == nil
+	return authz.RBAC{Snap: func() authz.Snapshot { return rows }}.Authorize(ctx, "accounts.update", authz.Resource{Kind: "account", Owner: &scope}) == nil
 }
 
 // rbacRows is authz.Snapshot over the engine's rows, each read recorded so a change to them re-runs the reconcile that asked. Disabled rows are left out, as the catalog snapshot leaves them out.

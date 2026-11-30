@@ -1,6 +1,6 @@
 //go:build integration
 
-// provider_account_binding_test.go binds a policy to a provider account and checks it counts across every key of the account, the account takes no second binding, and a manifest naming the account applies and exports without drift.
+// provider_account_policy_test.go sets a policy on a provider account and checks it counts across every key of the account, and that a manifest naming the policy on the account applies and exports without drift.
 
 package integration_test
 
@@ -12,8 +12,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"slices"
-	"strings"
 	"testing"
 
 	"github.com/wyolet/relay/app/hostkey"
@@ -23,17 +21,17 @@ import (
 	"github.com/wyolet/relay/pkg/meta"
 )
 
-type accountsRow struct {
+type accountPolicyRow struct {
 	Metadata struct {
 		ID   string `json:"id"`
 		Name string `json:"name"`
 	} `json:"metadata"`
 	Spec struct {
-		AccountIDs []string `json:"accountIds"`
+		PolicyID string `json:"policyId"`
 	} `json:"spec"`
 }
 
-func TestIntegration_ProviderAccountBindingCountsAcrossItsKeys(t *testing.T) {
+func TestIntegration_ProviderAccountPolicyCountsAcrossItsKeys(t *testing.T) {
 	t.Parallel()
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -73,24 +71,17 @@ func TestIntegration_ProviderAccountBindingCountsAcrossItsKeys(t *testing.T) {
 		t.Fatalf("POST /api/policies = %d: %s", code, raw)
 	}
 	pol := decodeID(t, raw)
-	binding := func(name string) string {
-		return `{"metadata":{"name":"` + name + `","owner":{"kind":"system"}},"spec":{"policyId":"` + pol + `","accountIds":["` + account + `"]}}`
-	}
 
-	code, raw = st.adminDo(http.MethodPost, "/api/policy-bindings", binding("key-cap-on-account"))
-	if code != http.StatusCreated {
-		t.Fatalf("POST binding on the provider account = %d: %s", code, raw)
+	code, raw = st.adminDo(http.MethodPut, "/api/accounts/"+account+"/policy", setPolicyBody(pol))
+	if code != http.StatusOK {
+		t.Fatalf("PUT policy on the provider account = %d: %s", code, raw)
 	}
-	var row accountsRow
+	var row accountPolicyRow
 	if err := json.Unmarshal(raw, &row); err != nil {
-		t.Fatalf("decode binding: %v", err)
+		t.Fatalf("decode account: %v", err)
 	}
-	if !slices.Equal(row.Spec.AccountIDs, []string{account}) {
-		t.Fatalf("accountIds = %v, want the keys' account %s", row.Spec.AccountIDs, account)
-	}
-	code, raw = st.adminDo(http.MethodPost, "/api/policy-bindings", binding("key-cap-again"))
-	if code != http.StatusConflict || !strings.Contains(string(raw), "key-cap-on-account") {
-		t.Fatalf("a second binding on the account = %d, want 409 naming key-cap-on-account: %s", code, raw)
+	if row.Metadata.ID != account || row.Spec.PolicyID != pol {
+		t.Fatalf("answer = %+v, want account %s naming %s", row, account, pol)
 	}
 
 	if err := st.reload(ctx); err != nil {
@@ -104,8 +95,8 @@ func TestIntegration_ProviderAccountBindingCountsAcrossItsKeys(t *testing.T) {
 	}
 }
 
-// A manifest binding a provider account by name applies, re-applies unchanged, and exports as the same account name.
-func TestIntegration_ProviderAccountBindingManifestRoundTrip(t *testing.T) {
+// A manifest naming a policy on a provider account, the policy made in the same bundle, applies, re-applies unchanged, and exports as the same policy name.
+func TestIntegration_ProviderAccountPolicyManifestRoundTrip(t *testing.T) {
 	t.Parallel()
 	st := newStack(t)
 	ctx := context.Background()
@@ -125,7 +116,7 @@ spec: {}
 ---
 ` + head + `kind: Account
 metadata: {name: roundtrip-org, owner: {kind: team, name: roundtrip}}
-spec: {host: roundtrip-host}
+spec: {host: roundtrip-host, policy: roundtrip-cap}
 ---
 ` + head + `kind: HostKey
 metadata: {name: roundtrip-key, owner: {kind: team, name: roundtrip}}
@@ -138,24 +129,20 @@ spec: {rules: [{meter: requests, amount: 60, window: 1m, strategy: fixed-window}
 ` + head + `kind: Policy
 metadata: {name: roundtrip-cap, owner: {kind: team, name: roundtrip}}
 spec: {rateLimits: [{ref: roundtrip-rpm}]}
----
-` + head + `kind: PolicyBinding
-metadata: {name: roundtrip-cap-on-org, owner: {kind: team, name: roundtrip}}
-spec: {policy: roundtrip-cap, accounts: [roundtrip-org]}
 `
 	for i, want := range []string{"create", "unchanged"} {
 		code, plan, raw := st.applyBundle(bundle, "")
-		if code != http.StatusOK || !plan.Applied || plan.action("PolicyBinding", "roundtrip-cap-on-org") != want {
-			t.Fatalf("apply %d = %d, binding %q, want %q: %s", i+1, code, plan.action("PolicyBinding", "roundtrip-cap-on-org"), want, raw)
+		if code != http.StatusOK || !plan.Applied || plan.action("Account", "roundtrip-org") != want {
+			t.Fatalf("apply %d = %d, account %q, want %q: %s", i+1, code, plan.action("Account", "roundtrip-org"), want, raw)
 		}
 	}
-	code, raw := st.adminDo(http.MethodGet, "/api/policy-bindings/roundtrip-cap-on-org", "")
+	code, raw := st.adminDo(http.MethodGet, "/api/accounts/roundtrip-org", "")
 	if code != http.StatusOK {
-		t.Fatalf("GET binding = %d: %s", code, raw)
+		t.Fatalf("GET account = %d: %s", code, raw)
 	}
-	var row accountsRow
-	if err := json.Unmarshal(raw, &row); err != nil || len(row.Spec.AccountIDs) != 1 {
-		t.Fatalf("stored binding = %s, want one account", raw)
+	var row accountPolicyRow
+	if err := json.Unmarshal(raw, &row); err != nil || row.Spec.PolicyID == "" || row.Spec.PolicyID != policyID(t, st, "roundtrip-cap") {
+		t.Fatalf("stored account = %s, want it naming roundtrip-cap", raw)
 	}
 
 	code, exported := st.adminDo(http.MethodGet, "/api/export", "")
@@ -168,15 +155,15 @@ spec: {policy: roundtrip-cap, accounts: [roundtrip-org]}
 	}
 	found := false
 	for _, d := range docs {
-		if pb := d.PolicyBinding; pb != nil && pb.Metadata.Name == "roundtrip-cap-on-org" {
-			found = slices.Equal(pb.Spec.Accounts, []string{"roundtrip-org"})
+		if a := d.Account; a != nil && a.Metadata.Name == "roundtrip-org" {
+			found = a.Spec.Policy == "roundtrip-cap"
 		}
 	}
 	if !found {
-		t.Fatalf("export does not bind the account by name:\n%s", exported)
+		t.Fatalf("export does not name the account's policy by name:\n%s", exported)
 	}
 	code, plan, raw := st.applyBundle(string(exported), "dryRun=true")
-	if code != http.StatusOK || plan.action("PolicyBinding", "roundtrip-cap-on-org") != "unchanged" {
-		t.Fatalf("exported bundle = %d, binding %q, want unchanged: %s", code, plan.action("PolicyBinding", "roundtrip-cap-on-org"), raw)
+	if code != http.StatusOK || plan.action("Account", "roundtrip-org") != "unchanged" {
+		t.Fatalf("exported bundle = %d, account %q, want unchanged: %s", code, plan.action("Account", "roundtrip-org"), raw)
 	}
 }

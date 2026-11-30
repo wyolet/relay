@@ -27,7 +27,7 @@ import (
 	"github.com/wyolet/relay/pkg/meta"
 )
 
-// agentRemovalWorld is the policy step world with an agent bob made through POST /pseudo-agents: its account bound alone to its policy, which links its pool at the share host, both labelled for it, and one key. The plans hold all of it.
+// agentRemovalWorld is the policy step world with an agent bob made through POST /pseudo-agents: its account the only one naming its policy, which links its pool at the share host, both labelled for it, and one key. The plans hold all of it.
 type agentRemovalWorld struct {
 	*policyStepWorld
 	agent PseudoAgentCreated
@@ -64,10 +64,8 @@ func (w *agentRemovalWorld) remove(t *testing.T, who string, spec map[string]any
 // agentRows are what removing the world's agent deletes, in order.
 func (w *agentRemovalWorld) agentRows(t *testing.T) []CreatedRow {
 	t.Helper()
-	held := w.holdingOf(t, w.agent.Account.ID)
 	return []CreatedRow{
 		{Kind: "key", ID: w.agent.Key.ID, Name: w.agent.Key.Name},
-		{Kind: "policy-binding", ID: held.Meta.ID, Name: held.Meta.Name},
 		{Kind: "service-account", ID: w.agent.ServiceAccount.ID, Name: w.agent.ServiceAccount.Name},
 		{Kind: "account", ID: w.agent.Account.ID, Name: w.agent.Account.Name},
 		{Kind: "policy", ID: w.agent.Policy.ID, Name: w.agent.Policy.Name},
@@ -123,8 +121,6 @@ func (w *agentRemovalWorld) stillStored(t *testing.T, rows []CreatedRow) []strin
 			var k *key.Key
 			k, err = w.stores.Key.Get(ctx, r.ID)
 			found = k != nil
-		case "policy-binding":
-			found = w.stored(t, r.ID, "policy-binding")
 		case "service-account":
 			sa, e := w.stores.ServiceAccount.Get(ctx, r.ID)
 			found, err = sa != nil, e
@@ -143,13 +139,6 @@ func (w *agentRemovalWorld) stillStored(t *testing.T, rows []CreatedRow) []strin
 		}
 	}
 	return out
-}
-
-func (w *agentRemovalWorld) stored(t *testing.T, id, kind string) bool {
-	t.Helper()
-	b, err := w.stores.PolicyBinding.Get(t.Context(), id)
-	must(t, kind, err)
-	return b != nil
 }
 
 // A dry run answers the set and writes nothing; the removal with that set as expect deletes it, each row audited as its own delete, and the key stops authenticating once the plans hear it.
@@ -177,8 +166,8 @@ func TestPseudoAgentRemoval_DryRunThenRemove(t *testing.T) {
 		t.Errorf("removal (-want +got):\n%s", diff)
 	}
 	wantActions := []string{
-		"keys.delete " + want.Deleted[0].ID, "policy-bindings.delete " + want.Deleted[1].ID, "service-accounts.delete " + want.Deleted[2].ID,
-		"policies.delete " + want.Deleted[4].ID, "pools.delete " + want.Deleted[5].ID,
+		"keys.delete " + want.Deleted[0].ID, "service-accounts.delete " + want.Deleted[1].ID,
+		"policies.delete " + want.Deleted[3].ID, "pools.delete " + want.Deleted[4].ID,
 	}
 	if diff := cmp.Diff(wantActions, w.removalAudit()); diff != "" {
 		t.Errorf("audit, the dry run's none (-want +got):\n%s", diff)
@@ -267,14 +256,14 @@ func TestPseudoAgentRemoval_LabelsAreClaims(t *testing.T) {
 	}
 }
 
-// The agent's pool is linked by a policy of team two bound to team two's own account: the pool stays in use, the policy goes, and team two reaches what it reached before. The after-check runs and finds nothing to refuse.
+// The agent's pool is linked by a policy of team two that team two's own account names: the pool stays in use, the policy goes, and team two reaches what it reached before. The after-check runs and finds nothing to refuse.
 func TestPseudoAgentRemoval_PoolInUseElsewhere(t *testing.T) {
 	w := newAgentRemovalWorld(t)
 	ownPool := w.agent.Pools[0]
-	w.bind(t, w.policy(t, "two-uses-agent-pool", w.two, policy.Spec{PoolIDs: []string{ownPool.ID}}), w.two, w.teamTwoOwn)
+	w.usePolicy(t, w.policy(t, "two-uses-agent-pool", w.two, policy.Spec{PoolIDs: []string{ownPool.ID}}), w.teamTwoOwn)
 	w.loadPlans(t)
 	reach := w.reach(t, w.teamTwoOwn.Meta.ID)
-	want := PseudoAgentRemovalAnswer{Deleted: w.agentRows(t)[:5], Kept: []PseudoKept{{Kind: "pool", ID: ownPool.ID, Name: ownPool.Name, Reason: pseudo.KeptInUse}}, Updated: []CreatedRow{}, Warnings: []PseudoIssue{}}
+	want := PseudoAgentRemovalAnswer{Deleted: w.agentRows(t)[:4], Kept: []PseudoKept{{Kind: "pool", ID: ownPool.ID, Name: ownPool.Name, Reason: pseudo.KeptInUse}}, Updated: []CreatedRow{}, Warnings: []PseudoIssue{}}
 
 	rec, got := w.remove(t, "bob", map[string]any{}, false)
 	wantStatus(t, rec, http.StatusOK)
@@ -287,7 +276,7 @@ func TestPseudoAgentRemoval_PoolInUseElsewhere(t *testing.T) {
 	}
 }
 
-// A share the service account holds is revoked before it goes, and the tier binding holding only that share goes with the revoke.
+// A share the service account holds is revoked before it goes; the tier policy it named stays.
 func TestPseudoAgentRemoval_RevokesHeldShares(t *testing.T) {
 	w := newAgentRemovalWorld(t)
 	ctx := t.Context()
@@ -295,50 +284,26 @@ func TestPseudoAgentRemoval_RevokesHeldShares(t *testing.T) {
 	sh.Meta.ID = ids.New()
 	must(t, "share", w.stores.Account.Upsert(ctx, sh))
 	tier := w.policy(t, "share-host-tier", meta.Owner{Kind: meta.OwnerHost, ID: w.host.Meta.ID}, policy.Spec{})
-	tb := w.bind(t, tier, w.owner, sh)
+	w.usePolicy(t, tier, sh)
 	w.loadPlans(t)
 	rows := w.agentRows(t)
-	want := append(append([]CreatedRow{}, rows[:2]...), CreatedRow{Kind: "account", ID: sh.Meta.ID, Name: sh.Meta.Name}, CreatedRow{Kind: "policy-binding", ID: tb.Meta.ID, Name: tb.Meta.Name})
-	want = append(want, rows[2:]...)
+	want := append(append([]CreatedRow{}, rows[:1]...), CreatedRow{Kind: "account", ID: sh.Meta.ID, Name: sh.Meta.Name})
+	want = append(want, rows[1:]...)
 
 	rec, got := w.remove(t, "bob", map[string]any{}, false)
 	wantStatus(t, rec, http.StatusOK)
-	if diff := cmp.Diff(want, got.Deleted); diff != "" {
-		t.Errorf("deleted (-want +got):\n%s", diff)
+	if diff := cmp.Diff(want, got.Deleted); diff != "" || got.DeletedHidden != 0 {
+		t.Errorf("deleted hidden %d, want 0; deleted (-want +got):\n%s", got.DeletedHidden, diff)
 	}
 	if left := w.stillStored(t, want); len(left) != 0 {
 		t.Errorf("still stored: %v", left)
 	}
-}
-
-// A binding a share's revoke leaves empty in a scope the caller may not see goes with the revoke, as DELETE /accounts/by-id/{id} takes it, and is counted in deletedHidden without its id or name.
-func TestPseudoAgentRemoval_HiddenRowOfARevoke(t *testing.T) {
-	w := newAgentRemovalWorld(t)
-	ctx := t.Context()
-	sh := account.Share(w.teamTwoAcct, account.Receiver{Kind: account.ReceiverServiceAccount, ID: w.agent.ServiceAccount.ID}, w.owner, "ci-bot")
-	sh.Meta.ID = ids.New()
-	must(t, "share", w.stores.Account.Upsert(ctx, sh))
-	tb := w.bind(t, w.policy(t, "share-host-tier", meta.Owner{Kind: meta.OwnerHost, ID: w.host.Meta.ID}, policy.Spec{}), w.owner, sh)
-	w.hidden[tb.Meta.ID] = true
-	w.loadPlans(t)
-	rows := w.agentRows(t)
-	want := append(append(append([]CreatedRow{}, rows[:2]...), CreatedRow{Kind: "account", ID: sh.Meta.ID, Name: sh.Meta.Name}), rows[2:]...)
-
-	for _, dry := range []bool{true, false} {
-		rec, got := w.remove(t, "bob", map[string]any{}, dry)
-		wantStatus(t, rec, http.StatusOK)
-		if diff := cmp.Diff(want, got.Deleted); diff != "" || got.DeletedHidden != 1 {
-			t.Errorf("dry run %v: deleted hidden %d, want 1; deleted (-want +got):\n%s", dry, got.DeletedHidden, diff)
-		}
-		for _, s := range []string{tb.Meta.ID, tb.Meta.Name} {
-			if strings.Contains(rec.Body.String(), s) {
-				t.Errorf("dry run %v: the answer names %q of a hidden binding", dry, s)
-			}
-		}
+	if w.stored(t, tier) == nil {
+		t.Error("the tier policy the share named was deleted")
 	}
 }
 
-// A dry run's deleted, sent back as expect, is the set the removal finds at submit, also when a share the service account holds empties one binding, shrinks another and leaves a pool, and also for a caller who may read only part of it; the removal then answers 200 and its audit trail is one row per row deleted or changed.
+// A dry run's deleted, sent back as expect, is the set the removal finds at submit, also when a share the service account holds names a policy another account names too and leaves a pool, and also for a caller who may not see that pool; the removal then answers 200 and its audit trail is one row per row deleted or changed.
 func TestPseudoAgentRemoval_ExpectFromADryRunWithAShare(t *testing.T) {
 	for _, partial := range []bool{false, true} {
 		w := newAgentRemovalWorld(t)
@@ -351,20 +316,20 @@ func TestPseudoAgentRemoval_ExpectFromADryRunWithAShare(t *testing.T) {
 		for _, s := range []*account.Account{sh, sh2} {
 			must(t, "share", w.stores.Account.Upsert(ctx, s))
 		}
-		alone := w.bind(t, w.policy(t, "share-host-tier", meta.Owner{Kind: meta.OwnerHost, ID: w.host.Meta.ID}, policy.Spec{}), w.owner, sh)
-		shared := w.bind(t, w.policy(t, "second-host-tier", meta.Owner{Kind: meta.OwnerHost, ID: w.secondHostAcct.Spec.HostID}, policy.Spec{}), w.owner, sh2, w.secondHostAcct)
+		w.usePolicy(t, w.policy(t, "share-host-tier", meta.Owner{Kind: meta.OwnerHost, ID: w.host.Meta.ID}, policy.Spec{}), sh)
+		w.usePolicy(t, w.policy(t, "second-host-tier", meta.Owner{Kind: meta.OwnerHost, ID: w.secondHostAcct.Spec.HostID}, policy.Spec{}), sh2, w.secondHostAcct)
 		p := &pool.Pool{Meta: meta.Metadata{ID: ids.New(), Name: "uses-share", Owner: w.owner}, Spec: pool.Spec{HostID: w.host.Meta.ID, AccountIDs: []string{sh.Meta.ID, w.teamTwoAcct.Meta.ID}}}
 		p.Default()
 		must(t, "pool", w.stores.Pool.Upsert(ctx, p))
 		if partial {
-			w.hidden[alone.Meta.ID], w.hidden[shared.Meta.ID] = true, true
+			w.hidden[p.Meta.ID] = true
 		}
 		w.loadPlans(t)
 
 		rec, dry := w.remove(t, "bob", map[string]any{}, true)
 		wantStatus(t, rec, http.StatusOK)
-		if hidden := map[bool]int{false: 0, true: 1}[partial]; dry.DeletedHidden != hidden || dry.UpdatedHidden != hidden {
-			t.Errorf("partial %v: hidden deleted %d, updated %d; want %d each", partial, dry.DeletedHidden, dry.UpdatedHidden, hidden)
+		if hidden := map[bool]int{false: 0, true: 1}[partial]; dry.DeletedHidden != 0 || dry.UpdatedHidden != hidden {
+			t.Errorf("partial %v: hidden deleted %d, updated %d; want 0 and %d", partial, dry.DeletedHidden, dry.UpdatedHidden, hidden)
 		}
 		rec, got := w.remove(t, "bob", map[string]any{"expect": idsOf(dry.Deleted)}, false)
 		if rec.Code != http.StatusOK {
@@ -373,30 +338,16 @@ func TestPseudoAgentRemoval_ExpectFromADryRunWithAShare(t *testing.T) {
 		if diff := cmp.Diff(dry.Deleted, got.Deleted); diff != "" || got.DeletedHidden != dry.DeletedHidden || got.UpdatedHidden != dry.UpdatedHidden {
 			t.Errorf("partial %v: the removal answered another set than its dry run (-dry +got):\n%s", partial, diff)
 		}
-		held := w.holdingOf(t, w.agent.Account.ID)
-		if held != nil {
-			t.Fatalf("partial %v: the lane is still held by %s", partial, held.Meta.Name)
-		}
 		want := []string{
-			"keys.delete " + w.agent.Key.ID, "policy-bindings.delete " + dryHeld(dry),
-			"accounts.delete " + sh.Meta.ID, "policy-bindings.delete " + alone.Meta.ID, "pools.update " + p.Meta.ID,
-			"accounts.delete " + sh2.Meta.ID, "policy-bindings.update " + shared.Meta.ID,
+			"keys.delete " + w.agent.Key.ID,
+			"accounts.delete " + sh.Meta.ID, "pools.update " + p.Meta.ID,
+			"accounts.delete " + sh2.Meta.ID,
 			"service-accounts.delete " + w.agent.ServiceAccount.ID, "policies.delete " + w.agent.Policy.ID, "pools.delete " + w.agent.Pools[0].ID,
 		}
 		if diff := cmp.Diff(want, w.removalAudit(), cmpopts.SortSlices(func(a, b string) bool { return a < b })); diff != "" {
 			t.Errorf("partial %v: audit, one row per row deleted or changed (-want +got):\n%s", partial, diff)
 		}
 	}
-}
-
-// dryHeld is the id of the binding a dry run deleted for the service account's account.
-func dryHeld(a PseudoAgentRemovalAnswer) string {
-	for _, r := range a.Deleted {
-		if r.Kind == "policy-binding" && strings.HasPrefix(r.Name, "ci-bot-") {
-			return r.ID
-		}
-	}
-	return ""
 }
 
 // A delete its own call would refuse refuses the request with that refusal at /spec/serviceAccountId; nothing is deleted and one audit row names the route.

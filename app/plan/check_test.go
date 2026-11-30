@@ -14,7 +14,6 @@ import (
 
 	"github.com/wyolet/relay/app/account"
 	"github.com/wyolet/relay/app/key"
-	"github.com/wyolet/relay/app/policybinding"
 	"github.com/wyolet/relay/app/pool"
 	"github.com/wyolet/relay/app/serviceaccount"
 	"github.com/wyolet/relay/pkg/catalogkind/policy"
@@ -277,7 +276,7 @@ func TestCheck_WithinTheBound(t *testing.T) {
 	}
 }
 
-// A lane bound to a disabled policy serves nothing though no row files an error: it refuses, on the binding. A lane that reaches no key refuses nothing.
+// A lane naming a disabled policy serves nothing though no row files an error: it refuses, on the lane's policy. A lane that reaches no key refuses nothing.
 func TestCheck_RefusedLane(t *testing.T) {
 	b := newBasic()
 	off := false
@@ -287,14 +286,14 @@ func TestCheck_RefusedLane(t *testing.T) {
 	sa := &serviceaccount.ServiceAccount{Meta: md("sa-"+seq(), scope), Spec: serviceaccount.Spec{ProjectID: b.proj.Meta.ID}}
 	lane := account.ForServiceAccount(sa.Meta.ID, sa.Meta.Name, "", sa.Meta.Owner)
 	lane.Meta.ID = meta.NewID()
-	pb := &policybinding.PolicyBinding{Meta: md("pb-"+seq(), scope), Spec: policybinding.Spec{PolicyID: disabled.Meta.ID, AccountIDs: []string{lane.Meta.ID}}}
+	lane.Spec.PolicyID = disabled.Meta.ID
 	c := NewCheck(false, time.Minute)
 
-	got, err := c.NewIssues(t.Context(), h.e.View(), nil, []any{sa, lane, pb})
+	got, err := c.NewIssues(t.Context(), h.e.View(), nil, []any{sa, lane})
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []engine.Issue{{Severity: engine.SeverityError, Code: CodePolicyDisabled, Source: engine.Ref{Kind: KindPolicyBinding, ID: pb.Meta.ID}, Target: engine.Ref{Kind: KindPolicy, ID: disabled.Meta.ID}, Field: "spec.policyId"}}
+	want := []engine.Issue{{Severity: engine.SeverityError, Code: CodePolicyDisabled, Source: engine.Ref{Kind: KindAccount, ID: lane.Meta.ID}, Target: engine.Ref{Kind: KindPolicy, ID: disabled.Meta.ID}, Field: "spec.policyId"}}
 	if diff := cmp.Diff(want, got, ignoreMessage); diff != "" {
 		t.Errorf("bound to a disabled policy (-want +got):\n%s", diff)
 	}
@@ -364,7 +363,7 @@ func TestCheck_LeavesInputRowsAsTheyWere(t *testing.T) {
 		var rows []any
 		for _, kind := range []func() []any{
 			func() []any { return all[account.Account](v) }, func() []any { return all[pool.Pool](v) },
-			func() []any { return all[policy.Policy](v) }, func() []any { return all[policybinding.PolicyBinding](v) },
+			func() []any { return all[policy.Policy](v) },
 			func() []any { return all[key.Key](v) }, func() []any { return all[serviceaccount.ServiceAccount](v) },
 		} {
 			rows = append(rows, kind()...)

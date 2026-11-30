@@ -24,7 +24,7 @@ type CallerPlan struct {
 	// Holder is the principal acting in the lane ("user:<id>" or "serviceaccount:<id>"); empty for a provider account.
 	Holder string
 	Rungs  [3]Rung
-	// Refused is set when a rung fails the lane closed: its policy is disabled, its binding ambiguous, its team, project or holder disabled, or the lane closed.
+	// Refused is set when a rung fails the lane closed: its policy is disabled, its team, project or holder disabled, or the lane closed.
 	Refused *Refusal
 	Allow   AllowSet
 	// Pools are the pools the lane reaches, in failover order: the innermost rung that links pools orders them and outer linking rungs narrow them; with no linking rung, the credentials the lane's scopes own, each a pool of one.
@@ -99,7 +99,7 @@ type rungRead struct {
 	rung     Rung
 	disabled bool
 	closed   bool
-	// refused is set when the rung's binding refuses: its policy disabled, or its account bound twice.
+	// refused is set when the rung's policy refuses: it is disabled.
 	refused *Refusal
 	// linked is what the rung's policy links, read when it links pools.
 	linked []*PoolPlan

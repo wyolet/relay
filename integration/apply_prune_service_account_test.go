@@ -20,17 +20,15 @@ func TestIntegration_ApplyPruneOfAServiceAccountRefusesSilentCascades(t *testing
 		"---\n" + header + "kind: Project\nmetadata: {name: search}\nspec: {team: alpha}\n" +
 		"---\n" + header + "kind: Policy\nmetadata: {name: search-policy, owner: {kind: project, name: search}}\nspec: {}\n"
 	account := "---\n" + header + "kind: ServiceAccount\nmetadata: {name: indexer, labels: {managed: gitops}}\nspec: {project: search}\n"
-	dependents := func(keyLabels, rbLabels, pbLabels string) string {
+	dependents := func(keyLabels, rbLabels string) string {
 		return "---\n" + header + "kind: Key\nmetadata: {name: indexer-key, owner: {kind: project, name: search}" + keyLabels + "}\n" +
 			"spec: {principal: {kind: serviceaccount, name: indexer}, keyHash: " + strings.Repeat("a", 64) + "}\n" +
 			"---\n" + header + "kind: RoleBinding\nmetadata: {name: indexer-readers, owner: {kind: project, name: search}" + rbLabels + "}\n" +
-			"spec: {role: viewer, scope: {kind: project, name: search}, subjects: [{kind: serviceaccount, name: indexer}]}\n" +
-			"---\n" + header + "kind: PolicyBinding\nmetadata: {name: indexer-policy, owner: {kind: project, name: search}" + pbLabels + "}\n" +
-			"spec: {policy: search-policy, accounts: [sa-indexer]}\n"
+			"spec: {role: viewer, scope: {kind: project, name: search}, subjects: [{kind: serviceaccount, name: indexer}]}\n"
 	}
 	const selected = ", labels: {managed: gitops}"
 	const prune = "prune=true&selector=managed=gitops"
-	if code, _, raw := st.applyBundle(kept+account+dependents("", "", ""), ""); code != http.StatusOK {
+	if code, _, raw := st.applyBundle(kept+account+dependents("", ""), ""); code != http.StatusOK {
 		t.Fatalf("seed bundle: %d %s", code, raw)
 	}
 	accountExists := func() bool {
@@ -47,7 +45,7 @@ func TestIntegration_ApplyPruneOfAServiceAccountRefusesSilentCascades(t *testing
 		if code != http.StatusBadRequest {
 			t.Fatalf("prune %s = %d, want 400: %s", q, code, raw)
 		}
-		for _, row := range []string{"Key/indexer-key", "RoleBinding/indexer-readers", "PolicyBinding/indexer-policy"} {
+		for _, row := range []string{"Key/indexer-key", "RoleBinding/indexer-readers"} {
 			if !strings.Contains(string(raw), row) {
 				t.Errorf("prune %s refusal does not name %s: %s", q, row, raw)
 			}
@@ -58,30 +56,17 @@ func TestIntegration_ApplyPruneOfAServiceAccountRefusesSilentCascades(t *testing
 	}
 
 	// Each dependent stops blocking once the prune selects it too.
-	for _, step := range []struct {
-		labels   [3]string
-		blocking []string
-	}{
-		{[3]string{selected, "", ""}, []string{"RoleBinding/indexer-readers", "PolicyBinding/indexer-policy"}},
-		{[3]string{selected, selected, ""}, []string{"PolicyBinding/indexer-policy"}},
-	} {
-		if code, _, raw := st.applyBundle(kept+account+dependents(step.labels[0], step.labels[1], step.labels[2]), ""); code != http.StatusOK {
-			t.Fatalf("relabel: %d %s", code, raw)
-		}
-		code, _, raw := st.applyBundle(kept, prune)
-		if code != http.StatusBadRequest {
-			t.Fatalf("prune with %v still unselected = %d, want 400: %s", step.blocking, code, raw)
-		}
-		if strings.Contains(string(raw), "Key/indexer-key") {
-			t.Errorf("a selected key still blocks the prune: %s", raw)
-		}
-		for _, row := range step.blocking {
-			if !strings.Contains(string(raw), row) {
-				t.Errorf("refusal does not name %s: %s", row, raw)
-			}
-		}
+	if code, _, raw := st.applyBundle(kept+account+dependents(selected, ""), ""); code != http.StatusOK {
+		t.Fatalf("relabel: %d %s", code, raw)
 	}
-	if code, _, raw := st.applyBundle(kept+account+dependents(selected, selected, selected), ""); code != http.StatusOK {
+	code, _, raw := st.applyBundle(kept, prune)
+	if code != http.StatusBadRequest {
+		t.Fatalf("prune with the role binding still unselected = %d, want 400: %s", code, raw)
+	}
+	if strings.Contains(string(raw), "Key/indexer-key") || !strings.Contains(string(raw), "RoleBinding/indexer-readers") {
+		t.Errorf("refusal = %s, want only the role binding named", raw)
+	}
+	if code, _, raw := st.applyBundle(kept+account+dependents(selected, selected), ""); code != http.StatusOK {
 		t.Fatalf("relabel: %d %s", code, raw)
 	}
 
@@ -96,7 +81,7 @@ func TestIntegration_ApplyPruneOfAServiceAccountRefusesSilentCascades(t *testing
 	if code != http.StatusOK {
 		t.Fatalf("prune with every dependent selected = %d: %s", code, raw)
 	}
-	for kind, name := range map[string]string{"ServiceAccount": "indexer", "Key": "indexer-key", "RoleBinding": "indexer-readers", "PolicyBinding": "indexer-policy"} {
+	for kind, name := range map[string]string{"ServiceAccount": "indexer", "Key": "indexer-key", "RoleBinding": "indexer-readers"} {
 		if got := plan.action(kind, name); got != "delete" {
 			t.Errorf("%s/%s action = %q, want delete", kind, name, got)
 		}

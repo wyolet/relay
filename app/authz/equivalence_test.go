@@ -32,7 +32,7 @@ import (
 var eqPlurals = []string{
 	"providers", "hosts", "models", "host-bindings", "pricings", "rate-limits",
 	"policies", "roles", "teams", "projects", "keys", "host-keys",
-	"service-accounts", "role-bindings", "policy-bindings", "groups", "users",
+	"service-accounts", "role-bindings", "groups", "users",
 	"usage", "logs", "tokens", "settings", "audit", "system",
 }
 

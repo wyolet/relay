@@ -1,9 +1,9 @@
 ---
 title: "Policies"
-description: "The policy ladder: which policies govern a request, how each one narrows it, and how bindings attach them to accounts"
+description: "The policy ladder: which policies govern a request, how each one narrows it, and how an account names its policy"
 ---
 
-A **policy** is a reusable rule set: the models requests under it may call, the pools of host keys they draw from, and the rate limits and budgets they must fit. A policy holds none of these itself; it names them. A **policy binding** applies one policy to one or more [accounts](/concepts/accounts). Many bindings may use one policy, so one rule set can govern many teams, projects or members.
+A **policy** is a reusable rule set: the models requests under it may call, the pools of host keys they draw from, and the rate limits and budgets they must fit. A policy holds none of these itself; it names them. An [account](/concepts/accounts) names the policy that governs it in `spec.policyId`. Many accounts may name one policy, so one rule set can govern many teams, projects or members.
 
 ## The ladder
 
@@ -23,13 +23,13 @@ Refusals, usage and metrics name the rungs `team`, `project`, `lane` and, upstre
 
 Three rules hold on every rung:
 
-- An account is bound to at most one policy. A second binding naming the same account is refused when it is saved; there is no priority between bindings. To add a cap on top of an account's policy, put it on a rung above (the project's or team's account), or give the work an account of its own, such as a service account.
+- An account names at most one policy; setting another replaces it. To add a cap on top of an account's policy, put it on a rung above (the project's or team's account), or give the work an account of its own, such as a service account.
 - A request must pass every rung, and a rung can only narrow what the others allow. A rung whose account has no policy constrains nothing.
 - Relay keys and inference tokens never carry a policy. A key runs in an account, so rotating or replacing a key leaves the account's allowance as it was.
 
 ## How the rungs combine
 
-Relay folds the ladder ahead of time, when a policy, binding or linked row changes, so a request reads the result instead of walking the rungs.
+Relay folds the ladder ahead of time, when a policy, an account or a linked row changes, so a request reads the result instead of walking the rungs.
 
 - **Models.** A model is allowed only if every rung whose policy lists `models` allows it, upstream rungs included. A policy with `models: []` does not narrow models.
 - **Pools.** Only caller rungs link pools. The innermost caller rung whose policy links any decides which ones the request reaches and in what order; each outer rung that also links some narrows that list to the host keys it reaches too. A rung whose policy links none leaves reach to the others. When no rung links any, see [Reach without a linking rung](#reach-without-a-linking-rung).
@@ -73,10 +73,10 @@ A policy links only rows its scope may use. A system- or organization-owned row 
 
 ## Shared and per-lane counting
 
-Each rate-limit and budget link says how it counts under the account the policy is bound to:
+Each rate-limit and budget link says how it counts under the account naming the policy:
 
-- `shared: true` (the default): one count for the bound account. A rate limit linked this way by the policy on a team's account is one counter for every lane in the team.
-- `shared: false`: one count per lane under the bound account. The same link gives every member and service account in the team its own counter of the same cap.
+- `shared: true` (the default): one count for that account. A rate limit linked this way by the policy on a team's account is one counter for every lane in the team.
+- `shared: false`: one count per lane under that account. The same link gives every member and service account in the team its own counter of the same cap.
 
 ```yaml
 rateLimits:
@@ -118,35 +118,23 @@ curl -H "Authorization: Bearer $RELAY_ADMIN_TOKEN" \
   "http://localhost:8081/api/catalog/resolve?ref=anthropic&ref=openai/gpt-4o-mini"
 ```
 
-## Policy bindings
+## An account's policy
 
 | Field (API) | Field (manifest) | Meaning |
 | --- | --- | --- |
-| `metadata.owner` | `metadata.owner` | `{kind: organization}` (`{kind: system}` is read as it), or a team, project or user. Left out of an API create, the caller's own user, or the organization for the admin token. |
-| `policyId` | `policy` (name) | The policy it applies. |
-| `accountIds` | `accounts` (names) | One or more accounts. |
-| `enabled` | `enabled` | Default `true`. A disabled binding binds nothing. |
+| `spec.policyId` | `spec.policy` (name) | The policy governing the account. Omitted, the account names none. |
 
-Only accounts are bound. To govern a team, bind its account (`team-<team>`); a project, `project-<project>`; a service account, `sa-<name>`; one person inside a team or project, their member account there; a provider organization, its provider account. See [Kinds of account](/concepts/accounts#kinds-of-account).
+To govern a team, set the policy on its account (`team-<team>`); a project, `project-<project>`; a service account, `sa-<name>`; one person inside a team or project, their member account there; a provider organization, its provider account. See [Kinds of account](/concepts/accounts#kinds-of-account).
 
-The owner decides which accounts a binding may name:
+Set it with `PUT /api/accounts/{ref}/policy` (`{"policyId": "…"}`, `null` to clear), which takes update permission on the account. It is the only route that changes it: `POST /api/accounts` and `PUT /api/accounts/by-id/{id}` keep the stored policy when `policyId` is left out or sent back unchanged, and answer `422` to any other value.
 
-| Owner | May bind |
-| --- | --- |
-| Organization | Any account. |
-| Team | The team's account and every account owned by the team or one of its projects: project, member, service and provider accounts. |
-| Project | The project's account and the accounts it owns: its members', its service accounts' and its provider accounts. |
-| User | The accounts the user owns: the personal account and the user's own provider accounts. |
+The account's scope decides which policies it may name: a policy owned by that scope, an enclosing scope (a project's account may use its team's policies), the organization, or a host. A policy owned by a user goes on that user's own accounts, or on accounts of a team or project where its owner may update accounts. The policy's pools, and the host keys in them, must be usable from the account's scope. A policy or pool the account may not use is refused with `400`. If the account later leaves that scope, for example a project moved to another team, the policy stops applying to it, and so does a user's policy once that user may no longer update accounts in the team or project.
 
-A binding may use a policy owned by its own scope, an enclosing scope (a project binding may use its team's policies), the system, the organization, or a host. A policy owned by a user is bound by that user to their own accounts, or by a team or project binding where its owner may create policy bindings. The policy's pools, and the host keys in them, must be usable from the binding's scope. An account outside the owner's scope, or a policy or pool it may not use, is refused with `400`. If an account later leaves the owner's scope, for example a project moved to another team, the binding stops applying to it, and so does a team or project binding of a user's policy once that user may no longer create policy bindings there.
-
-### One binding per account
-
-Saving a binding that names an account another binding already holds answers `409` with the code `duplicate_binding` and names the other binding when you may see it. Remove the account from one binding first, or move it in one step with `PUT /api/accounts/{ref}/policy`, which gives it a binding of its own (see [Control API](/reference/control-api#accounts-and-pools)). If two bindings do reach one account, the rung refuses every request with `duplicate_binding` until one is removed.
+In a manifest, an `Account` document names its policy in `spec.policy`. A team's, project's or service account's own account is made by Relay, but a document of its name in the same bundle as the team, project or service account sets its policy.
 
 ## Editing a policy in use
 
-Every account bound to a policy follows the one row, so an edit reaches all of them. An update of a policy goes through only when you may set the policy of each account it is applied to: every enabled binding using it must pass the checks `PUT /api/accounts/{ref}/policy` runs on the binding that holds an account (update permission on the binding, its governance and its reference rules). An update of a rate limit or budget is checked the same way against every policy linking it. Otherwise the update answers `403` with the code `policy_in_use`, names the accounts in the message and lists them in `blockedBy`:
+Every account naming a policy follows the one row, so an edit reaches all of them. An update of a policy goes through only when you may set the policy of each account naming it: each must pass the checks `PUT /api/accounts/{ref}/policy` runs (update permission on the account, its governance and its reference rules). An update of a rate limit or budget is checked the same way against every policy linking it. Otherwise the update answers `403` with the code `policy_in_use`, names the accounts in the message and lists them in `blockedBy`:
 
 ```json
 {"error": {"type": "invalid_request_error", "code": "policy_in_use",
@@ -154,13 +142,13 @@ Every account bound to a policy follows the one row, so an edit reaches all of t
  "blockedBy": {"accounts": [{"id": "…", "name": "team-research", "displayName": "Research", "kind": "team"}], "hidden": 0}}
 ```
 
-Accounts you may not see are counted in `hidden`, not named. An admin is never refused, so tier presets and system policies still change for every account bound to them. A policy bound nowhere, or only by disabled bindings, is not checked. `POST /api/apply` refuses the same updates and names the document. Deletes keep their own rules; see [Deleting what a policy links](#deleting-what-a-policy-links).
+Accounts you may not see are counted in `hidden`, not named. An admin is never refused, so tier presets and system policies still change for every account naming them. A policy no account names is not checked. `POST /api/apply` refuses the same updates and names the document. Deletes keep their own rules; see [Deleting what a policy links](#deleting-what-a-policy-links).
 
-To change the limits of only the accounts you manage, copy the policy with `POST /api/policies/{ref}/duplicate`, bind the copy to those accounts and edit it. A read of one policy carries `editable` and, while other accounts block an update, `editBlockedBy`, in the same shape as `blockedBy`.
+To change the limits of only the accounts you manage, copy the policy with `POST /api/policies/{ref}/duplicate`, set the copy on those accounts and edit it. A read of one policy carries `editable` and, while other accounts block an update, `editBlockedBy`, in the same shape as `blockedBy`.
 
 ## Tier presets
 
-The catalog ships host-owned policies that describe a provider's account tiers, such as `openai-build` or `anthropic-scale`, with the provider's published rate limits scoped to the models they apply to. Bind one to a [provider account](/concepts/key-pooling#accounts) and its limits count across every host key of that account.
+The catalog ships host-owned policies that describe a provider's account tiers, such as `openai-build` or `anthropic-scale`, with the provider's published rate limits scoped to the models they apply to. Set one on a [provider account](/concepts/key-pooling#accounts) and its limits count across every host key of that account.
 
 List a host's presets:
 
@@ -169,7 +157,7 @@ curl -H "Authorization: Bearer $RELAY_ADMIN_TOKEN" \
   http://localhost:8081/api/hosts/openai/policies
 ```
 
-A negotiated tier is a policy you write yourself, usually starting from a preset's rate limits, and bind to the account instead. See [Binding a tier to an account](/policy-examples#binding-a-tier-to-an-account).
+A negotiated tier is a policy you write yourself, usually starting from a preset's rate limits, and set on the account instead. See [A tier on an account](/policy-examples#a-tier-on-an-account).
 
 ## Deleting what a policy links
 
@@ -185,12 +173,12 @@ The delete answers `200` with the links it took, grouped by the kind and field t
   "items": [{"id": "…", "name": "ml"}, {"id": "…", "name": "search"}]}]}
 ```
 
-`GET /api/{plural}/by-id/{id}/references` lists the same before you delete. Some deletes are refused with `409 resource_in_use` instead: a policy still used by a binding, an account still named by host keys, relay keys or a binding, and a host that still has accounts or pools.
+`GET /api/{plural}/by-id/{id}/references` lists the same before you delete. Some deletes are refused with `409 resource_in_use` instead: a policy an account still names (the blockers list those accounts under `spec.policyId`; set another policy on them first), an account still named by host keys or relay keys, and a host that still has accounts or pools.
 
 ## Finding problems
 
-`GET /api/plan-issues` lists what Relay found wrong while folding the configuration: a binding naming an account outside its owner's scope, a policy linking a pool that no longer exists, an account bound twice, a host key whose value cannot be resolved. See [Control API](/reference/control-api#plan-issues).
+`GET /api/plan-issues` lists what Relay found wrong while folding the configuration: an account naming a policy its scope may not use, a policy linking a pool that no longer exists, a host key whose value cannot be resolved. See [Control API](/reference/control-api#plan-issues).
 
 ## Examples
 
-[Policy examples](/policy-examples) has manifests for a team policy with a pool, a budget and rate limits, for binding a tier preset or a model-scoped tier of your own to an account, for per-project budgets and for per-person caps. The control API routes are in [Control API](/reference/control-api#policies-and-policy-bindings).
+[Policy examples](/policy-examples) has manifests for a team policy with a pool, a budget and rate limits, for setting a tier preset or a model-scoped tier of your own on an account, for per-project budgets and for per-person caps. The control API routes are in [Control API](/reference/control-api#policies).

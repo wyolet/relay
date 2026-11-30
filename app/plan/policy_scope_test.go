@@ -4,40 +4,35 @@ import (
 	"testing"
 
 	"github.com/wyolet/relay/app/hostkey"
-	"github.com/wyolet/relay/app/policybinding"
 	"github.com/wyolet/relay/pkg/catalogkind/policy"
 	"github.com/wyolet/relay/pkg/meta"
 )
 
-// ownedBy files a binding under owner, as the control API stores it.
-func ownedBy(b *policybinding.PolicyBinding, owner meta.Owner) *policybinding.PolicyBinding {
-	b.Meta.Owner = owner
-	return b
-}
-
-// A binding owned by one project and naming another project's service account's account is ignored for it with an issue, however it was written. A team-owned one binds the accounts of the team's projects.
-func TestBindingOutsideItsOwnersScopeNeverApplies(t *testing.T) {
+// An account naming another project's policy has it ignored with an issue, however it was written. A policy of the account's team applies to the accounts of the team's projects.
+func TestPolicyOutsideTheAccountsScopeNeverApplies(t *testing.T) {
 	b := newBasic()
 	elsewhere := b.w.project(b.team)
 	pol := b.w.policy("only-m1", policy.Spec{Models: []string{"acme/m1"}})
-	foreign := ownedBy(b.w.bindPolicy(pol, b.w.saAccount(b.sa)), meta.Owner{Kind: meta.OwnerProject, ID: elsewhere.Meta.ID})
+	pol.Meta.Owner = meta.Owner{Kind: meta.OwnerProject, ID: elsewhere.Meta.ID}
+	acct := b.w.saAccount(b.sa)
+	b.w.bindPolicy(pol, acct)
 	h := b.w.start(t)
 
 	if rung := h.keyPlan(b.key).Caller.LaneRung(); rung.Policy != nil {
-		t.Fatalf("service account governed by another project's binding: %+v", rung.Policy)
+		t.Fatalf("service account governed by another project's policy: %+v", rung.Policy)
 	}
-	h.wantIssue(KindPolicyBinding, foreign.Meta.ID, IssueSubjectOutOfScope, true)
+	h.wantIssue(KindAccount, acct.Meta.ID, IssuePolicyOutOfScope, true)
 
-	team := clone(foreign)
+	team := clone(pol)
 	team.Meta.Owner = meta.Owner{Kind: meta.OwnerTeam, ID: b.team.Meta.ID}
 	apply(h, team)
 	if rung := h.keyPlan(b.key).Caller.LaneRung(); rung.Policy == nil || rung.Policy.Policy.Meta.ID != pol.Meta.ID {
-		t.Fatalf("service account under its team's binding = %+v, want the bound policy", rung.Policy)
+		t.Fatalf("service account under its team's policy = %+v, want the policy", rung.Policy)
 	}
-	h.wantIssue(KindPolicyBinding, foreign.Meta.ID, IssueSubjectOutOfScope, false)
+	h.wantIssue(KindAccount, acct.Meta.ID, IssuePolicyOutOfScope, false)
 }
 
-// A binding written around the save check, whose policy links another tenant's pool and a shared pool holding another tenant's key, reaches neither for its account: the pool and the slot are left out with an issue, the account's own scope keeps the rest.
+// A policy written around the save check, linking another tenant's pool and a shared pool holding another tenant's key, reaches neither for the account naming it: the pool and the slot are left out with an issue, the account's own scope keeps the rest.
 func TestLinksOutsideTheAccountsScopeAreIgnored(t *testing.T) {
 	b := newBasic()
 	elsewhere := b.w.project(b.w.team())
@@ -47,7 +42,8 @@ func TestLinksOutsideTheAccountsScopeAreIgnored(t *testing.T) {
 	theirPool.Meta.Owner = theirs
 	shared := b.w.pool(b.hostA, theirKey, b.a1)
 	pol := b.w.policy("borrows", policy.Spec{PoolIDs: []string{theirPool.Meta.ID, shared.Meta.ID}})
-	pb := ownedBy(b.w.bindPolicy(pol, b.w.saAccount(b.sa)), meta.Owner{Kind: meta.OwnerProject, ID: b.proj.Meta.ID})
+	acct := b.w.saAccount(b.sa)
+	b.w.bindPolicy(pol, acct)
 	h := b.w.start(t)
 
 	pools := h.keyPlan(b.key).Caller.Pools
@@ -60,7 +56,7 @@ func TestLinksOutsideTheAccountsScopeAreIgnored(t *testing.T) {
 	if r := h.route(b.key, "m1"); r.Refused != nil {
 		t.Fatalf("route over the usable key refused: %+v", r.Refused)
 	}
-	is := h.issues(KindPolicyBinding, pb.Meta.ID)
+	is := h.issues(KindAccount, acct.Meta.ID)
 	n := 0
 	for _, i := range is {
 		if i.Code == IssueLinkOutOfScope {

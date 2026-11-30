@@ -69,7 +69,7 @@ All are labelled by `source`, the runner that handled the request: `pipeline` (n
 | Status | `reason` values |
 | --- | --- |
 | `401` | `missing relay key`, `invalid api key` (an unknown, disabled, revoked or expired key, or an old value past its rotation grace), `api key disabled` (the key's user or service account is disabled), `invalid token`, `token expired`, `token revoked`, `unauthenticated` (anonymous proxy traffic while it is not allowed) |
-| `403` | `passthrough_forbidden`, `proxy_disabled`, and the [policy refusals](/reference/inference-api#policy-refusals) of a caller rung or the request's account: `policy_disabled`, `subject_disabled`, `duplicate_binding`, `account_closed`, `account_not_held` |
+| `403` | `passthrough_forbidden`, `proxy_disabled`, and the [policy refusals](/reference/inference-api#policy-refusals) of a caller rung or the request's account: `policy_disabled`, `subject_disabled`, `account_closed`, `account_not_held` |
 
 ## Health and saturation
 

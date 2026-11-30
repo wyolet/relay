@@ -32,7 +32,6 @@ var KindRoutes = map[string]struct{ Plural, Singular string }{
 	"ServiceAccount": {"service-accounts", "service-account"},
 	"Key":            {"keys", "key"},
 	"RoleBinding":    {"role-bindings", "role-binding"},
-	"PolicyBinding":  {"policy-bindings", "policy-binding"},
 	"Overlay":        {"models.overlay", "model"},
 	"User":           {"users", "user"},
 }
@@ -70,6 +69,10 @@ type builder struct {
 	declared map[string]any
 	// callerAccounts are the caller accounts this run plans by id; see planCallerAccounts.
 	callerAccounts map[string]*account.Account
+	// accountPolicyChecks check the policy of accounts naming a policy planned after them; see policyPlannedLater.
+	accountPolicyChecks []func() error
+	// policyWaiters are the accounts waiting on a policy this run creates, by policy id; see upsertAccount.
+	policyWaiters map[string][]string
 
 	entries []Entry
 	// deletes are collected per kind in the same order the upserts run and
@@ -97,7 +100,6 @@ func (b *builder) run(ctx context.Context, docs []manifest.Document) error {
 		grpDocs  []*manifest.GroupDTO
 		roleDocs []*manifest.RoleDTO
 		rbDocs   []*manifest.RoleBindingDTO
-		pbDocs   []*manifest.PolicyBindingDTO
 		keyDocs  []*manifest.KeyDTO
 		ovDocs   []*manifest.OverlayDTO
 		userDocs []*authmanifest.Document
@@ -141,8 +143,6 @@ func (b *builder) run(ctx context.Context, docs []manifest.Document) error {
 			roleDocs = append(roleDocs, d.Role)
 		case d.RoleBinding != nil:
 			rbDocs = append(rbDocs, d.RoleBinding)
-		case d.PolicyBinding != nil:
-			pbDocs = append(pbDocs, d.PolicyBinding)
 		case d.Key != nil:
 			keyDocs = append(keyDocs, d.Key)
 		case d.Overlay != nil:
@@ -171,7 +171,6 @@ func (b *builder) run(ctx context.Context, docs []manifest.Document) error {
 	mintIDs(b.idx.Groups, grpDocs, docName[manifest.GroupDTO])
 	mintIDs(b.idx.Roles, roleDocs, docName[manifest.RoleDTO])
 	mintIDs(b.idx.RoleBindings, rbDocs, docName[manifest.RoleBindingDTO])
-	mintIDs(b.idx.PolicyBindings, pbDocs, docName[manifest.PolicyBindingDTO])
 	mintIDs(b.idx.Keys, keyDocs, docName[manifest.KeyDTO])
 	mintIDs(b.idx.Users, userDocs, (*authmanifest.Document).Name)
 
@@ -190,6 +189,7 @@ func (b *builder) run(ctx context.Context, docs []manifest.Document) error {
 	if err := b.planServiceAccounts(ctx, saDocs); err != nil {
 		return err
 	}
+	b.planCallerAccounts(teamDocs, projDocs, saDocs, userDocs, rbDocs, accDocs)
 	if err := b.planCatalog(ctx, catalogDocs{
 		providers: provDocs, hosts: hostDocs, accounts: accDocs, rateLimits: rlDocs, budgets: budDocs,
 		hostKeys: hkDocs, pools: poolDocs, models: mDocs, pricings: prDocs, bindings: bndDocs, policies: polDocs,
@@ -199,13 +199,12 @@ func (b *builder) run(ctx context.Context, docs []manifest.Document) error {
 	if err := b.planGroupsAndRoles(ctx, grpDocs, roleDocs); err != nil {
 		return err
 	}
-	b.planCallerAccounts(teamDocs, projDocs, saDocs, userDocs, rbDocs)
 	if err := b.planKeys(ctx, keyDocs); err != nil {
 		return err
 	}
-	// Bindings last: they name roles, tenancy rows, policies, and the
-	// principals every kind above just wrote.
-	if err := b.planBindings(ctx, rbDocs, pbDocs); err != nil {
+	// Role bindings last: they name roles, tenancy rows and the principals
+	// every kind above just wrote.
+	if err := b.planRoleBindings(ctx, rbDocs); err != nil {
 		return err
 	}
 	if err := b.planOverlays(ovDocs); err != nil {
@@ -264,8 +263,6 @@ func docMeta[D any](d *D) manifest.WireMeta {
 	case *manifest.KeyDTO:
 		return v.Metadata
 	case *manifest.RoleBindingDTO:
-		return v.Metadata
-	case *manifest.PolicyBindingDTO:
 		return v.Metadata
 	case *manifest.OverlayDTO:
 		return v.Metadata

@@ -623,8 +623,8 @@ func applyStores(st *stack) *apply.Stores {
 		Team: st.stores.Team, Project: st.stores.Project,
 		Account: st.stores.Account, Pool: st.stores.Pool, Budget: st.stores.Budget,
 		ServiceAccount: st.stores.ServiceAccount, Group: st.stores.Group, Role: st.stores.Role,
-		RoleBinding: st.stores.RoleBinding, PolicyBinding: st.stores.PolicyBinding,
-		Overlay: st.stores.Overlay, User: st.users,
+		RoleBinding: st.stores.RoleBinding,
+		Overlay:     st.stores.Overlay, User: st.users,
 	}
 }
 

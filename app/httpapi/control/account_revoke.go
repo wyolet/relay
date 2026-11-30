@@ -60,7 +60,7 @@ func (d Deps) accountInUse(ctx context.Context, kind, id, name string) (*dropped
 
 // shareStores are the stores a revoke writes through.
 func (d Deps) shareStores() share.Stores {
-	s := share.Stores{Account: d.Stores.Account, PolicyBinding: d.Stores.PolicyBinding, Key: d.Stores.Key, Pool: d.Stores.Pool}
+	s := share.Stores{Account: d.Stores.Account, Key: d.Stores.Key, Pool: d.Stores.Pool}
 	if d.Users != nil && d.Stores.ServiceAccount != nil {
 		own := defaultAccount(d)
 		s.OwnAccount = func(ctx context.Context, p key.Principal) (string, error) {
@@ -80,7 +80,7 @@ func (d Deps) shareStores() share.Stores {
 func revokeItems(changes []share.Change) []referenceItem {
 	out := make([]referenceItem, 0, len(changes))
 	for _, c := range changes {
-		out = append(out, referenceItem{Kind: c.Kind, ID: c.ID, Name: c.Name, Via: c.Field, owner: c.Owner, Deleted: c.Deleted})
+		out = append(out, referenceItem{Kind: c.Kind, ID: c.ID, Name: c.Name, Via: c.Field, owner: c.Owner})
 	}
 	return out
 }
@@ -93,11 +93,7 @@ func (d Deps) revokedLinks(ctx context.Context, changes []share.Change) *dropped
 	items := revokeItems(changes)
 	dl := &droppedLinks{groups: groupBlockers(ctx, d.Authz, items)}
 	for _, it := range items {
-		action := authz.Plural(it.Kind) + ".update"
-		if it.Deleted {
-			action = authz.Plural(it.Kind) + ".delete"
-		}
-		dl.rows = append(dl.rows, audit.Row{Action: action, Fields: []string{it.Via}, Resource: d.auditResource(it.Kind, it.ID, it.Name, it.owner)})
+		dl.rows = append(dl.rows, audit.Row{Action: authz.Plural(it.Kind) + ".update", Fields: []string{it.Via}, Resource: d.auditResource(it.Kind, it.ID, it.Name, it.owner)})
 	}
 	return dl
 }

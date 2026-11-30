@@ -89,19 +89,19 @@ func TestIntegration_UpdateMovesOwner(t *testing.T) {
 		t.Fatalf("omitted owner moved the row to %s/%s", kind, id)
 	}
 
-	// A project-A binding on the policy keeps it in project A or a shared scope.
+	// A project-A account naming the policy keeps it in project A or a shared scope.
 	saA := st.mkServiceAccount(t, "alpha-bot", projA)
 	if code, raw := st.adminDo(http.MethodPost, "/api/keys",
 		`{"metadata":{"name":"alpha-key"},"spec":{"principal":{"kind":"serviceaccount","id":"`+saA+`"}}}`); code != http.StatusCreated {
 		t.Fatalf("POST /api/keys = %d: %s", code, raw)
 	}
-	if code, raw := st.adminDo(http.MethodPost, "/api/policy-bindings",
-		`{"metadata":{"name":"alpha-binding"`+projectOwner(projA)+`},"spec":{"policyId":"`+pol+`","accountIds":["`+st.accountAt(t, "service:"+saA)+`"]}}`); code != http.StatusCreated {
-		t.Fatalf("POST /api/policy-bindings = %d: %s", code, raw)
+	saAccount := st.accountAt(t, "service:"+saA)
+	if code, raw := st.adminDo(http.MethodPut, "/api/accounts/"+saAccount+"/policy", `{"policyId":"`+pol+`"}`); code != http.StatusOK {
+		t.Fatalf("PUT /api/accounts/{ref}/policy = %d: %s", code, raw)
 	}
 	code, raw := put(alice, pol, "moving", projectOwner(projB))
-	if code != http.StatusConflict || !strings.Contains(string(raw), "resource_in_use") || !strings.Contains(string(raw), "alpha-binding") {
-		t.Fatalf("move stranding a project binding = %d, want 409 naming the binding: %s", code, raw)
+	if code != http.StatusConflict || !strings.Contains(string(raw), "resource_in_use") || !strings.Contains(string(raw), saAccount) {
+		t.Fatalf("move stranding a project account = %d, want 409 naming the account: %s", code, raw)
 	}
 	if kind, id := ownerOf(pol); kind != "project" || id != projA {
 		t.Fatalf("refused move changed the owner to %s/%s", kind, id)

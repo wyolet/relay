@@ -13,7 +13,6 @@ import (
 	"github.com/wyolet/relay/app/group"
 	"github.com/wyolet/relay/app/hostkey"
 	"github.com/wyolet/relay/app/key"
-	"github.com/wyolet/relay/app/policybinding"
 	"github.com/wyolet/relay/app/pool"
 	"github.com/wyolet/relay/app/project"
 	"github.com/wyolet/relay/app/role"
@@ -294,29 +293,13 @@ func TestBindingFilters(t *testing.T) {
 		filterCase{q: "scope_kind=user", refused: `scope_kind: invalid value "user" (allowed: organization, system, team, project)`},
 		filterCase{q: "bogus=1", refused: "bogus: unknown filter field"},
 	)
-	checkFilter(t, policyBindingFilter, []*policybinding.PolicyBinding{
-		{Meta: ownedRow("search-default", meta.OwnerProject, "p1"), Spec: policybinding.Spec{PolicyID: "pol1", AccountIDs: []string{"a-project"}}},
-		{Meta: ownedRow("indexer-override", meta.OwnerProject, "p1"), Spec: policybinding.Spec{PolicyID: "pol2", AccountIDs: []string{"a-sa1"}}},
-		{Meta: ownedRow("lab-default", meta.OwnerProject, "p2"), Spec: policybinding.Spec{PolicyID: "pol1", AccountIDs: []string{"a-lab"}, Enabled: &off}},
-		{Meta: ownedRow("tiers", meta.OwnerSystem, ""), Spec: policybinding.Spec{PolicyID: "pol3", AccountIDs: []string{"a-org", "a-sa1-x"}}},
-	},
-		filterCase{q: "owner_id=p1", want: []string{"indexer-override", "search-default"}},
-		filterCase{q: "owner=system", want: []string{"tiers"}},
-		filterCase{q: "policy_id=pol1", want: []string{"lab-default", "search-default"}},
-		filterCase{q: "policy_id=pol1&enabled=true", want: []string{"search-default"}},
-		filterCase{q: "owner_id=p1&policy_id=pol2", want: []string{"indexer-override"}},
-		// An account id matches whole, never as a prefix of another.
-		filterCase{q: "account_id=a-sa1", want: []string{"indexer-override"}},
-		filterCase{q: "account_id=a-org", want: []string{"tiers"}},
-		filterCase{q: "scope_kind=team", refused: "scope_kind: unknown filter field"},
-	)
 }
 
 func TestAccountPoolAndBudgetFilters(t *testing.T) {
 	alice := &account.Account{Meta: ownedRow("alice", meta.OwnerUser, "u1"), Spec: account.Spec{Kind: account.KindPersonal, Holder: &account.Holder{ID: "u1"}}}
 	checkFilter(t, accountFilter, []*account.Account{
 		alice,
-		{Meta: ownedRow("acme-openai", meta.OwnerTeam, "t1"), Spec: account.Spec{Kind: account.KindProvider, HostID: "h1", OrgID: "org-acme"}},
+		{Meta: ownedRow("acme-openai", meta.OwnerTeam, "t1"), Spec: account.Spec{Kind: account.KindProvider, HostID: "h1", OrgID: "org-acme", PolicyID: "pol1"}},
 		{Meta: ownedRow("left", meta.OwnerProject, "p1"), Spec: account.Spec{Kind: account.KindMember, Holder: &account.Holder{ID: "u2"}, Closed: true}},
 	},
 		filterCase{q: "kind=provider", want: []string{"acme-openai"}},
@@ -326,6 +309,7 @@ func TestAccountPoolAndBudgetFilters(t *testing.T) {
 		filterCase{q: "closed=false", want: []string{"acme-openai", "alice"}},
 		filterCase{q: "host_id=h1", want: []string{"acme-openai"}},
 		filterCase{q: "org_id=org-acme", want: []string{"acme-openai"}},
+		filterCase{q: "policy_id=pol1", want: []string{"acme-openai"}},
 		filterCase{q: "q=org-acme", want: []string{"acme-openai"}},
 		filterCase{q: "kind=shared", refused: `kind: invalid value "shared" (allowed: team, project, personal, member, service, provider)`},
 	)

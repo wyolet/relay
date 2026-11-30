@@ -21,7 +21,6 @@ func TestKindOf_EveryCode(t *testing.T) {
 		plan.CodeSubjectDisabled:     plan.RefusalModelNotAllowed,
 		plan.CodeAccountClosed:       plan.RefusalModelNotAllowed,
 		plan.CodeAccountNotHeld:      plan.RefusalModelNotAllowed,
-		plan.CodeDuplicateBinding:    plan.RefusalModelNotAllowed,
 		plan.CodeModelNotFound:       plan.RefusalHostNotReachable,
 		plan.CodeModelDisabled:       plan.RefusalHostNotReachable,
 		plan.CodeNoBinding:           plan.RefusalHostNotReachable,

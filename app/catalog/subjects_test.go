@@ -84,7 +84,7 @@ func (f subjectsFixture) catalogWith(t *testing.T, keys rkList, users TokenVersi
 	t.Helper()
 	c := New(provList{}, hostList{}, polList{f.pol}, modList{}, keyList{}, rlList{}, keys, rcList{}, bndList{})
 	c.UseTenancy(teamList{f.team}, projList{f.project},
-		saList{f.sa, f.orphan}, grpList{f.group}, roleList{}, rbList{}, pbList{})
+		saList{f.sa, f.orphan}, grpList{f.group}, roleList{}, rbList{})
 	if users != nil {
 		c.UseTokenVersions(users)
 	}
@@ -122,7 +122,7 @@ func TestBuild_UserServiceAccount(t *testing.T) {
 		Spec: key.Spec{Principal: key.Principal{Kind: key.PrincipalServiceAccount, ID: bot.Meta.ID}, KeyHash: hash("c")},
 	}
 	c := New(provList{}, hostList{}, polList{f.pol}, modList{}, keyList{}, rlList{}, rkList{f.k, k}, rcList{}, bndList{})
-	c.UseTenancy(teamList{f.team}, projList{f.project}, saList{f.sa, bot}, grpList{f.group}, roleList{}, rbList{}, pbList{})
+	c.UseTenancy(teamList{f.team}, projList{f.project}, saList{f.sa, bot}, grpList{f.group}, roleList{}, rbList{})
 	must(t, c.Reload(context.Background()))
 	s := c.Current()
 
@@ -162,7 +162,7 @@ func TestBuild_TeamServiceAccount(t *testing.T) {
 	}
 	load := func(teams teamList) *Catalog {
 		c := New(provList{}, hostList{}, polList{f.pol}, modList{}, keyList{}, rlList{}, rkList{f.k, k}, rcList{}, bndList{})
-		c.UseTenancy(teams, projList{f.project}, saList{f.sa, f.orphan, deployer, stray}, grpList{f.group}, roleList{}, rbList{}, pbList{})
+		c.UseTenancy(teams, projList{f.project}, saList{f.sa, f.orphan, deployer, stray}, grpList{f.group}, roleList{}, rbList{})
 		must(t, c.Reload(context.Background()))
 		return c
 	}
@@ -213,7 +213,7 @@ func TestApplyTeamRename_ReindexesItsServiceAccountKeys(t *testing.T) {
 	}
 	load := func(teams TeamLister) *Catalog {
 		c := New(provList{}, hostList{}, polList{f.pol}, modList{}, keyList{}, rlList{}, rkList{f.k, k}, rcList{}, bndList{})
-		c.UseTenancy(teams, projList{f.project}, saList{f.sa, deployer}, grpList{f.group}, roleList{}, rbList{}, pbList{})
+		c.UseTenancy(teams, projList{f.project}, saList{f.sa, deployer}, grpList{f.group}, roleList{}, rbList{})
 		must(t, c.Reload(context.Background()))
 		return c
 	}

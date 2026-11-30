@@ -8,7 +8,6 @@ import (
 	"github.com/wyolet/relay/app/account"
 	"github.com/wyolet/relay/app/key"
 	"github.com/wyolet/relay/app/plan"
-	"github.com/wyolet/relay/app/policybinding"
 	"github.com/wyolet/relay/app/pool"
 	"github.com/wyolet/relay/app/serviceaccount"
 	"github.com/wyolet/relay/pkg/catalogkind/policy"
@@ -24,36 +23,34 @@ const (
 	otherScope = "01a20b40-0000-7000-8000-0000000000b5"
 )
 
-// removalWorld is a service account of proj with its lane bound alone to its labelled policy, which links its labelled pool; two keys; a share it holds, bound with another account by a tier binding.
+// removalWorld is a service account of proj with its lane naming its labelled policy, which links its labelled pool; two keys; a share it holds, naming a tier policy.
 type removalWorld struct {
-	sa             *serviceaccount.ServiceAccount
-	lane, share    *account.Account
-	keys           []*key.Key
-	held, tierBind *policybinding.PolicyBinding
-	pol            *policy.Policy
-	pl             *pool.Pool
+	sa          *serviceaccount.ServiceAccount
+	lane, share *account.Account
+	keys        []*key.Key
+	pol         *policy.Policy
+	pl          *pool.Pool
 }
 
 func newRemovalWorld() *removalWorld {
 	w := &removalWorld{sa: &serviceaccount.ServiceAccount{Meta: meta.Metadata{ID: botID, Name: "bot", Owner: proj}}}
 	w.lane = account.ForServiceAccount(botID, "bot", "", proj)
 	w.lane.Meta.ID = "lane"
-	w.share = &account.Account{Meta: meta.Metadata{ID: "share", Name: "share", Owner: proj}, Spec: account.Spec{HostID: "host-a", SourceAccountID: "src", Holder: &account.Holder{Kind: account.HolderServiceAccount, ID: botID}}}
+	w.lane.Spec.PolicyID = botPolicy
+	w.share = &account.Account{Meta: meta.Metadata{ID: "share", Name: "share", Owner: proj}, Spec: account.Spec{HostID: "host-a", SourceAccountID: "src", PolicyID: "tier-policy", Holder: &account.Holder{Kind: account.HolderServiceAccount, ID: botID}}}
 	for _, id := range []string{"k1", "k2"} {
 		w.keys = append(w.keys, &key.Key{Meta: meta.Metadata{ID: id, Name: id}, Spec: key.Spec{Principal: key.Principal{Kind: key.PrincipalServiceAccount, ID: botID}, AccountID: "lane"}})
 	}
 	labels := map[string]string{AgentLabel: botID}
 	w.pol = &policy.Policy{Meta: meta.Metadata{ID: botPolicy, Name: "bot-policy", Owner: proj, Labels: labels}, Spec: policy.Spec{PoolIDs: []string{botPool}}}
 	w.pl = &pool.Pool{Meta: meta.Metadata{ID: botPool, Name: "bot-pool", Owner: proj, Labels: labels}}
-	w.held = &policybinding.PolicyBinding{Meta: meta.Metadata{ID: "held", Name: "held", Owner: proj}, Spec: policybinding.Spec{PolicyID: botPolicy, AccountIDs: []string{"lane"}}}
-	w.tierBind = &policybinding.PolicyBinding{Meta: meta.Metadata{ID: "tier", Name: "tier", Owner: proj}, Spec: policybinding.Spec{PolicyID: "tier-policy", AccountIDs: []string{"share", "other"}}}
 	return w
 }
 
 func (w *removalWorld) reads() RemovalReads {
 	return RemovalReads{
-		ServiceAccount: w.sa, Lane: w.lane, Held: w.held, Keys: w.keys, Shares: []*account.Account{w.share},
-		Bindings: []*policybinding.PolicyBinding{w.held, w.tierBind}, Policies: []*policy.Policy{w.pol},
+		ServiceAccount: w.sa, Lane: w.lane, Keys: w.keys, Shares: []*account.Account{w.share},
+		Accounts: []*account.Account{w.lane, w.share}, Policies: []*policy.Policy{w.pol},
 		Labelled: []Labelled{
 			{Kind: "policy", Meta: &w.pol.Meta, Value: w.pol, Visible: true, InScope: true, Deletable: true},
 			{Kind: "pool", Meta: &w.pl.Meta, Value: w.pl, Visible: true, InScope: true, Deletable: true},
@@ -69,21 +66,17 @@ func removalRow(kind string, m *meta.Metadata, v any) Row {
 	return Row{Kind: kind, Pointer: removalPointer, Meta: m, Value: v, Op: OpDelete}
 }
 
-// Keys, the lane out of its binding, the share revoked, the service account with its lane, then the labelled policy and pool: the order every ordinary delete accepts. The binding that held only the lane goes; the tier binding holding the share and another account shrinks.
+// Keys, the share revoked, the service account with its lane, then the labelled policy and pool: the order every ordinary delete accepts. The lane and the share take their policies along.
 func TestExpandAgentRemoval_Order(t *testing.T) {
 	w := newRemovalWorld()
 	got, err := ExpandAgentRemoval(removalBody(), w.reads())
 	if err != nil {
 		t.Fatal(err)
 	}
-	shrunk := *w.tierBind
-	shrunk.Spec.AccountIDs = []string{"other"}
-	rb := &AccountRebinding{Account: w.lane, Held: w.held}
 	want := RemovalChange{Rows: []Row{
 		removalRow("key", &w.keys[0].Meta, w.keys[0]),
 		removalRow("key", &w.keys[1].Meta, w.keys[1]),
-		{Kind: "policy-binding", Pointer: removalPointer, Meta: &rb.Binding.Meta, Value: rb},
-		removalRow("account", &w.share.Meta, &Removal{Row: w.share, Along: []Row{{Kind: "policy-binding", Pointer: removalPointer, Meta: &shrunk.Meta, Value: &shrunk, Op: OpUpdate}}}),
+		removalRow("account", &w.share.Meta, &Removal{Row: w.share}),
 		removalRow("service-account", &w.sa.Meta, &Removal{Row: w.sa, Along: []Row{removalRow("account", &w.lane.Meta, w.lane)}}),
 		removalRow("policy", &w.pol.Meta, w.pol),
 		removalRow("pool", &w.pl.Meta, w.pl),
@@ -95,16 +88,12 @@ func TestExpandAgentRemoval_Order(t *testing.T) {
 	for _, r := range Changed(got.Rows, OpDelete) {
 		deleted = append(deleted, r.Kind+"/"+r.Meta.ID)
 	}
-	wantDeleted := []string{"key/k1", "key/k2", "policy-binding/held", "account/share", "service-account/" + botID, "account/lane", "policy/" + botPolicy, "pool/" + botPool}
+	wantDeleted := []string{"key/k1", "key/k2", "account/share", "service-account/" + botID, "account/lane", "policy/" + botPolicy, "pool/" + botPool}
 	if diff := cmp.Diff(wantDeleted, deleted); diff != "" {
 		t.Errorf("deleted (-want +got):\n%s", diff)
 	}
-	var updated []string
-	for _, r := range Changed(got.Rows, OpUpdate) {
-		updated = append(updated, r.Kind+"/"+r.Meta.ID)
-	}
-	if diff := cmp.Diff([]string{"policy-binding/tier"}, updated); diff != "" {
-		t.Errorf("updated (-want +got):\n%s", diff)
+	if updated := Changed(got.Rows, OpUpdate); len(updated) != 0 {
+		t.Errorf("updated %v, want nothing", updated)
 	}
 }
 
@@ -120,8 +109,8 @@ func TestExpandAgentRemoval_Kept(t *testing.T) {
 		{name: "nothing keeps them", gone: []string{botPolicy, botPool}},
 		{name: "kept by request", keep: []string{botPool}, gone: []string{botPolicy}, want: []KeptRow{{Kind: "pool", Reason: KeptByRequest, Visible: true}}},
 		{name: "the policy kept keeps its pool in use", keep: []string{botPolicy}, want: []KeptRow{{Kind: "policy", Reason: KeptByRequest, Visible: true}, {Kind: "pool", Reason: KeptInUse, Visible: true}}},
-		{name: "the binding holds another account", edit: func(w *removalWorld, in *RemovalReads) {
-			w.held.Spec.AccountIDs = []string{"lane", "sibling"}
+		{name: "another account names the policy", edit: func(w *removalWorld, in *RemovalReads) {
+			in.Accounts = append(in.Accounts, &account.Account{Meta: meta.Metadata{ID: "sibling", Owner: proj}, Spec: account.Spec{PolicyID: botPolicy}})
 		}, want: []KeptRow{{Kind: "policy", Reason: KeptInUse, Visible: true}, {Kind: "pool", Reason: KeptInUse, Visible: true}}},
 		{name: "a policy the caller may not see links the pool", edit: func(w *removalWorld, in *RemovalReads) {
 			in.Policies = append(in.Policies, &policy.Policy{Meta: meta.Metadata{ID: "hidden", Owner: teamOwner}, Spec: policy.Spec{PoolIDs: []string{botPool}}})
@@ -191,22 +180,24 @@ func TestExpandAgentRemoval_KeepRefused(t *testing.T) {
 	}
 }
 
-// An unbinding proposes only the binding it left, and is listed as no binding made; a removal proposes its row deleted and what it took along.
-func TestProposal_UnbindingAndRemoval(t *testing.T) {
+// A removal proposes its row deleted and what it took along; an account policy step proposes the account as it set it.
+func TestProposal_RemovalAndAccountPolicy(t *testing.T) {
 	w := newRemovalWorld()
-	shrunk := *w.tierBind
-	shrunk.Spec.AccountIDs = []string{"other"}
-	rb := &AccountRebinding{Account: w.lane, Held: w.held}
+	set := setPolicy(w.share, "", "/spec/access")
 	rows := []Row{
-		{Kind: "policy-binding", Pointer: removalPointer, Meta: &rb.Binding.Meta, Value: rb},
-		removalRow("account", &w.share.Meta, &Removal{Row: w.share, Along: []Row{{Kind: "policy-binding", Meta: &shrunk.Meta, Value: &shrunk, Op: OpUpdate}}}),
+		set,
 		removalRow("service-account", &w.sa.Meta, &Removal{Row: w.sa, Along: []Row{removalRow("account", &w.lane.Meta, w.lane)}}),
 	}
-	want := []any{plan.Deleted{Row: w.share}, plan.Deleted{Row: w.sa}, plan.Deleted{Row: w.held}, &shrunk, plan.Deleted{Row: w.lane}}
+	cleared := *w.share
+	cleared.Spec.PolicyID = ""
+	want := []any{&cleared, plan.Deleted{Row: w.sa}, plan.Deleted{Row: w.lane}}
 	if diff := cmp.Diff(want, proposal(rows)); diff != "" {
 		t.Errorf("proposal (-want +got):\n%s", diff)
 	}
 	if got := Changed(rows, OpCreate); len(got) != 0 {
-		t.Errorf("an unbinding lists %d rows made", len(got))
+		t.Errorf("listed %d rows made, want none", len(got))
+	}
+	if got := Changed(rows, OpUpdate); len(got) != 1 || got[0].Meta.ID != w.share.Meta.ID {
+		t.Errorf("updated %v, want the account", got)
 	}
 }

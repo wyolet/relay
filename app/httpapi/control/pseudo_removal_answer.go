@@ -1,4 +1,4 @@
-// What an agent removal answers of its rows: those the caller may read through their own read, named; the others, such as a binding a share's revoke left empty in a scope the caller does not see, counted only.
+// What an agent removal answers of its rows: those the caller may read through their own read, named; the others, such as a pool a share's revoke changed in a scope the caller does not see, counted only.
 
 package control
 

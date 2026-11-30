@@ -157,7 +157,7 @@ func LanePlan(v *engine.View, accountID string) *CallerPlan {
 	return engine.Get[CallerPlan](v, accountSubject(accountID))
 }
 
-// AccountPolicy returns the policy bound to the account with id accountID in v; nil when no binding names it, or when two do.
+// AccountPolicy returns the policy governing the account with id accountID in v; nil when it names none, or one its scope may not use.
 func AccountPolicy(v *engine.View, accountID string) *policy.Policy {
 	rp := engine.Get[RungPolicy](v, accountSubject(accountID))
 	if rp == nil || rp.Rung.Policy == nil {

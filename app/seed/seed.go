@@ -57,7 +57,7 @@ type Options struct {
 // defines.
 var nonCatalogKinds = map[string]bool{
 	"Team": true, "Project": true, "Group": true, "ServiceAccount": true,
-	"Key": true, "HostKey": true, "Role": true, "RoleBinding": true, "PolicyBinding": true,
+	"Key": true, "HostKey": true, "Role": true, "RoleBinding": true,
 	"User": true, "Account": true, "Pool": true, "Budget": true,
 }
 
@@ -78,7 +78,6 @@ type Result struct {
 	Groups          int
 	Roles           int
 	RoleBindings    int
-	PolicyBindings  int
 	Keys            int
 	Overlays        int
 	Users           int
@@ -203,7 +202,7 @@ func tally(p *apply.Result) *Result {
 		"Model": &res.Models, "Pricing": &res.Pricings, "HostBinding": &res.HostBindings,
 		"Policy": &res.Policies, "ServiceAccount": &res.ServiceAccounts,
 		"Group": &res.Groups, "Role": &res.Roles, "RoleBinding": &res.RoleBindings,
-		"PolicyBinding": &res.PolicyBindings, "Key": &res.Keys, "Overlay": &res.Overlays,
+		"Key": &res.Keys, "Overlay": &res.Overlays,
 		"User": &res.Users, "Account": &res.Accounts, "Pool": &res.Pools, "Budget": &res.Budgets,
 	}
 	for _, e := range p.Entries {

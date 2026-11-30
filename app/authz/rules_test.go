@@ -156,7 +156,7 @@ func TestProductRules(t *testing.T) {
 		})
 	}
 
-	for kind := range slices.Values([]string{"keys", "policies", "host-keys", "service-accounts", "policy-bindings",
+	for kind := range slices.Values([]string{"keys", "policies", "host-keys", "service-accounts",
 		"role-bindings", "projects", "teams", "groups", "accounts", "pools", "budgets"}) {
 		if err := r.Authorize(ctxOf(stranger), kind+".list", authz.Resource{Kind: authz.Singular(kind)}); err != nil {
 			t.Errorf("%s.list = %v, want the scoped list open to a caller with no binding", kind, err)
@@ -190,7 +190,7 @@ func TestKindNames(t *testing.T) {
 		"pricing": "pricings", "rate-limit": "rate-limits", "policy": "policies", "host-key": "host-keys",
 		"account": "accounts", "pool": "pools", "budget": "budgets", "key": "keys", "team": "teams",
 		"project": "projects", "group": "groups", "role": "roles", "role-binding": "role-bindings",
-		"policy-binding": "policy-bindings", "service-account": "service-accounts", "user": "users",
+		"service-account": "service-accounts", "user": "users",
 		"token": "tokens", "scim-client": "scim-clients", "secret-key": "secret-keys",
 		// Kinds with no singular form name themselves both ways.
 		"usage": "usage", "settings": "settings", "logs": "logs",
@@ -218,7 +218,7 @@ func TestKindNames(t *testing.T) {
 	}
 
 	adminOnly := map[string]bool{"policy": true, "rate-limit": true, "budget": true, "pool": true}
-	organization := map[string]bool{"host-key": true, "account": true, "team": true, "group": true, "role": true, "role-binding": true, "policy-binding": true}
+	organization := map[string]bool{"host-key": true, "account": true, "team": true, "group": true, "role": true, "role-binding": true}
 	for k := range adminOnly {
 		organization[k] = true
 	}

@@ -51,13 +51,13 @@ func refuseStrandingMove(ctx context.Context, d Deps, kind, id, name string, own
 	}
 }
 
-// refusePolicyMove keeps policy bindings on a policy they may still use.
+// refusePolicyMove keeps the accounts naming a policy on one they may still use.
 // Hosts list only their own tier policies, so any move strands them.
 func refusePolicyMove(ctx context.Context, d Deps, moved *policy.Policy) error {
 	c := refs(d)
 	c.Rows.Policy = func(context.Context, string) *policy.Policy { return moved }
 	return refuseStrandingMove(ctx, d, "policy", moved.Meta.ID, moved.Meta.Name, moved.Meta.Owner, func(it referenceItem) bool {
-		return it.Kind == "policy-binding" && c.BindablePolicy(ctx, moved.Meta.ID, it.owner) == nil
+		return it.Kind == "account" && c.BindablePolicy(ctx, moved.Meta.ID, it.owner.AsGlobalScope()) == nil
 	})
 }
 

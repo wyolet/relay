@@ -24,11 +24,11 @@ type pseudoAgentRemovalInput struct {
 
 // PseudoAgentRemovalAnswer is what POST /pseudo-agent-removals deleted, or would delete on a dry run.
 type PseudoAgentRemovalAnswer struct {
-	Deleted       []CreatedRow  `json:"deleted"                 doc:"Every row deleted that the caller may read, in delete order: the service account's keys, the binding that held only its account, the shares it held and bindings their revoke left empty, the service account, its account, then the labelled policies and pools that go."`
-	DeletedHidden int           `json:"deletedHidden,omitempty" doc:"Rows deleted that the caller may not read, such as a binding a share's revoke left empty in another scope: counted, not named."`
+	Deleted       []CreatedRow  `json:"deleted"                 doc:"Every row deleted that the caller may read, in delete order: the service account's keys, the shares it held, the service account, its account, then the labelled policies and pools that go."`
+	DeletedHidden int           `json:"deletedHidden,omitempty" doc:"Rows deleted that the caller may not read: counted, not named."`
 	Kept          []PseudoKept  `json:"kept"                    doc:"The policies and pools labelled agent-id=<service account id> that the caller may see and that stay, with why."`
 	KeptHidden    int           `json:"keptHidden,omitempty"    doc:"Labelled rows of the service account's scope that stay because the caller may not see them: counted, not named. One owned elsewhere that the caller may not see is not counted."`
-	Updated       []CreatedRow  `json:"updated"                 doc:"Every row changed and kept that the caller may read, in write order: the binding the service account's account was taken out of when it holds other accounts too, and the bindings, keys and pools a share's revoke changed."`
+	Updated       []CreatedRow  `json:"updated"                 doc:"Every row changed and kept that the caller may read, in write order: the keys and pools a share's revoke changed."`
 	UpdatedHidden int           `json:"updatedHidden,omitempty" doc:"Rows changed that the caller may not read: counted, not named."`
 	Warnings      []PseudoIssue `json:"warnings"                doc:"Plan warnings the deletes would raise that are not there now, on the rows deleted or changed (as the row carrying the warning, or the row it names). They refuse nothing; [] when none. A row the caller may not see keeps its code and kind only."`
 }
@@ -38,7 +38,7 @@ type PseudoKept struct {
 	Kind   string            `json:"kind"   enum:"policy,pool" doc:"policy or pool."`
 	ID     string            `json:"id"     doc:"Id of the row."`
 	Name   string            `json:"name"   doc:"Slug of the row."`
-	Reason pseudo.KeptReason `json:"reason" enum:"in_use,kept_by_request,not_deletable" doc:"in_use: a binding or policy the request does not delete still uses it, seen by the caller or not. kept_by_request: spec.keep names it. not_deletable: it is owned outside the service account's scope, or its delete's grant or governance refuses the caller."`
+	Reason pseudo.KeptReason `json:"reason" enum:"in_use,kept_by_request,not_deletable" doc:"in_use: an account or policy the request does not delete still uses it, seen by the caller or not. kept_by_request: spec.keep names it. not_deletable: it is owned outside the service account's scope, or its delete's grant or governance refuses the caller."`
 }
 
 // codeChanged refuses a removal whose set to delete is no longer the one spec.expect names.
@@ -68,7 +68,7 @@ func registerPseudoAgentRemoval(api huma.API, d Deps, protect huma.Middlewares) 
 		Method:      http.MethodPost,
 		Path:        "/pseudo-agent-removals",
 		Summary:     "Delete a service account and what was made for it",
-		Description: "In one transaction, deletes the service account's keys, takes its account out of the policy binding holding it as PUT /accounts/{ref}/policy with a null policyId does (the binding is deleted when it held only that account, else shrinks), revokes the shares the service account holds as DELETE /accounts/by-id/{id} does, deletes the service account, which takes its account along, then the policies and pools labelled agent-id=<service account id> that its scope owns, the caller may see and delete, spec.keep does not name, and no binding or policy left after the earlier deletes uses, those the caller may not see included. The other labelled rows stay and are listed in kept with why; one owned outside the scope that the caller may not see is neither touched nor listed. " +
+		Description: "In one transaction, deletes the service account's keys, revokes the shares the service account holds as DELETE /accounts/by-id/{id} does, deletes the service account, which takes its account along with the policy it names, then the policies and pools labelled agent-id=<service account id> that its scope owns, the caller may see and delete, spec.keep does not name, and no account or policy left after the earlier deletes uses, those the caller may not see included. The other labelled rows stay and are listed in kept with why; one owned outside the scope that the caller may not see is neither touched nor listed. " +
 			"Each delete passes the grant, governance and reference check of its own delete call, with the same answers, pointer /spec/serviceAccountId; a refused delete refuses the request and nothing is deleted. Then the result is checked against the plans (422 plan_issue: an error on a row that stays that is not there now) and against what every other account reaches (422 other_accounts_changed). A deleted key stops authenticating once this pod's plans hear the delete, as after DELETE /keys/by-id/{id}. " +
 			"dryRun=true does everything but the commit and answers 200 with the same body. spec.expect, given, must be exactly the ids of the deleted list: when the set differs, the request answers 409 changed with the current deleted and kept lists and deletes nothing. Each row deleted or changed is audited as its own delete call records it.",
 		Tags:        []string{"service-accounts"},

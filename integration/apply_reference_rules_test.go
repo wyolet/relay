@@ -119,9 +119,9 @@ spec: {pools: [victim-pool]}
 metadata: {name: stolen-sa, owner: {kind: project, name: own-proj}}
 spec: {principal: {kind: serviceaccount, name: victim-sa}, keyHash: "` + sha256Hex("stolen") + `"}
 `,
-		"service account bound to another project's policy": header + `kind: PolicyBinding
-metadata: {name: stolen-pol, owner: {kind: project, name: own-proj}}
-spec: {policy: victim-pol, accounts: [project-own-proj]}
+		"project account naming another project's policy": header + `kind: Account
+metadata: {name: project-own-proj}
+spec: {policy: victim-pol}
 `,
 		"non-admin host key reading the relay's environment": header + `kind: HostKey
 metadata: {name: env-probe, owner: {kind: project, name: own-proj}}

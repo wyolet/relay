@@ -148,7 +148,7 @@ func TestRoute_UserAndTheirBotsCountAsOneLaneUpstream(t *testing.T) {
 		p.Spec.AccountIDs = []string{shared.Meta.ID}
 		pol := s.w.policy("bob-pool", policy.Spec{PoolIDs: []string{p.Meta.ID}})
 		pol.Meta.Owner = userOwner(bob)
-		s.w.bindPolicy(pol, s.w.personal(bob)).Meta.Owner = userOwner(bob)
+		s.w.bindPolicy(pol, s.w.personal(bob))
 		bot, other := s.w.userSA(bob), s.w.userSA(bob)
 		bobKey, botKey, otherKey := s.w.userKey(bob), s.w.saKey(bot), s.w.saKey(other)
 		h := s.w.start(t)

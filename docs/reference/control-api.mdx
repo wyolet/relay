@@ -53,7 +53,7 @@ DELETE /api/{plural}/by-id/{id}      delete
 | `host-keys` | Upstream credentials | [Authentication](/concepts/auth), [Key pooling](/concepts/key-pooling) |
 | `accounts` | What requests run in and are charged to: team, project, personal, member, service and provider accounts | [Accounts and lanes](/concepts/accounts), [Key pooling](/concepts/key-pooling#accounts) |
 | `pools` | Ordered sets of one host's keys | [Key pooling](/concepts/key-pooling) |
-| `policies`, `policy-bindings` | Model grants and links to pools, rate limits and budgets; the accounts they govern | [Policies](/concepts/policies) |
+| `policies` | Model grants and links to pools, rate limits and budgets; an account names the one governing it | [Policies](/concepts/policies) |
 | `rate-limits` | Rule sets | [Rate limits](/concepts/rate-limits) |
 | `budgets` | Spend caps | [Budgets](/concepts/budgets) |
 | `keys` | Relay keys (create through [`POST /api/keys`](#relay-keys)) | [Authentication](/concepts/auth) |
@@ -62,7 +62,7 @@ DELETE /api/{plural}/by-id/{id}      delete
 
 List endpoints accept `q` (free text), `sort`, `limit`, `offset`, `label=key=value` (repeatable), and per-kind field filters; an unknown filter answers `400`. The OpenAPI document lists each kind's filters.
 
-Policies, pools, rate limits, budgets, accounts, host keys, relay keys, service accounts and policy bindings also filter by `owner` (the owner's kind) and `owner_id` (repeatable; a row matches any of them). `GET /api/policies?owner_id=<team-id>` lists the policies that team owns; `usable_by` below differs in also listing rows the scope may link but does not own.
+Policies, pools, rate limits, budgets, accounts, host keys, relay keys and service accounts also filter by `owner` (the owner's kind) and `owner_id` (repeatable; a row matches any of them). `GET /api/policies?owner_id=<team-id>` lists the policies that team owns; `usable_by` below differs in also listing rows the scope may link but does not own.
 
 A create that leaves out `metadata.owner` makes the row the caller's own: owned by the signed-in user, or by the system for the admin token. Teams and groups are always owned by the system and a role without an owner is too; a project by its `spec.teamId`, a service account by its `spec.projectId`, a role binding by its `spec.scope`, and a relay key by its principal. To create a row in a team or project, set `metadata.owner` to it.
 
@@ -72,23 +72,22 @@ A signed-in user who creates a team or a project gets a role binding of the scop
 
 #### Listing what a scope may use
 
-`usable_by` narrows the lists of pools, policies, rate limits, budgets, accounts and host keys to the rows a row owned by one scope may link, by the same rule a save of that row applies. The value is `system`, `organization`, `user:<id>`, `team:<id>` or `project:<id>`; `organization` applies only where the linking row is a policy or a pool, else `400`. It composes with the other filters, and a malformed value answers `400`. The caller must be allowed to create or update the linking row (a policy, a pool or a policy binding) in that scope, else `403`; a team or project that does not exist answers `400`, one the caller may not see `404`.
+`usable_by` narrows the lists of pools, policies, rate limits, budgets, accounts and host keys to the rows a row owned by one scope may link, by the same rule a save of that row applies. The value is `system`, `organization`, `user:<id>`, `team:<id>` or `project:<id>`; `organization` applies only where the linking row is a policy or a pool, else `400`. It composes with the other filters, and a malformed value answers `400`. The caller must be allowed to create or update the linking row (a policy, a pool, an account or a host key) in that scope, else `403`; a team or project that does not exist answers `400`, one the caller may not see `404`. `usable_for` names the linking row's kind; left out, it is the first one listed below. Another value, or `usable_for` without `usable_by`, answers `400`.
 
-| List | What `usable_by=<scope>` keeps |
-| --- | --- |
-| `pools`, `budgets`, `rate-limits` | What a policy owned by the scope may link |
-| `host-keys` | What a pool owned by the scope may hold; add `host_id` for the pool's host |
-| `policies` | What a policy binding owned by the scope may use, including the pools and host keys the policy links |
-| `accounts` | With `usable_for=binding` (the default), what a policy binding owned by the scope may bind. With `usable_for=pool`, what a pool owned by the scope may list: the provider accounts it may draw on and the shares made with that scope; add `host_id` for the pool's host. A host key joins only an account of its own owner: filter with `owner` and `owner_id` |
-
-`usable_for` is accepted on the accounts list only, and only together with `usable_by`.
+| List | `usable_for` | What `usable_by=<scope>` keeps |
+| --- | --- | --- |
+| `pools`, `budgets`, `rate-limits` | `policy` | What a policy owned by the scope may link |
+| `host-keys` | `pool` | What a pool owned by the scope may hold; add `host_id` for the pool's host |
+| `policies` | `account` | What an account owned by the scope may name, including the pools and host keys the policy links |
+| `accounts` | `pool` | What a pool owned by the scope may list: the provider accounts it may draw on and the shares made with that scope; add `host_id` for the pool's host |
+| `accounts` | `host-key` | What a host key owned by the scope may join: the scope's own provider accounts, not shares |
 
 ```bash
 curl -H "Cookie: relay_session=<session>" \
   "http://localhost:8081/api/pools?usable_by=project:<project-id>&host_id=<host-id>"
 ```
 
-`GET /api/me/contexts` lists the scopes the caller may create rows in: their personal scope first, then each team, then each project. Each row is `{kind, id, name, displayName, teamId?, admin}`, with `kind` one of `personal`, `team`, `project`, and `teamId` on projects. A team or project is listed when the caller may create at least one policy, pool, account, host key, budget, rate limit, policy binding, key, service account or role binding there, through any binding: direct, a group's, or one on the project's team. `admin` is true where the caller holds every permission of the scope's built-in admin role. The admin token gets every team and project with `admin: true` and no personal scope.
+`GET /api/me/contexts` lists the scopes the caller may create rows in: their personal scope first, then each team, then each project. Each row is `{kind, id, name, displayName, teamId?, admin}`, with `kind` one of `personal`, `team`, `project`, and `teamId` on projects. A team or project is listed when the caller may create at least one policy, pool, account, host key, budget, rate limit, key, service account or role binding there, through any binding: direct, a group's, or one on the project's team. `admin` is true where the caller holds every permission of the scope's built-in admin role. The admin token gets every team and project with `admin: true` and no personal scope.
 
 Every read returns `metadata.resourceVersion`, an opaque string that changes on every write to the row. Send it back unchanged in the PUT body to make the update conditional: if the row changed since you read it, the PUT fails with `409` and the code `stale_resource_version`, and nothing is written. A PUT without `resourceVersion` replaces the row unconditionally.
 
@@ -152,7 +151,7 @@ curl -X POST http://localhost:8081/api/keys \
 
 Create and rotate answer once the pod that handled them authenticates the new value, waiting up to 5 seconds, so the plaintext can be used at once. `GET /api/keys?account_id=<id>` lists the keys whose default lane is an account. Reads carry `status.lastUsedAt`, when the key last served a request, to the minute; see [When a key was last used](/concepts/auth#when-a-key-was-last-used).
 
-### Policies and policy bindings
+### Policies
 
 A policy's links are ids in the API and names in manifests:
 
@@ -168,41 +167,28 @@ A policy's links are ids in the API and names in manifests:
 }
 ```
 
-A `rateLimits` entry may add `"models": [...]` to apply only to those models. `shared` on a rate-limit or budget link defaults to `true` (one count for the bound account) and is always returned; `false` counts once per lane under it. `models` is always returned, `[]` when the policy allows every model its pools serve.
+A `rateLimits` entry may add `"models": [...]` to apply only to those models. `shared` on a rate-limit or budget link defaults to `true` (one count for the account naming the policy) and is always returned; `false` counts once per lane under it. `models` is always returned, `[]` when the policy allows every model its pools serve.
 
-A policy binding is owned by the system, a team, a project or a user (`metadata.owner`) and names accounts:
-
-```json
-{
-  "metadata": { "displayName": "ML team", "owner": { "kind": "team", "id": "<team-id>" } },
-  "spec": {
-    "policyId": "<policy-id>",
-    "accountIds": ["<account id of team-ml>"]
-  }
-}
-```
-
-Find a team's, project's or service account's account with `GET /api/accounts?kind=team&owner_id=<team-id>`, `kind=project&owner_id=<project-id>` or `kind=service&holder_id=<service-account-id>`. List bindings with the `account_id`, `owner` and `owner_id` filters. On save:
+An account names the policy governing it in `spec.policyId`, set only with `PUT /api/accounts/{ref}/policy` (see [Accounts and pools](#accounts-and-pools)). Find a team's, project's or service account's account with `GET /api/accounts?kind=team&owner_id=<team-id>`, `kind=project&owner_id=<project-id>` or `kind=service&holder_id=<service-account-id>`; `GET /api/accounts?policy_id=<id>` lists the accounts naming a policy. On save:
 
 | Answer | When |
 | --- | --- |
-| `400` | A linked row does not exist or lives in a scope the policy may not use; an account does not exist or lies outside the binding owner's scope; the binding uses a policy, or a pool, its owner may not use; a host-owned policy links pools; a policy model names a host. |
+| `400` | A linked row does not exist or lives in a scope the policy may not use; an account names a policy, or a pool through it, its scope may not use; a host-owned policy links pools; a policy model names a host. |
 | `404` | A linked row exists but you may not see it. |
-| `403` `policy_in_use` | An update of a policy, or of a rate limit or budget a policy links, while the policy is applied through an enabled binding to an account whose policy you may not set; `blockedBy` is `{accounts: [{id, name, displayName, kind}], hidden}`. Never for an admin. |
-| `409` `duplicate_binding` | An account is already held by another binding. |
-| `422` | The body does not match the schema, including a field of an earlier version (`subjects`, `projectId` on a binding; `includeDeprecated`, `credentialIds`, `budgetIds`, `payloadLoggingEnabled` on a policy). |
+| `403` `policy_in_use` | An update of a policy, or of a rate limit or budget a policy links, while an account whose policy you may not set names the policy; `blockedBy` is `{accounts: [{id, name, displayName, kind}], hidden}`. Never for an admin. |
+| `422` | The body does not match the schema, including a field of an earlier version (`includeDeprecated`, `credentialIds`, `budgetIds`, `payloadLoggingEnabled` on a policy). |
 
-The rules behind each answer are on [Policies](/concepts/policies#policy-bindings). A scope refusal names the rows by display name and their owners in words, and says what to change, for example:
+The rules behind each answer are on [Policies](/concepts/policies#an-accounts-policy). A scope refusal names the rows by display name and their owners in words, and says what to change, for example:
 
 ```
-policy "General Policy" uses your personal pool "anthropic"; a policy binding of project "Web" can use pools of the project, its team or the system. Create the pool in the project or its team, or move this one there.
+policy "General Policy" uses your personal pool "anthropic"; an account of project "Web" can use pools of the project, its team or the system. Create the pool in the project or its team, or move this one there.
 ```
 
 ```
 POST /api/policies/{ref}/duplicate   copy a policy: {"displayName"?, "owner"?}; answers 201 with the copy
 ```
 
-The copy keeps the spec and links the same pools, rate limits and budgets. It gets a new id, a slug derived from `displayName` (left out, the source's display name followed by ` copy`), the owner you name or else your own user (the system for the admin token), and no bindings or labels. It needs read access to the source and is checked and authorized as `POST /api/policies` of the same row. `GET /api/policies/{ref}` adds `editable` and, while accounts block an update, `editBlockedBy` in the shape of `blockedBy`; the list leaves both out. See [Editing a policy in use](/concepts/policies#editing-a-policy-in-use).
+The copy keeps the spec and links the same pools, rate limits and budgets. It gets a new id, a slug derived from `displayName` (left out, the source's display name followed by ` copy`), the owner you name or else your own user (the system for the admin token), and no labels; no account names it. It needs read access to the source and is checked and authorized as `POST /api/policies` of the same row. `GET /api/policies/{ref}` adds `editable` and, while accounts block an update, `editBlockedBy` in the shape of `blockedBy`; the list leaves both out. See [Editing a policy in use](/concepts/policies#editing-a-policy-in-use).
 
 ### Accounts and pools
 
@@ -211,16 +197,16 @@ GET  /api/pools/{ref}/keys       the pool's host keys in pool order, without val
 GET  /api/accounts/{ref}/keys    the host keys that name the account, without values; a shared account's are its real account's, readOnly
 POST /api/accounts/{ref}/shares  share a provider account: {"receiver": {"kind": "user|team|project|serviceaccount", "id"}}
 GET  /api/accounts/{ref}/shares  its shares, each {sharedAccount: {id, name}, receiver: {kind, id, name}, usage: {requests, costNanos, unpriced}}; since= sets the usage window (default 30d)
-PUT  /api/accounts/{ref}/policy  set the account's policy: {"policyId": "<id>"} or {"policyId": null}; answers {binding, previousBindingId?, previousBindingDeleted?}
+PUT  /api/accounts/{ref}/policy  set the account's policy: {"policyId": "<id>"} or {"policyId": null}; answers the account
 ```
 
-`PUT …/policy` runs in one transaction: it takes the account out of the binding that holds it, deleting that binding if it held no other account, and for a `policyId` creates a binding of its own, owned by the account's owner. It never adds the account to another binding. A holding binding that is enabled and already uses the policy is left as it is. It needs update (or delete) on the old binding and create in the account's scope, and refuses with the answers of a policy-binding save above; a concurrent change answers `409` `conflict` and writes nothing.
+`PUT …/policy` writes `spec.policyId` of the account alone, as `PUT /api/accounts/by-id/{id}` with that one field changed would: it needs update on the account and refuses with the answers above. The same policy again writes nothing; a concurrent change answers `409` `conflict` and writes nothing. It is the only route that changes the policy: `POST /api/accounts` and `PUT /api/accounts/by-id/{id}` keep the stored `spec.policyId` when it is left out or sent back unchanged, and answer `422` at `body.spec.policyId` to any other value.
 
 A pool's keys and accounts must be at the pool's host, and an account named by a host key must be at that key's host. A shared account is made only by `POST …/shares` (`spec.sourceAccountId` on `POST /api/accounts` answers `400`); a PUT keeps its real account, owner and host. See [Sharing an account](/concepts/key-pooling#sharing-an-account). A host key needs `accountId` on create and on update: create the provider account at the host first (`POST /api/accounts`); a key without one answers `400 account_required`. `spec.groupedByRelay` is read-only and cleared by setting `orgId`; see [Accounts grouped by the upgrade](/concepts/key-pooling#accounts-grouped-by-the-upgrade).
 
 `POST /api/accounts` creates provider accounts only (`spec.hostId` is required). Team, project, personal, member and service accounts are made by Relay; a PUT may change their name, display name and `payloadLogging`, and keeps their owner, holder and kind. Every account carries a read-only `spec.kind`, and `spec.holder` and `spec.closed` where they apply. `spec.holder.name`, and a key's `spec.principal.name`, is the user's username or the service account's display name, filled on reads of a row you can see whether or not you may list users; it is ignored on writes. The list filters by `kind`, `owner_id`, `holder_id` and `closed`. See [Accounts and lanes](/concepts/accounts).
 
-Deleting an account that host keys, relay keys or a policy binding still name, or a host that still has accounts or pools, answers `409`, and so does deleting a team or project that still owns a provider account. Deleting a team, project, personal, service or open member account on its own answers `409` with the code `account_managed`: it goes with the row it stands for. Deleting a team or project that still has rows under it or owned by it answers `409` and lists them as `blockers`.
+Deleting an account that host keys or relay keys still name, or a host that still has accounts or pools, answers `409`; deleting a policy an account still names answers `409 resource_in_use` with those accounts under `spec.policyId`, not detachable; and so does deleting a team or project that still owns a provider account. Deleting a team, project, personal, service or open member account on its own answers `409` with the code `account_managed`: it goes with the row it stands for. Deleting a team or project that still has rows under it or owned by it answers `409` and lists them as `blockers`.
 
 ### Service accounts in one request
 
@@ -241,15 +227,15 @@ The route is served only when `RELAY_PSEUDO_KINDS` lists `agents` or is `all`; o
 }
 ```
 
-`metadata` is the service account's. `metadata.owner` is required, with no default: the project, team or user that owns the service account, with its id, as `POST /api/service-accounts` takes it. A user owner is the caller; another user's id is refused unless the admin token sends it, and while that user's personal accounts are off the request answers `403 personal_account_off` with pointer `/metadata/owner`, with or without `spec.key`, dry run included. The shares, pools, policy and binding made are the owner's: for a user, their personal rows, under their personal account. `name` is derived from `displayName` when left out. `spec` takes exactly one of `policyId`, an existing policy to bind the service account's account to, and `access`:
+`metadata` is the service account's. `metadata.owner` is required, with no default: the project, team or user that owns the service account, with its id, as `POST /api/service-accounts` takes it. A user owner is the caller; another user's id is refused unless the admin token sends it, and while that user's personal accounts are off the request answers `403 personal_account_off` with pointer `/metadata/owner`, with or without `spec.key`, dry run included. The shares, pools and policy made are the owner's: for a user, their personal rows, under their personal account. `name` is derived from `displayName` when left out. `spec` takes exactly one of `policyId`, an existing policy for the service account's account to name, and `access`:
 
 | `access` | What is made after the service account and its account |
 | --- | --- |
 | `everyCredential: true`, no `models` | Nothing: the account's default reach is the access. |
-| `everyCredential: true` with `models` | A policy of those models linking no pool, and its binding to the account. |
-| `poolIds`, `accountIds` (one of them required unless `everyCredential`) | For each provider account in `accountIds` the owner does not reach and holds no share of (your personal account, an account of another team), a share with the owner; then one pool per host listing that host's accounts or shares in the order given, a policy of the pools and `models`, and its binding. A share the owner already holds may be listed as it is. `poolIds` names existing pools a policy of the owner may link. |
+| `everyCredential: true` with `models` | A policy of those models linking no pool, set on the account. |
+| `poolIds`, `accountIds` (one of them required unless `everyCredential`) | For each provider account in `accountIds` the owner does not reach and holds no share of (your personal account, an account of another team), a share with the owner; then one pool per host listing that host's accounts or shares in the order given, a policy of the pools and `models`, set on the account. A share the owner already holds may be listed as it is. `poolIds` names existing pools a policy of the owner may link. |
 
-The policy links the `poolIds` first, in the order given, then the pools made, in the order each host first appears in `accountIds`. A host that takes no key (`spec.noAuth`) is reached through its pool alone: an account there in `accountIds` answers `400`; name that host's pool in `poolIds`. The pools and the policy made are owned by the service account's owner and carry the label `agent-id=<service account id>`. The binding holds the account alone, as `PUT /api/accounts/{ref}/policy` makes it. `spec.key` makes a key of the service account in its account; left out, none is made.
+The policy links the `poolIds` first, in the order given, then the pools made, in the order each host first appears in `accountIds`. A host that takes no key (`spec.noAuth`) is reached through its pool alone: an account there in `accountIds` answers `400`; name that host's pool in `poolIds`. The pools and the policy made are owned by the service account's owner and carry the label `agent-id=<service account id>`. The account is then given the policy, as `PUT /api/accounts/{ref}/policy` sets it, and audited as that account's update. `spec.key` makes a key of the service account in its account; left out, none is made.
 
 ```json
 {
@@ -259,7 +245,6 @@ The policy links the `poolIds` first, in the order given, then the pools made, i
     { "kind": "account", "id": "…", "name": "alice-openai-for-web" },
     { "kind": "pool", "id": "…", "name": "ci-bot-at-openai" },
     { "kind": "policy", "id": "…", "name": "ci-bot" },
-    { "kind": "policy-binding", "id": "…", "name": "ci-bot-sa-ci-bot" },
     { "kind": "key", "id": "…", "name": "ci-bot-key" }
   ],
   "serviceAccount": { "id": "…", "name": "ci-bot" },
@@ -293,7 +278,7 @@ Once every row passes, the rows are checked against the plans as a whole, in mem
 | --- | --- |
 | `400` | The body names both or neither of `policyId` and `access`, lists an account or pool twice, lists an account at a host that takes no key, names a pool the owner may not link, or a row breaks a rule of its own create call. |
 | `403`, `404` | A row's own grant, or an account or policy you may not see, as its own call answers. |
-| `409` `conflict` | Another change touched the same rows at the same time, or took a name the rows need; retry. Also `share_exists`, `already_reachable`, `duplicate_binding` and `managed_by_source` from a row's own call. |
+| `409` `conflict` | Another change touched the same rows at the same time, or took a name the rows need; retry. Also `share_exists`, `already_reachable` and `managed_by_source` from a row's own call. |
 | `422` `plan_issue` | The rows would raise plan errors together; see above. |
 | `503` | The plans are not loaded yet, or the check took longer than `RELAY_PLAN_CHECK_TIMEOUT_MS`, waiting for another one included. |
 
@@ -310,11 +295,11 @@ The routes are served only when `RELAY_PSEUDO_KINDS` lists `access` or `limits`,
 
 | `case` | When | What is written |
 | --- | --- | --- |
-| `none` | The account is in no binding. | A policy owned by the target's scope, bound to the account alone. |
-| `own` | The account is bound alone to a policy of the target's scope that you may update. | That policy, changed in place. |
-| `copy` | The policy is bound to other accounts too, is a preset, or is owned elsewhere. | A copy owned by the target's scope, with its models, links, description and labels, changed; the account taken out of its binding and bound to the copy alone, as `PUT /api/accounts/{ref}/policy` does. The original and the other accounts stay as they were. |
+| `none` | The account names no policy. | A policy owned by the target's scope, set on the account. |
+| `own` | The account alone names a policy of the target's scope that you may update. | That policy, changed in place. |
+| `copy` | Other accounts name the policy too, it is a preset, or it is owned elsewhere. | A copy owned by the target's scope, with its models, links, description and labels, changed, and set on the account as `PUT /api/accounts/{ref}/policy` does. The original and the other accounts stay as they were. |
 
-A binding or policy holding the account that you may not see or change answers `403` `policy_set_above`, naming the scope that holds it (by name only when you may see that scope) and nothing of the binding or policy. A copy that would carry a pool, rate limit or budget the target's scope may not link answers `400` `links_not_carried` with how many of each kind, unless the request drops them.
+A policy the account names that you may not see, or an account whose policy you may not set, answers `403` `policy_set_above`, naming the scope that holds it (by name only when you may see that scope) and nothing of the policy. A copy that would carry a pool, rate limit or budget the target's scope may not link answers `400` `links_not_carried` with how many of each kind, unless the request drops them.
 
 ```json
 { "spec": { "target": { "kind": "project", "id": "<project-id>" },
@@ -336,9 +321,9 @@ A binding or policy holding the account that you may not see or change answers `
 }
 ```
 
-Lists with nothing in them are left out of the answer, except `warnings`, which both kinds answer as `POST /api/pseudo-agents` does, `[]` included and on the dry run without a change too. Binding the account to a new policy or a copy is the write `PUT /api/accounts/{ref}/policy` makes: the binding made is listed in `created`, and the one the account left in `updated`, or in `deleted` when it held no other account.
+Lists with nothing in them are left out of the answer, except `warnings`, which both kinds answer as `POST /api/pseudo-agents` does, `[]` included and on the dry run without a change too. Setting a new policy or a copy on the account is the write `PUT /api/accounts/{ref}/policy` makes: the account is listed in `updated`.
 
-`POST /api/pseudo-limits` takes `metadata` (`name`, `displayName`, `description`, `labels`) and exactly one of `spec.budget` and `spec.rateLimit`, each the spec `POST /api/budgets` or `POST /api/rate-limits` takes. The row is owned by the target's scope and linked from the policy beside what it links already. The answer carries `case`, `policy`, `budget` or `rateLimit`, the three row lists, and for a budget `unpricedModels`: the models the target uses now that have no pricing and would answer `unpriced_under_budget` once the budget applies. It is a warning; the request goes through. `unpricedModels` is the list for the target; a `warnings` entry with the same code is the plan's own warning on the policy, counting the bindings that policy allows without pricing wherever they are, so its count can be larger.
+`POST /api/pseudo-limits` takes `metadata` (`name`, `displayName`, `description`, `labels`) and exactly one of `spec.budget` and `spec.rateLimit`, each the spec `POST /api/budgets` or `POST /api/rate-limits` takes. The row is owned by the target's scope and linked from the policy beside what it links already. The answer carries `case`, `policy`, `budget` or `rateLimit`, the three row lists, and for a budget `unpricedModels`: the models the target uses now that have no pricing and would answer `unpriced_under_budget` once the budget applies. It is a warning; the request goes through. `unpricedModels` is the list for the target; a `warnings` entry with the same code is the plan's own warning on the policy, counting the model bindings that policy allows without pricing wherever they are, so its count can be larger.
 
 `spec.link` sets the fields of the policy's new `budgets` or `rateLimits` entry. `shared` is the entry's `shared`: `true` or omitted counts the limit once for everyone under the target, `false` once for each account under it, each lane with a counter of its own. `models`, with a rate limit only, is the entry's `models`: the limit applies to those models, in the policy model grammar, checked as `PUT /api/policies/by-id/{id}` checks a rate-limit entry's models and stored in canonical form; empty or omitted applies it to every model. A budget entry has no model scope, so `models` with a budget answers `400`, as does a model the policy update would refuse, both with `pointer` `/spec/link/models`. Without `spec.link` the entry is linked as before: shared, over every model. `budget` or `rateLimit` in the answer carries the entry as stored:
 
@@ -346,10 +331,10 @@ Lists with nothing in them are left out of the answer, except `warnings`, which 
 { "rateLimit": { "id": "…", "name": "ci-rpm", "link": { "shared": false, "models": ["openai/gpt-5"] } } }
 ```
 
-The dry run without a change answers the case and what you may see of the current policy, so a form opens filled; it is absent in case `none`. `bindingEnabled` is false when the binding holding the account is disabled: a disabled binding binds nothing, so that policy does not govern the account now, and a change through the form binds the account in an enabled binding:
+The dry run without a change answers the case and what you may see of the current policy, so a form opens filled; it is absent in case `none`:
 
 ```json
-{ "case": "copy", "current": { "policy": { "id": "…", "name": "gold" }, "models": [], "linksNoPools": false, "hiddenPools": 1, "bindingEnabled": true,
+{ "case": "copy", "current": { "policy": { "id": "…", "name": "gold" }, "models": [], "linksNoPools": false, "hiddenPools": 1,
   "pools": [{ "id": "…", "name": "gold-openai", "host": { "id": "…", "name": "openai" }, "accounts": [{ "id": "…", "name": "team-openai" }], "hiddenAccounts": 0, "labelled": false }] } }
 ```
 
@@ -390,13 +375,12 @@ The route is served only when `RELAY_PSEUDO_KINDS` lists `host-keys` or is `all`
 
 First Relay asks the create grants the host key and a new account will need under the owner, with the owner rules of `POST /api/host-keys`, then runs the whole write as a dry run without the value: every row's checks, the account, tier and receivers named, and the plan check. Any refusal there answers as it would later, and the host is asked nothing and nothing is stored. On a dry run that pass is the answer; a request with no `value` sends and stores nothing, so it makes no such pass. Then, before anything is written, Relay asks the host which organization `value` belongs to, with the read `POST /api/host-keys/by-id/{id}/detect-account` makes, sent only to the host's own base URL. A `401` or `403` to the key refuses the request with `422` `provider_refused_key`. A host that names no organization, or does not answer, refuses nothing; `detection` says which. A detected organization becomes the new account's `orgId`; one that another account of the owner at the host holds refuses the request, before anything is stored, with `409` `organization_taken`, naming that account in `account`, and an `accountId` holding another organization answers `409` `organization_mismatch`. `valueFrom` is not checked.
 
-Then, in one transaction: the account (when new), its binding to `tierPolicyId` (an existing account is moved to it as `PUT /api/accounts/{ref}/policy` moves it), the host key, and a share of the account with each `shareWith` receiver. A receiver that already holds a share of the account, or reaches it by ownership, gets none and is answered with `existing: true`. `value` is sealed under the owner's scope before the transaction opens, since the secret store writes on a connection of its own, and is removed when the transaction does not commit, a failure inside it included; if that removal fails, the answer is `500` and says what is left behind. A process that stops between sealing the value and the commit cannot remove it: the sealed value stays under the owner's scope with no host key naming it, unread, and names no secret in any answer or log.
+Then, in one transaction: the account (when new, made naming `tierPolicyId`; an existing account is given it as `PUT /api/accounts/{ref}/policy` sets it), the host key, and a share of the account with each `shareWith` receiver. A receiver that already holds a share of the account, or reaches it by ownership, gets none and is answered with `existing: true`. `value` is sealed under the owner's scope before the transaction opens, since the secret store writes on a connection of its own, and is removed when the transaction does not commit, a failure inside it included; if that removal fails, the answer is `500` and says what is left behind. A process that stops between sealing the value and the commit cannot remove it: the sealed value stays under the owner's scope with no host key naming it, unread, and names no secret in any answer or log.
 
 ```json
 {
   "created": [
     { "kind": "account", "id": "…", "name": "work" },
-    { "kind": "policy-binding", "id": "…", "name": "tier-1-work" },
     { "kind": "host-key", "id": "…", "name": "work-key" },
     { "kind": "account", "id": "…", "name": "work-for-platform" }
   ],
@@ -415,7 +399,7 @@ Then, in one transaction: the account (when new), its binding to `tierPolicyId` 
 | --- | --- |
 | `400` | A reference is not an id; the body names both or neither of `accountId` and `account`, or both `value` and `valueFrom`; a value for a host that takes no key, or none for one that takes keys; `tierPolicyId` is not one of the host's tier presets; `accountId` is not a provider account of the owner at the host; or a row breaks a rule of its own call. |
 | `403`, `404` | A row's own grant, or a host, account, policy or receiver you may not see. |
-| `409` | `organization_taken`, `organization_mismatch`; `conflict` as above; `share_exists`, `reshare_refused`, `duplicate_binding` from a row's own call. |
+| `409` | `organization_taken`, `organization_mismatch`; `conflict` as above; `share_exists`, `reshare_refused` from a row's own call. |
 | `422` | `provider_refused_key`, with `pointer` `/spec/value`; `plan_issue` as above. |
 | `503` | As above. |
 
@@ -432,13 +416,13 @@ The route is served only when `RELAY_PSEUDO_KINDS` lists `agent-removals` or is 
 { "spec": { "serviceAccountId": "<service-account-id>", "keep": ["<pool-id>"], "expect": ["<id>", "…"] } }
 ```
 
-Relay decides what goes, in an order each delete's own call accepts: the service account's keys; its account out of the policy binding holding it, as `PUT /api/accounts/{ref}/policy` with `"policyId": null` takes it out (the binding is deleted when it held only that account, else shrinks); each share the service account holds, revoked as `DELETE /api/accounts/by-id/{id}` revokes it; the service account, which takes its account with it; then each policy, then each pool, labelled `agent-id=<service account id>`, when the service account's scope owns it, you may see and delete it, `keep` does not name it, and no binding or policy left after the earlier deletes uses it, including ones you may not see.
+Relay decides what goes, in an order each delete's own call accepts: the service account's keys; each share the service account holds, revoked as `DELETE /api/accounts/by-id/{id}` revokes it; the service account, which takes its account, and the account's policy reference, with it; then each policy, then each pool, labelled `agent-id=<service account id>`, when the service account's scope owns it, you may see and delete it, `keep` does not name it, and no account or policy left after the earlier deletes uses it, including ones you may not see.
 
 A label is a claim anyone who can make a pool or policy can write, so a labelled row that does not go stays and is listed in `kept` with a `reason`:
 
 | `reason` | When |
 | --- | --- |
-| `in_use` | A binding or policy the request does not delete uses it, whether you may see it or not. |
+| `in_use` | An account or policy the request does not delete uses it, whether you may see it or not. |
 | `kept_by_request` | `keep` names it. |
 | `not_deletable` | It is owned outside the service account's scope, or its delete's grant or governance refuses you. |
 
@@ -448,7 +432,6 @@ A labelled row of the service account's scope that you may not see stays and is 
 {
   "deleted": [
     { "kind": "key", "id": "…", "name": "ci-key" },
-    { "kind": "policy-binding", "id": "…", "name": "ci-bot-sa-ci-bot" },
     { "kind": "service-account", "id": "…", "name": "ci-bot" },
     { "kind": "account", "id": "…", "name": "sa-ci-bot" },
     { "kind": "policy", "id": "…", "name": "ci-bot" }
@@ -459,7 +442,7 @@ A labelled row of the service account's scope that you may not see stays and is 
 }
 ```
 
-`deleted` lists every row in delete order, with the bindings a revoke left empty after their share and the service account's account after it; `updated` lists a binding the account left that holds other accounts, and the bindings, keys and pools a revoke changed. A row you may not read through its own read, such as a binding a revoke empties in another scope, is counted in `deletedHidden` or `updatedHidden` instead, as `DELETE /api/accounts/by-id/{id}` counts it. Both answers are `200`. `expect`, when given, is the ids of a dry run's `deleted`: when the set to delete differs at submit, the request answers `409` `changed` with the current `deleted` and `kept` and their hidden counts, and deletes nothing.
+`deleted` lists every row in delete order, with the service account's account after it; `updated` lists the keys and pools a revoke changed. A row you may not read through its own read, such as a pool a revoke changes in another scope, is counted in `deletedHidden` or `updatedHidden` instead, as `DELETE /api/accounts/by-id/{id}` counts it. Both answers are `200`. `expect`, when given, is the ids of a dry run's `deleted`: when the set to delete differs at submit, the request answers `409` `changed` with the current `deleted` and `kept` and their hidden counts, and deletes nothing.
 
 Before any list is answered, each delete's visibility, grant and governance are asked, the service account's first, as the transaction will ask them; a refused delete refuses the request with the same answer and `pointer` `/spec/serviceAccountId`, and a row you may not see answers `404` without naming it. Each delete then passes its reference check as its own delete call does; a refused delete refuses the request and nothing is deleted. A `409` `resource_in_use` carries the row's `blockers`, such as a role binding naming the service account. Then the result is checked against the plans as for `pseudo-agents`, so a delete that would leave an error on a row that stays answers `422` `plan_issue`, and against what every other account reaches, as for `pseudo-access`. Each row deleted or changed is audited as its own delete call records it. A deleted key stops authenticating once the pod's plans hear the delete, as after `DELETE /api/keys/by-id/{id}`.
 
@@ -479,7 +462,7 @@ GET /api/accounts/{ref}/limits   the rungs a request in the account climbs, with
 GET /api/keys/{ref}/limits       the same for the key's default lane
 ```
 
-`GET /api/me/accounts` answers any signed-in user with their personal account, their member accounts (closed and token-only ones flagged) and the provider accounts they own personally; the admin token gets `[]`. Each row is `{account: {id, name, displayName, closed}, kind, scope: {kind, id, name}, policy?: {id, name}, keys: [{id, name, prefix}], tokenOnly}`. `policy` is omitted when no binding names the account, or when two do.
+`GET /api/me/accounts` answers any signed-in user with their personal account, their member accounts (closed and token-only ones flagged) and the provider accounts they own personally; the admin token gets `[]`. Each row is `{account: {id, name, displayName, closed}, kind, scope: {kind, id, name}, policy?: {id, name}, keys: [{id, name, prefix}], tokenOnly}`. `policy` is omitted when the account names none.
 
 The limits reads answer the account's caller rungs, outermost first, as the published configuration holds them:
 
@@ -554,8 +537,8 @@ Each issue is `{code, message, kind, id, name, field, severity, refs: [{kind, id
 | Code | On | Means |
 |---|---|---|
 | `ref_missing` | any | a link to a row that does not exist |
-| `subject_out_of_scope`, `link_out_of_scope` | policy binding | a binding naming an account outside its owner's scope, or a policy linking a pool its binding's scope may not use |
-| `duplicate_binding` | policy binding | an account bound by more than one binding |
+| `policy_out_of_scope`, `link_out_of_scope` | account | an account naming a policy its scope may not use, or a policy linking a pool the account's scope may not use |
+| `policy_not_bindable` | account | an account naming a user's personal policy while that user may not update accounts in the account's team or project |
 | `model_ref_invalid` | policy | a model entry that does not parse |
 | `credential_unresolved` | host key | a key whose value cannot be read |
 | `shared_account_missing` | account | a shared account whose real account is gone |
@@ -573,7 +556,7 @@ Each issue is `{code, message, kind, id, name, field, severity, refs: [{kind, id
 | `rate_limit_scope_outside_models` | policy | a rate-limit link scoped only to models the policy does not allow, so it never counts |
 | `model_unservable` | model | an enabled policy grants the model, but no enabled binding at an enabled host serves any of its snapshots; one issue per granting policy, naming it in refs. A model no policy's model list grants gets none |
 
-`kind` filters by the row's kind (`key`, `policy`, `policybinding`, `account`, `pool`, `credential`, `host`, `model`, `ratelimit`, …), and `id` together with `kind` narrows to one row. `target=kind:id` keeps the issues whose refs name that row, and `about=kind:id` the issues on that row or naming it. `about` repeats and matches any of its rows, so a policy page asks for `about=policy:<id>&about=pool:<id>&…` to get its own and its pools' issues in one call. Filters combine.
+`kind` filters by the row's kind (`key`, `policy`, `account`, `pool`, `credential`, `host`, `model`, `ratelimit`, …), and `id` together with `kind` narrows to one row. `target=kind:id` keeps the issues whose refs name that row, and `about=kind:id` the issues on that row or naming it. `about` repeats and matches any of its rows, so a policy page asks for `about=policy:<id>&about=pool:<id>&…` to get its own and its pools' issues in one call. Filters combine.
 
 Issues on rows the caller may not read are left out, and a ref to such a row keeps its kind with an empty id and name. Under `RELAY_AUTHZ=rbac` the route takes a role whose rules include the kind `*`, such as the built-in `admin`.
 

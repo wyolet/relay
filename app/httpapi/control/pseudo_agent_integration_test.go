@@ -22,7 +22,6 @@ import (
 	"github.com/wyolet/relay/app/hostkey"
 	"github.com/wyolet/relay/app/key"
 	"github.com/wyolet/relay/app/plan"
-	"github.com/wyolet/relay/app/policybinding"
 	"github.com/wyolet/relay/app/pool"
 	"github.com/wyolet/relay/app/pseudo"
 	"github.com/wyolet/relay/app/rolebinding"
@@ -169,7 +168,7 @@ func (w *pseudoAgentWorld) loadPlans(t *testing.T) {
 	}
 	plan.Register(w.plans, cells, plan.Sources{
 		Providers: s.Provider, Hosts: s.Host, Models: s.Model, Bindings: s.Binding, Pricings: s.Pricing,
-		Policies: s.Policy, PolicyBindings: s.PolicyBinding, RateLimits: s.RateLimit, Budgets: s.Budget, Pools: s.Pool,
+		Policies: s.Policy, RateLimits: s.RateLimit, Budgets: s.Budget, Pools: s.Pool,
 		Accounts: accounts, Credentials: s.HostKey, Teams: s.Team, Projects: s.Project, ServiceAccounts: s.ServiceAccount,
 		Users: s.Users, Keys: s.Key, Roles: s.Role, RoleBindings: s.RoleBinding, Groups: s.Group, RBAC: true,
 	})
@@ -238,8 +237,13 @@ func (w *pseudoAgentWorld) rowCounts(t *testing.T) map[string]int {
 	count("pool", len(pools), err)
 	pols, err := s.Policy.List(ctx)
 	count("policy", len(pols), err)
-	pbs, err := s.PolicyBinding.List(ctx)
-	count("policy-binding", len(pbs), err)
+	named := 0
+	for _, a := range accs {
+		if a.Spec.PolicyID != "" {
+			named++
+		}
+	}
+	out["account-policy"] = named
 	keys, err := s.Key.List(ctx)
 	count("key", len(keys), err)
 	return out
@@ -253,7 +257,7 @@ func createdKinds(c PseudoAgentCreated) []string {
 	return out
 }
 
-// An existing policy and a key: the service account in its project, its account bound alone to the policy, a key running there; each audited as its own create.
+// An existing policy and a key: the service account in its project, its account naming the policy, a key running there; each audited as its own write.
 func TestPseudoAgent_PolicyAndKey(t *testing.T) {
 	sink := &auditSink{}
 	em := audit.NewEmitter(sink, slog.New(slog.DiscardHandler))
@@ -264,7 +268,7 @@ func TestPseudoAgent_PolicyAndKey(t *testing.T) {
 	rec, out := w.post(t, "bob", w.agentBody(map[string]any{"policyId": w.projPolicy.Meta.ID, "key": map[string]any{"displayName": "CI bot key"}}), false)
 	wantStatus(t, rec, http.StatusCreated)
 	em.Close()
-	want := []string{"service-account/ci-bot", "account/sa-ci-bot", "policy-binding/two-app-policy-sa-ci-bot", "key/ci-bot-key"}
+	want := []string{"service-account/ci-bot", "account/sa-ci-bot", "key/ci-bot-key"}
 	if diff := cmp.Diff(want, createdKinds(out)); diff != "" {
 		t.Fatalf("created (-want +got):\n%s", diff)
 	}
@@ -279,12 +283,8 @@ func TestPseudoAgent_PolicyAndKey(t *testing.T) {
 	}
 	lane, err := w.stores.Account.Get(ctx, out.Account.ID)
 	must(t, "lane", err)
-	if lane == nil || lane.ManagedKey() != "service:"+sa.Meta.ID || lane.Meta.Owner != w.owner {
+	if lane == nil || lane.ManagedKey() != "service:"+sa.Meta.ID || lane.Meta.Owner != w.owner || lane.Spec.PolicyID != w.projPolicy.Meta.ID {
 		t.Fatalf("lane = %+v", lane)
-	}
-	held := w.holdingOf(t, lane.Meta.ID)
-	if held == nil || held.Spec.PolicyID != w.projPolicy.Meta.ID || !slices.Equal(held.Spec.AccountIDs, []string{lane.Meta.ID}) || held.Meta.Owner != w.owner {
-		t.Fatalf("lane held by %+v", held)
 	}
 	k, err := w.stores.Key.Get(ctx, out.Key.ID)
 	must(t, "key", err)
@@ -304,7 +304,7 @@ func TestPseudoAgent_PolicyAndKey(t *testing.T) {
 	}
 	wantActions := []string{
 		"service-accounts.create " + sa.Meta.ID, "accounts.create " + lane.Meta.ID,
-		"policy-bindings.create " + held.Meta.ID, "keys.create " + k.Meta.ID,
+		"accounts.update " + lane.Meta.ID, "keys.create " + k.Meta.ID,
 	}
 	if diff := cmp.Diff(wantActions, actions); diff != "" {
 		t.Errorf("audit (-want +got):\n%s", diff)
@@ -325,7 +325,7 @@ func TestPseudoAgent_Audit(t *testing.T) {
 		dry, empty bool
 		want       []entry
 	}{
-		{name: "made", want: []entry{created("service-account"), created("account"), created("pool"), created("policy"), created("policy-binding"), created("key")}},
+		{name: "made", want: []entry{created("service-account"), created("account"), created("pool"), created("policy"), {"accounts.update", "account", audit.StatusAllowed, http.StatusCreated}, created("key")}},
 		{name: "a row refused", deny: "pools.create", want: []entry{{"pseudo-agents.create", "pseudo-agent", audit.StatusDenied, http.StatusForbidden}}},
 		{name: "refused by the plans", empty: true, want: []entry{{"pseudo-agents.create", "pseudo-agent", audit.StatusError, http.StatusUnprocessableEntity}}},
 		{name: "a dry run", dry: true},
@@ -370,11 +370,15 @@ func mustJSON(t *testing.T, v any) string {
 	return string(raw)
 }
 
-func (w *pseudoAgentWorld) holdingOf(t *testing.T, accountID string) *policybinding.PolicyBinding {
+// policyIDOf is the policy the stored account names; empty when it names none.
+func (w *pseudoAgentWorld) policyIDOf(t *testing.T, accountID string) string {
 	t.Helper()
-	b, err := w.stores.PolicyBinding.Holding(t.Context(), accountID)
-	must(t, "holding", err)
-	return b
+	a, err := w.stores.Account.Get(t.Context(), accountID)
+	must(t, "account", err)
+	if a == nil {
+		return ""
+	}
+	return a.Spec.PolicyID
 }
 
 // Listed accounts: one the project reaches is pooled as it is, a share the project already holds is pooled as it is, and the caller's own account is shared with the project first. Listed again at once, before the plans have seen that share, the share is reused and the request accepted.
@@ -407,8 +411,8 @@ func TestPseudoAgent_SharesOnlyWhenNeeded(t *testing.T) {
 	if !slices.Equal(pol.Spec.PoolIDs, []string{p.Meta.ID}) || pol.Meta.Labels[pseudo.AgentLabel] != out.ServiceAccount.ID {
 		t.Fatalf("policy = %+v", pol)
 	}
-	if held := w.holdingOf(t, out.Account.ID); held == nil || held.Spec.PolicyID != pol.Meta.ID {
-		t.Fatalf("lane held by %+v", held)
+	if got := w.policyIDOf(t, out.Account.ID); got != pol.Meta.ID {
+		t.Fatalf("lane policy = %q, want %s", got, pol.Meta.ID)
 	}
 
 	rec, again := w.post(t, "bob", w.agentBody(map[string]any{"access": map[string]any{"accountIds": []string{w.bobAcct.Meta.ID}}}), false)
@@ -509,7 +513,7 @@ func TestPseudoAgent_RowRefusals(t *testing.T) {
 		{"a pool the project may not link", "bob", "", map[string]any{"access": map[string]any{"poolIds": []string{w.keylessPool.Meta.ID, w.teamOnePool.Meta.ID}}}, http.StatusBadRequest, "/spec/access/poolIds/1"},
 		{"the pool's grant", "bob", "pools.create", reached, http.StatusForbidden, "/spec/access/accountIds"},
 		{"the policy's grant", "bob", "policies.create", reached, http.StatusForbidden, "/spec/access"},
-		{"the binding's grant", "bob", "policy-bindings.create", reached, http.StatusForbidden, "/spec/access"},
+		{"the lane's policy grant", "bob", "accounts.update", reached, http.StatusForbidden, "/spec/access"},
 		{"a policy the project may not bind", "bob", "", map[string]any{"policyId": w.teamOnePolicy.Meta.ID}, http.StatusBadRequest, "/spec/policyId"},
 		{"the key's grant, the last row", "bob", "keys.create", reached, http.StatusForbidden, "/spec/key"},
 		{"both policyId and access", "bob", "", map[string]any{"policyId": w.projPolicy.Meta.ID, "access": map[string]any{"everyCredential": true}}, http.StatusBadRequest, "/spec"},
@@ -618,7 +622,7 @@ func TestPseudoAgent_Warnings(t *testing.T) {
 	must(t, "team policy", s.Policy.Upsert(ctx, teamPolicy))
 	teamAcct, err := s.Account.EnsureManaged(ctx, account.ForTeam(w.teamTwo.Meta.ID, w.teamTwo.Meta.Name, ""))
 	must(t, "team account", err)
-	must(t, "team binding", s.PolicyBinding.Upsert(ctx, &policybinding.PolicyBinding{Meta: meta.Metadata{ID: ids.New(), Name: "two-only-a", Owner: two}, Spec: policybinding.Spec{PolicyID: teamPolicy.Meta.ID, AccountIDs: []string{teamAcct}}}))
+	must(t, "team account policy", s.Account.SetPolicy(ctx, teamAcct, teamPolicy.Meta.ID))
 	must(t, "reload", w.cat.Reload(ctx))
 	w.loadPlans(t)
 
@@ -659,7 +663,7 @@ func TestPseudoAgent_OwnerRequired(t *testing.T) {
 	}
 }
 
-// A disabled policy files no error, but every request of a lane bound to it is refused: the request is refused, on the binding.
+// A disabled policy files no error, but every request of a lane naming it is refused: the request is refused, on the lane.
 func TestPseudoAgent_DisabledPolicy(t *testing.T) {
 	w := newPseudoAgentWorld(t)
 	off := false
@@ -675,7 +679,7 @@ func TestPseudoAgent_DisabledPolicy(t *testing.T) {
 	for _, i := range refusalOf(t, rec).Issues {
 		codes = append(codes, i.Code+" "+i.Kind+" "+i.Pointer)
 	}
-	if diff := cmp.Diff([]string{"policy_disabled policybinding /spec/policyId"}, codes); diff != "" {
+	if diff := cmp.Diff([]string{"policy_disabled account /spec/policyId"}, codes); diff != "" {
 		t.Errorf("issues (-want +got):\n%s", diff)
 	}
 	if diff := cmp.Diff(before, w.rowCounts(t)); diff != "" {
@@ -771,7 +775,7 @@ func TestPseudoAgent_Concurrent(t *testing.T) {
 	grew := func(t *testing.T, w *pseudoAgentWorld, before map[string]int, n int) {
 		t.Helper()
 		after := w.rowCounts(t)
-		for _, kind := range []string{"service-account", "account", "policy-binding", "key"} {
+		for _, kind := range []string{"service-account", "account", "account-policy", "key"} {
 			if after[kind]-before[kind] != n {
 				t.Errorf("%d new %s rows, want %d", after[kind]-before[kind], kind, n)
 			}

@@ -13,9 +13,9 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
+	"github.com/wyolet/relay/app/account"
 	"github.com/wyolet/relay/app/httpapi"
 	"github.com/wyolet/relay/app/plan/plantest"
-	"github.com/wyolet/relay/app/policybinding"
 	authtoken "github.com/wyolet/relay/auth/token"
 	"github.com/wyolet/relay/pkg/adapters"
 	"github.com/wyolet/relay/pkg/crypto"
@@ -46,7 +46,7 @@ func TestLooksLikeToken(t *testing.T) {
 // each way a token can fail, and the status the caller sees.
 func TestTokenPrincipal_Rejections(t *testing.T) {
 	f := newPrincipalFixture()
-	f.bindings = []*policybinding.PolicyBinding{boundTo(f, "bind-all", f.boundPol.Meta.ID, "group:system:authenticated")}
+	f.accountPolicies = []accountPolicy{boundTo(f, f.boundPol.Meta.ID, "group:system:authenticated")}
 	_, otherPriv, err := ed25519.GenerateKey(nil)
 	if err != nil {
 		t.Fatalf("generate key: %v", err)
@@ -85,7 +85,7 @@ func TestTokenPrincipal_Rejections(t *testing.T) {
 // A disabled project refuses its tokens as a disabled subject, unlike a deleted one's, which hold no account.
 func TestTokenPrincipal_DisabledProject(t *testing.T) {
 	f := newPrincipalFixture()
-	f.bindings = []*policybinding.PolicyBinding{boundTo(f, "bind-all", f.boundPol.Meta.ID, "group:system:authenticated")}
+	f.accountPolicies = []accountPolicy{boundTo(f, f.boundPol.Meta.ID, "group:system:authenticated")}
 	disabled := false
 	f.project.Spec.Enabled = &disabled
 
@@ -99,7 +99,7 @@ func TestTokenPrincipal_DisabledProject(t *testing.T) {
 // key does, with the subject union the claims and the snapshot agree on.
 func TestPrincipalFrom_Token(t *testing.T) {
 	f := newPrincipalFixture()
-	f.bindings = []*policybinding.PolicyBinding{boundTo(f, "bind-all", f.boundPol.Meta.ID, "group:system:authenticated")}
+	f.accountPolicies = []accountPolicy{boundTo(f, f.boundPol.Meta.ID, "group:system:authenticated")}
 	st := f.stack(t)
 
 	token := f.mint(t, func(c *crypto.TokenClaims) { c.Grp = []string{"platform-eng"} })
@@ -152,7 +152,7 @@ func TestTokenPrincipal_RevokedJTI(t *testing.T) {
 // TestTokenProxyMode: a token can never bring its own upstream key.
 func TestTokenProxyMode_Forbidden(t *testing.T) {
 	f := newPrincipalFixture()
-	f.bindings = []*policybinding.PolicyBinding{boundTo(f, "bind-all", f.boundPol.Meta.ID, "group:system:authenticated")}
+	f.accountPolicies = []accountPolicy{boundTo(f, f.boundPol.Meta.ID, "group:system:authenticated")}
 	st := f.stack(t)
 
 	w := recordRequest(st, proxyRequest(f.mint(t, nil)))
@@ -174,9 +174,9 @@ func TestCallerLadder(t *testing.T) {
 		{
 			name: "the service account's binding is the innermost",
 			setup: func(f *principalFixture) {
-				f.bindings = []*policybinding.PolicyBinding{
-					boundTo(*f, "b-project", f.boundPol.Meta.ID, "project:"+f.project.Meta.ID),
-					boundTo(*f, "b-sa", f.keyPol.Meta.ID, "serviceaccount:"+f.sa.Meta.ID),
+				f.accountPolicies = []accountPolicy{
+					boundTo(*f, f.boundPol.Meta.ID, "project:"+f.project.Meta.ID),
+					boundTo(*f, f.keyPol.Meta.ID, "serviceaccount:"+f.sa.Meta.ID),
 				}
 			},
 			wantPolicy: func(f principalFixture) string { return f.keyPol.Meta.ID },
@@ -191,9 +191,9 @@ func TestCallerLadder(t *testing.T) {
 			name: "a disabled project policy refuses",
 			setup: func(f *principalFixture) {
 				f.boundPol.Spec.Enabled = &fls
-				f.bindings = []*policybinding.PolicyBinding{
-					boundTo(*f, "b-project", f.boundPol.Meta.ID, "project:"+f.project.Meta.ID),
-					boundTo(*f, "b-sa", f.keyPol.Meta.ID, "serviceaccount:"+f.sa.Meta.ID),
+				f.accountPolicies = []accountPolicy{
+					boundTo(*f, f.boundPol.Meta.ID, "project:"+f.project.Meta.ID),
+					boundTo(*f, f.keyPol.Meta.ID, "serviceaccount:"+f.sa.Meta.ID),
 				}
 			},
 			wantStatus: http.StatusForbidden,
@@ -263,24 +263,27 @@ func TestListModels_Token(t *testing.T) {
 	}
 }
 
-// boundTo builds a project-owned policy binding on the fixture accounts the subject keys stand for: "project:<id>" the project's, "serviceaccount:<id>" the service account's, "user:<id>" the user's member account. A group stands for no account and binds nothing.
-func boundTo(f principalFixture, name string, policyID string, subjects ...string) *policybinding.PolicyBinding {
-	b := &policybinding.PolicyBinding{
-		Meta: meta.Metadata{ID: meta.NewID(), Name: name, Owner: meta.Owner{Kind: meta.OwnerProject, ID: f.project.Meta.ID}},
-		Spec: policybinding.Spec{PolicyID: policyID},
-	}
+// accountPolicy is a policy a fixture sets on its accounts when it builds its stack.
+type accountPolicy struct {
+	policyID string
+	accounts []*account.Account
+}
+
+// boundTo sets policyID on the fixture accounts the subject keys stand for: "project:<id>" the project's, "serviceaccount:<id>" the service account's, "user:<id>" the user's member account. A group stands for no account and governs nothing.
+func boundTo(f principalFixture, policyID string, subjects ...string) accountPolicy {
+	ap := accountPolicy{policyID: policyID}
 	for _, s := range subjects {
 		kind, _, _ := strings.Cut(s, ":")
 		switch kind {
 		case "project":
-			b.Spec.AccountIDs = append(b.Spec.AccountIDs, f.projAcct.Meta.ID)
+			ap.accounts = append(ap.accounts, f.projAcct)
 		case "serviceaccount":
-			b.Spec.AccountIDs = append(b.Spec.AccountIDs, f.saAcct.Meta.ID)
+			ap.accounts = append(ap.accounts, f.saAcct)
 		case "user":
-			b.Spec.AccountIDs = append(b.Spec.AccountIDs, f.memberAcct.Meta.ID)
+			ap.accounts = append(ap.accounts, f.memberAcct)
 		}
 	}
-	return b
+	return ap
 }
 
 // signedWith mints a token for the fixture's user under priv, naming kid.
@@ -291,8 +294,8 @@ func signedWith(t *testing.T, f principalFixture, priv ed25519.PrivateKey, kid s
 
 func TestSigningKeyRotationKeepsThePreviousKeyLive(t *testing.T) {
 	f := newPrincipalFixture()
-	f.bindings = []*policybinding.PolicyBinding{
-		boundTo(f, "bind-all", f.boundPol.Meta.ID, "group:system:authenticated"),
+	f.accountPolicies = []accountPolicy{
+		boundTo(f, f.boundPol.Meta.ID, "group:system:authenticated"),
 	}
 	oldPub := f.signer.Public().(ed25519.PublicKey)
 	old := signedWith(t, f, f.signer, authtoken.KeyID(oldPub))
@@ -327,8 +330,8 @@ func TestSigningKeyRotationKeepsThePreviousKeyLive(t *testing.T) {
 // verifying against the current key through the transition.
 func TestTokenWithoutKidVerifiesAgainstTheCurrentKey(t *testing.T) {
 	f := newPrincipalFixture()
-	f.bindings = []*policybinding.PolicyBinding{
-		boundTo(f, "bind-all", f.boundPol.Meta.ID, "group:system:authenticated"),
+	f.accountPolicies = []accountPolicy{
+		boundTo(f, f.boundPol.Meta.ID, "group:system:authenticated"),
 	}
 	bare := signedWith(t, f, f.signer, "")
 	if authtoken.HeaderKeyID(bare) != "" {
@@ -344,7 +347,7 @@ func TestTokenWithoutKidVerifiesAgainstTheCurrentKey(t *testing.T) {
 // the same claims under a JWT header pass.
 func TestAccessTokenTypIsRefused(t *testing.T) {
 	f := newPrincipalFixture()
-	f.bindings = []*policybinding.PolicyBinding{boundTo(f, "bind-all", f.boundPol.Meta.ID, "group:system:authenticated")}
+	f.accountPolicies = []accountPolicy{boundTo(f, f.boundPol.Meta.ID, "group:system:authenticated")}
 	pub := f.signer.Public().(ed25519.PublicKey)
 	payload, err := json.Marshal(crypto.TokenClaims{
 		Iss: crypto.TokenIssuer, Sub: "user:" + f.user, Prj: f.project.Meta.ID, Ver: 1,
@@ -373,7 +376,7 @@ func TestAccessTokenTypIsRefused(t *testing.T) {
 func TestTokenActsInItsProject(t *testing.T) {
 	f := newPrincipalFixture()
 	off := false
-	f.bindings = []*policybinding.PolicyBinding{boundTo(f, "b-project", f.boundPol.Meta.ID, "project:"+f.project.Meta.ID)}
+	f.accountPolicies = []accountPolicy{boundTo(f, f.boundPol.Meta.ID, "project:"+f.project.Meta.ID)}
 	st := f.stack(t)
 	token := f.mint(t, nil)
 	if w := st.do(token); w.Code != http.StatusOK {

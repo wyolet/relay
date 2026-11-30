@@ -14,7 +14,6 @@ import (
 	"github.com/wyolet/relay/app/group"
 	"github.com/wyolet/relay/app/hostkey"
 	"github.com/wyolet/relay/app/key"
-	"github.com/wyolet/relay/app/policybinding"
 	"github.com/wyolet/relay/app/pool"
 	"github.com/wyolet/relay/app/project"
 	"github.com/wyolet/relay/app/role"
@@ -66,7 +65,6 @@ type world struct {
 	bindings  []*binding.Binding
 	pricings  []*pricing.Pricing
 	policies  []*policy.Policy
-	pbs       []*policybinding.PolicyBinding
 	rls       []*ratelimit.RateLimit
 	budgets   []*budget.Budget
 	pools     []*pool.Pool
@@ -195,14 +193,11 @@ func (w *world) policy(name string, spec policy.Spec) *policy.Policy {
 	return p
 }
 
-// bindPolicy binds p to accounts in a system-owned binding.
-func (w *world) bindPolicy(p *policy.Policy, accounts ...*account.Account) *policybinding.PolicyBinding {
-	b := &policybinding.PolicyBinding{Meta: md("pb-"+seq(), system), Spec: policybinding.Spec{PolicyID: p.Meta.ID}}
+// bindPolicy makes p the policy of each of accounts.
+func (w *world) bindPolicy(p *policy.Policy, accounts ...*account.Account) {
 	for _, a := range accounts {
-		b.Spec.AccountIDs = append(b.Spec.AccountIDs, a.Meta.ID)
+		a.Spec.PolicyID = p.Meta.ID
 	}
-	w.pbs = append(w.pbs, b)
-	return b
 }
 
 // managed adds a caller account as relay keeps it.
@@ -322,7 +317,6 @@ func (w *world) sources() Sources {
 		Bindings:        src(w.bindings, func(r *binding.Binding) meta.Metadata { return r.Meta }),
 		Pricings:        src(w.pricings, func(r *pricing.Pricing) meta.Metadata { return r.Meta }),
 		Policies:        src(w.policies, func(r *policy.Policy) meta.Metadata { return r.Meta }),
-		PolicyBindings:  src(w.pbs, func(r *policybinding.PolicyBinding) meta.Metadata { return r.Meta }),
 		RateLimits:      src(w.rls, func(r *ratelimit.RateLimit) meta.Metadata { return r.Meta }),
 		Budgets:         src(w.budgets, func(r *budget.Budget) meta.Metadata { return r.Meta }),
 		Pools:           src(w.pools, func(r *pool.Pool) meta.Metadata { return r.Meta }),
@@ -373,6 +367,17 @@ func apply[T any](h *harness, row *T) {
 	if err := engine.Apply(h.e, row); err != nil {
 		h.t.Fatalf("apply: %v", err)
 	}
+}
+
+// setPolicy saves a copy of a naming p, or naming none for a nil p; a is left as it was.
+func setPolicy(h *harness, p *policy.Policy, a *account.Account) {
+	h.t.Helper()
+	next := clone(a)
+	next.Spec.PolicyID = ""
+	if p != nil {
+		next.Spec.PolicyID = p.Meta.ID
+	}
+	apply(h, next)
 }
 
 func del(h *harness, k engine.Kind, id string) {

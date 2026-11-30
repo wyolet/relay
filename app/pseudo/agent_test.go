@@ -9,7 +9,6 @@ import (
 
 	"github.com/wyolet/relay/app/account"
 	"github.com/wyolet/relay/app/key"
-	"github.com/wyolet/relay/app/policybinding"
 	"github.com/wyolet/relay/app/pool"
 	"github.com/wyolet/relay/app/serviceaccount"
 	"github.com/wyolet/relay/pkg/catalogkind/policy"
@@ -93,9 +92,9 @@ func headRows() []Row {
 	}
 }
 
-func bindingRow(id, name, policyID, pointer string) Row {
-	b := &policybinding.PolicyBinding{Meta: meta.Metadata{ID: id, Name: name, Owner: proj}, Spec: policybinding.Spec{PolicyID: policyID, AccountIDs: []string{"id-2"}}}
-	return Row{Kind: "policy-binding", Pointer: pointer, Meta: &b.Meta, Value: b}
+// lanePolicyRow is the step setting the lane's policy to policyID.
+func lanePolicyRow(policyID, pointer string) Row {
+	return setPolicy(headRows()[1].Value.(*account.Account), policyID, pointer)
 }
 
 func policyRow(id string, poolIDs, models []string) Row {
@@ -129,7 +128,7 @@ func TestExpandAgent(t *testing.T) {
 		{
 			name: "an existing policy, no key",
 			spec: AgentSpec{PolicyID: policyID},
-			want: append(headRows(), bindingRow("id-3", "gold-sa-ci-bot-2", policyID, "/spec/policyId")),
+			want: append(headRows(), lanePolicyRow(policyID, "/spec/policyId")),
 		},
 		{
 			name: "every credential, no models, a key",
@@ -139,12 +138,12 @@ func TestExpandAgent(t *testing.T) {
 		{
 			name: "every credential with models",
 			spec: AgentSpec{Access: &AgentAccess{EveryCredential: true, Models: []string{"openai/gpt-5.5"}}},
-			want: append(headRows(), policyRow("id-3", nil, []string{"openai/gpt-5.5"}), bindingRow("id-4", "ci-bot-sa-ci-bot-2", "id-3", "/spec/access")),
+			want: append(headRows(), policyRow("id-3", nil, []string{"openai/gpt-5.5"}), lanePolicyRow("id-3", "/spec/access")),
 		},
 		{
 			name: "existing pools only",
 			spec: AgentSpec{Access: &AgentAccess{PoolIDs: []string{localPoolID, otherPoolID}}},
-			want: append(headRows(), policyRow("id-3", []string{localPoolID, otherPoolID}, nil), bindingRow("id-4", "ci-bot-sa-ci-bot-2", "id-3", "/spec/access")),
+			want: append(headRows(), policyRow("id-3", []string{localPoolID, otherPoolID}, nil), lanePolicyRow("id-3", "/spec/access")),
 		},
 		{
 			name: "existing pools first, then one pool per host in the order hosts first appear; accounts reached, a share the owner holds, a real account it holds a share of, and one shared first",
@@ -154,8 +153,8 @@ func TestExpandAgent(t *testing.T) {
 				Row{Kind: "pool", Pointer: "/spec/access/accountIds", Meta: &poolA.Meta, Value: poolA},
 				Row{Kind: "pool", Pointer: "/spec/access/accountIds", Meta: &poolB.Meta, Value: poolB},
 				policyRow("id-6", []string{localPoolID, "id-4", "id-5"}, []string{"openai"}),
-				bindingRow("id-7", "ci-bot-sa-ci-bot-2", "id-6", "/spec/access"),
-				keyRow("id-8", &expires)),
+				lanePolicyRow("id-6", "/spec/access"),
+				keyRow("id-7", &expires)),
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -184,7 +183,7 @@ func TestExpandAgent_Names(t *testing.T) {
 	for _, r := range rows {
 		names = append(names, r.Kind+"/"+r.Meta.Name)
 	}
-	want := []string{"service-account/ci-bot", "account/sa-ci-bot", "policy-binding/gold-sa-ci-bot", "key/key-2"}
+	want := []string{"service-account/ci-bot", "account/sa-ci-bot", "account/sa-ci-bot", "key/key-2"}
 	if diff := cmp.Diff(want, names); diff != "" {
 		t.Errorf("names (-want +got):\n%s", diff)
 	}

@@ -21,7 +21,7 @@ import (
 	"github.com/wyolet/relay/pkg/meta"
 )
 
-// For each target kind: an account in no binding (the service account's not made yet) gets a policy of its scope bound to it alone (none); the next call changes that policy in place (own).
+// For each target kind: an account naming no policy (the service account's not made yet) gets a policy of its scope only it names (none); the next call changes that policy in place (own).
 func TestPseudoAccess_NoneThenOwn(t *testing.T) {
 	w := newPolicyStepWorld(t)
 	for _, tc := range []struct {
@@ -124,14 +124,14 @@ func TestPseudoAccess_DryRunAndPrefill(t *testing.T) {
 	tgt := target("project", w.projTwo.Meta.ID)
 	hidden := w.hiddenPool(t)
 	own := w.policy(t, "two-app-own", w.owner, policy.Spec{Models: []string{"acme/m1"}, PoolIDs: []string{w.twoPool.Meta.ID, hidden.Meta.ID}})
-	w.bind(t, own, w.owner, w.projTwoOwn)
+	w.usePolicy(t, own, w.projTwoOwn)
 	w.loadPlans(t)
 	before := w.rowCounts(t)
 
 	rec, pre := w.access(t, "bob", tgt, nil, true)
 	wantStatus(t, rec, http.StatusOK)
 	want := PseudoAccessAnswer{Case: pseudo.CaseOwn, Warnings: []PseudoIssue{}, Current: &PolicyCurrent{
-		Policy: RowRef{ID: own.Meta.ID, Name: own.Meta.Name}, HiddenPools: 1, Models: []string{"acme/m1"}, BindingEnabled: true,
+		Policy: RowRef{ID: own.Meta.ID, Name: own.Meta.Name}, HiddenPools: 1, Models: []string{"acme/m1"},
 		Pools: []CurrentPool{{ID: w.twoPool.Meta.ID, Name: w.twoPool.Meta.Name, Host: RowRef{ID: w.host.Meta.ID, Name: w.host.Meta.Name}, Accounts: []RowRef{{ID: w.teamTwoAcct.Meta.ID, Name: w.teamTwoAcct.Meta.Name}}}},
 	}}
 	if diff := cmp.Diff(want, pre); diff != "" {
@@ -154,12 +154,12 @@ func TestPseudoAccess_DryRunAndPrefill(t *testing.T) {
 	}
 }
 
-// A late refusal writes nothing of the rows before it: the binding's grant refused, the pool and policy made before it are gone.
+// A late refusal writes nothing of the rows before it: setting the account's policy refused, the pool and policy made before it are gone.
 func TestPseudoAccess_LateRefusalWritesNothing(t *testing.T) {
 	w := newPolicyStepWorld(t)
 	w.loadPlans(t)
 	before := w.rowCounts(t)
-	*w.denied = "policy-bindings.create"
+	*w.denied = "accounts.update"
 	rec, _ := w.access(t, "bob", target("project", w.projTwo.Meta.ID), map[string]any{"accountIds": []string{w.teamTwoAcct.Meta.ID}}, false)
 	*w.denied = ""
 	if rec.Code != http.StatusForbidden || refusalOf(t, rec).Pointer != "/spec/access" {
@@ -170,11 +170,11 @@ func TestPseudoAccess_LateRefusalWritesNothing(t *testing.T) {
 	}
 }
 
-// A policy another account shares is copied, not edited: the other account's binding, policy, pools and plan stay byte for byte what they were.
+// A policy another account shares is copied, not edited: the other account's policy, pools and plan stay byte for byte what they were.
 func TestPseudoAccess_SharedPolicyLeavesTheOtherAccount(t *testing.T) {
 	w := newPolicyStepWorld(t)
 	shared := w.policy(t, "two-shared", w.two, policy.Spec{PoolIDs: []string{w.twoPool.Meta.ID}})
-	held := w.bind(t, shared, w.two, w.teamTwoOwn, w.projTwoOwn)
+	w.usePolicy(t, shared, w.teamTwoOwn, w.projTwoOwn)
 	w.loadPlans(t)
 	other := w.teamTwoOwn.Meta.ID
 	reachBefore := w.reach(t, other)
@@ -194,8 +194,8 @@ func TestPseudoAccess_SharedPolicyLeavesTheOtherAccount(t *testing.T) {
 	if diff := cmp.Diff(poolBefore, mustJSON(t, w.storedPool(t, w.twoPool.Meta.ID))); diff != "" {
 		t.Errorf("its pool changed (-before +after):\n%s", diff)
 	}
-	if b := w.holdingOf(t, other); b == nil || b.Meta.ID != held.Meta.ID || !slices.Equal(b.Spec.AccountIDs, []string{other}) {
-		t.Errorf("the other account is held by %+v", b)
+	if got := w.policyIDOf(t, other); got != shared.Meta.ID {
+		t.Errorf("the other account names %q, want the shared policy", got)
 	}
 	w.loadPlans(t)
 	if diff := cmp.Diff(reachBefore, w.reach(t, other)); diff != "" {
@@ -213,7 +213,7 @@ func TestPseudoAccess_UncarriedLinks(t *testing.T) {
 	other.Default()
 	must(t, "budget", w.stores.Budget.Upsert(t.Context(), other))
 	shared := w.policy(t, "two-shared", w.two, policy.Spec{PoolIDs: []string{w.twoPool.Meta.ID}, Budgets: []policy.BudgetLink{{BudgetID: other.Meta.ID}}})
-	w.bind(t, shared, w.two, w.teamTwoOwn, w.projTwoOwn)
+	w.usePolicy(t, shared, w.teamTwoOwn, w.projTwoOwn)
 	w.loadPlans(t)
 	before := w.rowCounts(t)
 	tgt := target("project", w.projTwo.Meta.ID)
@@ -246,9 +246,9 @@ func TestPseudoAccess_KeepsHiddenPools(t *testing.T) {
 			hidden := w.hiddenPool(t)
 			links := policy.Spec{PoolIDs: []string{hidden.Meta.ID, w.twoPool.Meta.ID}}
 			if c == pseudo.CaseOwn {
-				w.bind(t, w.policy(t, "two-app-own", w.owner, links), w.owner, w.projTwoOwn)
+				w.usePolicy(t, w.policy(t, "two-app-own", w.owner, links), w.projTwoOwn)
 			} else {
-				w.bind(t, w.policy(t, "two-shared", w.two, links), w.two, w.teamTwoOwn, w.projTwoOwn)
+				w.usePolicy(t, w.policy(t, "two-shared", w.two, links), w.teamTwoOwn, w.projTwoOwn)
 			}
 			w.loadPlans(t)
 			rec, out := w.access(t, "bob", target("project", w.projTwo.Meta.ID), map[string]any{"accountIds": []string{w.secondHostAcct.Meta.ID}}, false)
@@ -271,7 +271,7 @@ func TestPseudoAccess_KeepsHiddenPools(t *testing.T) {
 func TestPseudoAccess_ConcurrentChange(t *testing.T) {
 	w := newPolicyStepWorld(t)
 	own := w.policy(t, "two-app-own", w.owner, policy.Spec{PoolIDs: []string{w.twoPool.Meta.ID}})
-	w.bind(t, own, w.owner, w.projTwoOwn)
+	w.usePolicy(t, own, w.projTwoOwn)
 	w.loadPlans(t)
 	fired := false
 	w.before = func(action string) {
@@ -302,7 +302,7 @@ func TestPseudoAccess_Audit(t *testing.T) {
 	labelled.Default()
 	must(t, "labelled pool", w.stores.Pool.Upsert(t.Context(), labelled))
 	own := w.policy(t, "two-app-own", w.owner, policy.Spec{PoolIDs: []string{labelled.Meta.ID}})
-	w.bind(t, own, w.owner, w.projTwoOwn)
+	w.usePolicy(t, own, w.projTwoOwn)
 	w.loadPlans(t)
 	tgt := target("project", w.projTwo.Meta.ID)
 
@@ -324,7 +324,7 @@ func TestPseudoAccess_Audit(t *testing.T) {
 	}
 }
 
-// With everyCredential and no models, an account in no binding needs nothing written, and the answer says so.
+// With everyCredential and no models, an account naming no policy needs nothing written, and the answer says so.
 func TestPseudoAccess_NothingToWrite(t *testing.T) {
 	w := newPolicyStepWorld(t)
 	w.loadPlans(t)

@@ -52,9 +52,6 @@ func refOps(s *Snapshot) map[refKey][]refKey {
 	for _, b := range s.roleBindingsByID {
 		ops[refKey{refRoleBinding, b.Meta.ID}] = outboundRoleBindingRefs(b)
 	}
-	for _, b := range s.policyBindingsByID {
-		ops[refKey{refPolicyBinding, b.Meta.ID}] = outboundPolicyBindingRefs(b)
-	}
 	return ops
 }
 

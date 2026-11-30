@@ -10,7 +10,6 @@ import (
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/wyolet/relay/app/account"
-	"github.com/wyolet/relay/app/policybinding"
 	"github.com/wyolet/relay/pkg/catalogkind/policy"
 	"github.com/wyolet/relay/pkg/meta"
 )
@@ -38,17 +37,7 @@ func stepReads(acc *account.Account) PolicyReads {
 
 func addModel(s *policy.Spec) { s.Models = append(s.Models, "acme/m2") }
 
-func heldBy(policyID string, accountIDs ...string) *policybinding.PolicyBinding {
-	return &policybinding.PolicyBinding{Meta: meta.Metadata{ID: "held", Name: "held", Owner: meta.Global, ResourceVersion: "7"}, Spec: policybinding.Spec{PolicyID: policyID, AccountIDs: accountIDs}}
-}
-
-// rebinding is the step binding acc alone to policyID, as PUT /accounts/{ref}/policy does.
-func rebinding(policyID string, acc *account.Account, pointer string) Row {
-	rb := &AccountRebinding{Account: acc, PolicyID: policyID}
-	return Row{Kind: "policy-binding", Pointer: pointer, Meta: &rb.Binding.Meta, Value: rb}
-}
-
-// none: a policy of the change alone, owned by the account's scope, bound to the account alone; an account not made yet is made first.
+// none: a policy of the change alone, owned by the account's scope, that the account then names; an account not made yet is made first.
 func TestChangePolicy_None(t *testing.T) {
 	for kind, acc := range stepTargets() {
 		for _, fresh := range []bool{false, true} {
@@ -64,26 +53,11 @@ func TestChangePolicy_None(t *testing.T) {
 				if fresh {
 					want = append(want, Row{Kind: "account", Pointer: "/spec/access", Meta: &acc.Meta, Value: acc})
 				}
-				want = append(want, Row{Kind: "policy", Pointer: "/spec/access", Meta: &p.Meta, Value: p}, rebinding("id-1", acc, "/spec/access"))
+				want = append(want, Row{Kind: "policy", Pointer: "/spec/access", Meta: &p.Meta, Value: p}, setPolicy(acc, "id-1", "/spec/access"))
 				if diff := cmp.Diff(PolicyChange{Case: CaseNone, Rows: want, Policy: p}, got); diff != "" {
 					t.Errorf("(-want +got):\n%s", diff)
 				}
 			})
-		}
-	}
-}
-
-// A binding holding the account whose policy is gone is none only when the caller may change that binding.
-func TestPolicyReads_CaseOfAMissingPolicy(t *testing.T) {
-	for _, changeable := range []bool{true, false} {
-		in := stepReads(stepTargets()["project"])
-		in.Held, in.HeldChangeable = heldBy("gone", "proj-acct"), changeable
-		want := CaseNone
-		if !changeable {
-			want = CaseAbove
-		}
-		if got := in.Case(); got != want {
-			t.Errorf("changeable %v: case %s, want %s", changeable, got, want)
 		}
 	}
 }
@@ -94,7 +68,7 @@ func TestChangePolicy_Own(t *testing.T) {
 		t.Run(kind, func(t *testing.T) {
 			in := stepReads(acc)
 			in.Policy = &policy.Policy{Meta: meta.Metadata{ID: "pol", Name: "own", Owner: acc.Meta.Owner, ResourceVersion: "3"}, Spec: policy.Spec{Models: []string{"acme/m1"}, PoolIDs: []string{"pool"}}}
-			in.Held, in.Alone, in.MayUpdate = heldBy("pol", acc.Meta.ID), true, true
+			in.Alone, in.MayUpdate = true, true
 			got, err := ChangePolicy(in, addModel, "/spec/access")
 			if err != nil {
 				t.Fatal(err)
@@ -116,7 +90,7 @@ func TestChangePolicy_Own(t *testing.T) {
 	}
 }
 
-// copy: whatever makes it a copy (shared, owned elsewhere, the caller may not update it, a disabled binding), the copy carries models, links, description and labels, takes the change, and the account moves to it alone through the rebinding PUT /accounts/{ref}/policy makes.
+// copy: whatever makes it a copy (named by other accounts too, owned elsewhere, the caller may not update it), the copy carries models, links, description and labels, takes the change, and the account names it through the write PUT /accounts/{ref}/policy makes.
 func TestChangePolicy_Copy(t *testing.T) {
 	no := false
 	src := func(owner meta.Owner) *policy.Policy {
@@ -130,26 +104,19 @@ func TestChangePolicy_Copy(t *testing.T) {
 			name  string
 			reads func(in *PolicyReads)
 		}{
-			{"bound to another account too", func(in *PolicyReads) {
-				in.Policy, in.Held, in.MayUpdate = src(acc.Meta.Owner), heldBy("gold", acc.Meta.ID, "other"), true
-			}},
-			{"bound alone, another binding uses it", func(in *PolicyReads) {
-				in.Policy, in.Held, in.MayUpdate = src(acc.Meta.Owner), heldBy("gold", acc.Meta.ID), true
+			{"named by another account too", func(in *PolicyReads) {
+				in.Policy, in.MayUpdate = src(acc.Meta.Owner), true
 			}},
 			{"owned elsewhere", func(in *PolicyReads) {
-				in.Policy, in.Held, in.Alone, in.MayUpdate = src(meta.Global), heldBy("gold", acc.Meta.ID), true, true
+				in.Policy, in.Alone, in.MayUpdate = src(meta.Global), true, true
 			}},
 			{"may not update it", func(in *PolicyReads) {
-				in.Policy, in.Held, in.Alone = src(acc.Meta.Owner), heldBy("gold", acc.Meta.ID), true
-			}},
-			{"binding disabled", func(in *PolicyReads) {
-				in.Policy, in.Held, in.Alone, in.MayUpdate = src(acc.Meta.Owner), heldBy("gold", acc.Meta.ID), true, true
-				in.Held.Spec.Enabled = &no
+				in.Policy, in.Alone = src(acc.Meta.Owner), true
 			}},
 		} {
 			t.Run(kind+"/"+tc.name, func(t *testing.T) {
 				in := stepReads(acc)
-				in.HeldChangeable = true
+				in.AccountChangeable = true
 				tc.reads(&in)
 				got, err := ChangePolicy(in, addModel, "/spec/budget")
 				if err != nil {
@@ -160,7 +127,7 @@ func TestChangePolicy_Copy(t *testing.T) {
 				cp.Spec.Models = []string{"acme/m1", "acme/m2"}
 				want := PolicyChange{Case: CaseCopy, Policy: cp, Rows: []Row{
 					{Kind: "policy", Pointer: "/spec/budget", Meta: &cp.Meta, Value: &PolicyCopy{Policy: cp, Source: in.Policy}},
-					rebinding("id-1", acc, "/spec/budget"),
+					setPolicy(acc, "id-1", "/spec/budget"),
 				}}
 				if diff := cmp.Diff(want, got); diff != "" {
 					t.Errorf("(-want +got):\n%s", diff)
@@ -178,7 +145,7 @@ func TestChangePolicy_CopyUncarried(t *testing.T) {
 	acc := stepTargets()["team"]
 	in := stepReads(acc)
 	in.Policy = &policy.Policy{Meta: meta.Metadata{ID: "org", Name: "org", Owner: meta.Global}, Spec: policy.Spec{PoolIDs: []string{"org-pool", "org-pool-2"}, Budgets: []policy.BudgetLink{{BudgetID: "org-budget"}}}}
-	in.Held, in.HeldChangeable = heldBy("org", acc.Meta.ID), true
+	in.AccountChangeable = true
 	in.Uncarried = func(p *policy.Policy) map[string]int {
 		out := map[string]int{}
 		out["pool"] = len(p.Spec.PoolIDs)
@@ -210,7 +177,7 @@ func TestChangePolicy_CopyUncarried(t *testing.T) {
 	}
 }
 
-// above: a binding or policy the caller may not see, or a binding the caller may not change when the account would move, refuses naming only the scope; it never falls back to none.
+// above: a policy the caller may not see, or an account whose policy the caller may not set when it would move, refuses naming only the scope; it never falls back to none.
 func TestChangePolicy_Above(t *testing.T) {
 	for kind, acc := range stepTargets() {
 		for _, tc := range []struct {
@@ -219,13 +186,10 @@ func TestChangePolicy_Above(t *testing.T) {
 			want  Scope
 			text  string
 		}{
-			{"a binding or policy hidden, the scope hidden too", func(in *PolicyReads) { in.Above = &Scope{Kind: "team"} }, Scope{Kind: "team"}, "a team you may not see"},
+			{"a policy hidden, the scope hidden too", func(in *PolicyReads) { in.Above = &Scope{Kind: "team"} }, Scope{Kind: "team"}, "a team you may not see"},
 			{"a policy of the organization", func(in *PolicyReads) { in.Above = &Scope{Kind: "organization"} }, Scope{Kind: "organization"}, "the organization"},
-			{"a binding the caller may not change", func(in *PolicyReads) {
-				in.Policy, in.Held, in.HeldScope = &policy.Policy{Meta: meta.Metadata{ID: "secret-policy", Name: "secret-policy", Owner: meta.Global}}, heldBy("secret-policy", acc.Meta.ID), Scope{Kind: "team", Name: "platform"}
-			}, Scope{Kind: "team", Name: "platform"}, `team "platform"`},
-			{"a binding the caller may not change, its policy gone", func(in *PolicyReads) {
-				in.Held, in.HeldScope = heldBy("secret-policy", acc.Meta.ID), Scope{Kind: "team", Name: "platform"}
+			{"an account whose policy the caller may not set", func(in *PolicyReads) {
+				in.Policy, in.PolicyScope = &policy.Policy{Meta: meta.Metadata{ID: "secret-policy", Name: "secret-policy", Owner: meta.Global}}, Scope{Kind: "team", Name: "platform"}
 			}, Scope{Kind: "team", Name: "platform"}, `team "platform"`},
 		} {
 			t.Run(kind+"/"+tc.name, func(t *testing.T) {
@@ -239,7 +203,7 @@ func TestChangePolicy_Above(t *testing.T) {
 				if diff := cmp.Diff(tc.want, ae.Scope); diff != "" {
 					t.Errorf("scope (-want +got):\n%s", diff)
 				}
-				if !strings.Contains(err.Error(), tc.text) || strings.Contains(err.Error(), "secret") || strings.Contains(err.Error(), "held") {
+				if !strings.Contains(err.Error(), tc.text) || strings.Contains(err.Error(), "secret") {
 					t.Errorf("message %q: want %q and nothing of the hidden rows", err, tc.text)
 				}
 			})

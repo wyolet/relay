@@ -12,7 +12,6 @@ import (
 	"github.com/wyolet/relay/app/catalogstore"
 	"github.com/wyolet/relay/app/hostkey"
 	"github.com/wyolet/relay/app/key"
-	"github.com/wyolet/relay/app/policybinding"
 	"github.com/wyolet/relay/app/pool"
 	"github.com/wyolet/relay/app/project"
 	"github.com/wyolet/relay/app/serviceaccount"
@@ -26,7 +25,7 @@ import (
 	"github.com/wyolet/relay/pkg/meta"
 )
 
-// subjectsRoundTrip is a binding per kind of bound account, written at head; bindings holds each binding's id by name, and the rest the rows the bindings and keys point at.
+// subjectsRoundTrip is a binding per kind of bound account, the rows written at head and the bindings at the last schema with bindings; bindings holds each binding's id by name, policies its policy's id, and the rest the rows the bindings and keys point at.
 type subjectsRoundTrip struct {
 	dsn                string
 	team               *team.Team
@@ -36,7 +35,7 @@ type subjectsRoundTrip struct {
 	provider           *account.Account
 	hostKey            *hostkey.HostKey
 	memberPolicy, wide *policy.Policy
-	bindings           map[string]string
+	bindings, policies map[string]string
 	aliceKey, saKey    string
 }
 
@@ -52,7 +51,7 @@ func writeSubjectsAtHead(t *testing.T) *subjectsRoundTrip {
 	db := st.Pool()
 	q := gen.New(db)
 	system := meta.Owner{Kind: meta.OwnerSystem}
-	f := &subjectsRoundTrip{dsn: dsn, bindings: map[string]string{}}
+	f := &subjectsRoundTrip{dsn: dsn, bindings: map[string]string{}, policies: map[string]string{}}
 	f.team = &team.Team{Meta: meta.Metadata{ID: meta.NewID(), Name: "ml", Owner: system}}
 	f.project = &project.Project{Meta: meta.Metadata{ID: meta.NewID(), Name: "search", Owner: meta.Owner{Kind: meta.OwnerTeam, ID: f.team.Meta.ID}}, Spec: project.Spec{TeamID: f.team.Meta.ID}}
 	f.sa = &serviceaccount.ServiceAccount{Meta: meta.Metadata{ID: meta.NewID(), Name: "indexer"}, Spec: serviceaccount.Spec{ProjectID: f.project.Meta.ID}}
@@ -103,6 +102,7 @@ func writeSubjectsAtHead(t *testing.T) *subjectsRoundTrip {
 	}
 	personal := managed(account.Personal(f.alice.ID, f.alice.Username))
 	policies := catalogstore.NewPolicyStore(db)
+	var rows []policyBindingRow
 	for name, lane := range lanes {
 		pol := &policy.Policy{Meta: meta.Metadata{ID: meta.NewID(), Name: name + "-policy", Owner: system}}
 		if err := policies.Upsert(ctx, pol); err != nil {
@@ -114,11 +114,8 @@ func writeSubjectsAtHead(t *testing.T) *subjectsRoundTrip {
 		case "on-acme-org":
 			f.wide = pol
 		}
-		b := &policybinding.PolicyBinding{Meta: meta.Metadata{ID: meta.NewID(), Name: name, Owner: lane.owner}, Spec: policybinding.Spec{PolicyID: pol.Meta.ID, AccountIDs: []string{lane.accountID}}}
-		if err := policybinding.NewStore(db).Upsert(ctx, b); err != nil {
-			t.Fatalf("upsert binding %s: %v", name, err)
-		}
-		f.bindings[name] = b.Meta.ID
+		f.bindings[name], f.policies[name] = meta.NewID(), pol.Meta.ID
+		rows = append(rows, policyBindingRow{ID: f.bindings[name], Name: name, PolicyID: pol.Meta.ID, Owner: lane.owner, AccountIDs: []string{lane.accountID}})
 	}
 	keys := key.NewStore(q)
 	for _, k := range []struct {
@@ -138,6 +135,7 @@ func writeSubjectsAtHead(t *testing.T) *subjectsRoundTrip {
 		}
 		*k.id = row.Meta.ID
 	}
+	downToBindings(t, dsn, rows...)
 	return f
 }
 
@@ -202,15 +200,13 @@ func TestMigrateDownAndUpAcrossAccountsAsSubjects(t *testing.T) {
 		"on-team": "team:" + f.team.Meta.ID, "on-project": "project:" + f.project.Meta.ID, "on-indexer": "service:" + f.sa.Meta.ID,
 		"on-alice": "member:project:" + f.project.Meta.ID + ":" + f.alice.ID, "on-acme-org": "",
 	}
-	bindings := policybinding.NewStore(st.Pool())
 	for name, place := range wantPlaces {
-		b, err := bindings.Get(ctx, f.bindings[name])
-		if err != nil || b == nil || len(b.Spec.AccountIDs) != 1 {
-			t.Fatalf("binding %s at head = %+v (err %v), want one account", name, b, err)
+		a := byPlace[place]
+		if place == "" {
+			a = byID[f.provider.Meta.ID]
 		}
-		a := byID[b.Spec.AccountIDs[0]]
-		if a == nil || a.ManagedKey() != place || (place == "" && a.Meta.ID != f.provider.Meta.ID) {
-			t.Errorf("binding %s binds %+v, want the account at %q", name, a, place)
+		if a == nil || a.Spec.PolicyID != f.policies[name] {
+			t.Errorf("binding %s: the account at %q is %+v, want it naming the binding's policy", name, place, a)
 		}
 	}
 	if m := byPlace["member:project:"+f.project.Meta.ID+":"+f.alice.ID]; m == nil || m.Spec.PayloadLogging != account.PayloadLoggingOn {

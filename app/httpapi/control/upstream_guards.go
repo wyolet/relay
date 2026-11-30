@@ -24,8 +24,9 @@ func accountManaged(msg string) error {
 	}
 }
 
-// guardAccount checks the account's host and refuses an owner move that
-// would leave a host key naming an account it may not use. Caller accounts
+// guardAccount checks the account's host and the policy it names, and
+// refuses an owner move that would leave a host key naming an account it
+// may not use. Caller accounts
 // are relay's: none is created through the API, and only a closed member
 // account is deleted; the others go with their team, project, user or
 // service account.
@@ -45,6 +46,9 @@ func guardAccount(d Deps) mutationGuard[account.Account] {
 			return huma.Error400BadRequest("spec.sourceAccountId is set by sharing: POST /accounts/{ref}/shares shares the real account")
 		}
 		if err := refs(d).Account(ctx, incoming); err != nil {
+			return refErr(err)
+		}
+		if err := refs(d).AccountPolicyChange(ctx, existing, incoming); err != nil {
 			return refErr(err)
 		}
 		if action == "create" || existing.Meta.Owner != incoming.Meta.Owner {
@@ -74,6 +78,28 @@ func guardAccount(d Deps) mutationGuard[account.Account] {
 	}
 }
 
+// policyRouteHint names the one route that sets an account's policy.
+const policyRouteHint = "an account's policy is set with PUT /accounts/{ref}/policy; POST and PUT /accounts keep it as stored"
+
+// guardAccountRoute is guardAccount for POST and PUT /accounts, which refuse a spec.policyId other than the stored one with 422; an omitted one was kept as stored by mergeAccountServerFields.
+func guardAccountRoute(d Deps) mutationGuard[account.Account] {
+	guard := guardAccount(d)
+	return func(ctx context.Context, action string, existing, incoming *account.Account) error {
+		if incoming != nil {
+			stored := ""
+			if existing != nil {
+				stored = existing.Spec.PolicyID
+			}
+			if incoming.Spec.PolicyID != stored {
+				return huma.Error422UnprocessableEntity(policyRouteHint, &huma.ErrorDetail{
+					Location: "body.spec.policyId", Message: policyRouteHint, Value: incoming.Spec.PolicyID,
+				})
+			}
+		}
+		return guard(ctx, action, existing, incoming)
+	}
+}
+
 func accountSource(k account.Kind) string {
 	switch k {
 	case account.KindPersonal:
@@ -86,8 +112,11 @@ func accountSource(k account.Kind) string {
 	return string(k)
 }
 
-// mergeAccountServerFields keeps what relay owns on an account through a PUT: the kind, holder, closed mark and the account it was shared from, for a caller account its owner and host (none), which fix its place, and for a shared account its owner and host, which follow the share.
+// mergeAccountServerFields keeps what relay owns on an account through a PUT: the kind, holder, closed mark and the account it was shared from, for a caller account its owner and host (none), which fix its place, and for a shared account its owner and host, which follow the share. An omitted policyId keeps the stored policy, which only PUT /accounts/{ref}/policy changes.
 func mergeAccountServerFields(existing, incoming *account.Account) {
+	if incoming.Spec.PolicyID == "" {
+		incoming.Spec.PolicyID = existing.Spec.PolicyID
+	}
 	incoming.Spec.Kind = existing.Spec.Kind
 	incoming.Spec.Holder = existing.Spec.Holder
 	incoming.Spec.Closed = existing.Spec.Closed

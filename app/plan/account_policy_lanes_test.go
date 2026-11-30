@@ -10,8 +10,8 @@ import (
 	"github.com/wyolet/relay/pkg/meta"
 )
 
-// A project-owned binding on a user's member account there governs that lane only: not the user's personal key, and not the user's lane in another project of the same team.
-func TestBindingOwner_ProjectBindingOnAMemberAccountGovernsThatLane(t *testing.T) {
+// A project's policy on a user's member account there governs that lane only: not the user's personal key, and not the user's lane in another project of the same team.
+func TestAccountPolicy_MemberAccountGovernsThatLane(t *testing.T) {
 	o := newOrg()
 	o.w.Credential(o.host, nil, plantest.System, "sk-system")
 	other := o.w.Project(o.team)
@@ -21,8 +21,7 @@ func TestBindingOwner_ProjectBindingOnAMemberAccountGovernsThatLane(t *testing.T
 	k := o.w.UserKey(u, "sk-alice")
 	pol := o.w.Policy("eval-only-m1", policy.Spec{Models: []string{"prov/m1"}})
 	pol.Meta.Owner = ownedBy(meta.OwnerProject, o.proj.Meta.ID)
-	pb := o.w.BindPolicy(pol, inProject)
-	pb.Meta.Owner = ownedBy(meta.OwnerProject, o.proj.Meta.ID)
+	o.w.BindPolicy(pol, inProject)
 	plans := o.w.Load(t)
 
 	lane := tokenCaller(t, plans, u.ID, o.proj.Meta.ID)
@@ -33,8 +32,8 @@ func TestBindingOwner_ProjectBindingOnAMemberAccountGovernsThatLane(t *testing.T
 	mustRoute(t, tokenCaller(t, plans, u.ID, other.Meta.ID), "m2")
 }
 
-// A team-owned binding on the team's own account governs every lane under the team, and nowhere else.
-func TestBindingOwner_TeamAccountBindingGovernsEveryLaneUnderIt(t *testing.T) {
+// A team's policy on the team's own account governs every lane under the team, and nowhere else.
+func TestAccountPolicy_TeamAccountGovernsEveryLaneUnderIt(t *testing.T) {
 	o := newOrg()
 	o.w.Credential(o.host, nil, plantest.System, "sk-system")
 	sibling := o.w.Project(o.team)
@@ -46,8 +45,7 @@ func TestBindingOwner_TeamAccountBindingGovernsEveryLaneUnderIt(t *testing.T) {
 	k := o.w.UserKey(u, "sk-alice")
 	pol := o.w.Policy("team-only-m1", policy.Spec{Models: []string{"prov/m1"}})
 	pol.Meta.Owner = ownedBy(meta.OwnerTeam, o.team.Meta.ID)
-	pb := o.w.BindPolicy(pol, o.teamAcct())
-	pb.Meta.Owner = ownedBy(meta.OwnerTeam, o.team.Meta.ID)
+	o.w.BindPolicy(pol, o.teamAcct())
 	plans := o.w.Load(t)
 
 	for _, p := range []string{o.proj.Meta.ID, sibling.Meta.ID} {
@@ -58,8 +56,8 @@ func TestBindingOwner_TeamAccountBindingGovernsEveryLaneUnderIt(t *testing.T) {
 	mustRoute(t, keyCaller(t, plans, k), "m2")
 }
 
-// A system-owned binding on a user's personal account governs the personal lane alone.
-func TestBindingOwner_PersonalAccountBindingGovernsThePersonalLane(t *testing.T) {
+// A policy on a user's personal account governs the personal lane alone.
+func TestAccountPolicy_PersonalAccountGovernsThePersonalLane(t *testing.T) {
 	o := newOrg()
 	o.w.Credential(o.host, nil, plantest.System, "sk-system")
 	u := o.w.User()
@@ -73,16 +71,15 @@ func TestBindingOwner_PersonalAccountBindingGovernsThePersonalLane(t *testing.T)
 	mustRoute(t, tokenCaller(t, plans, u.ID, o.proj.Meta.ID), "m2")
 }
 
-// A tier preset is a host-owned policy any binding may use: a team binds it to the team's provider account and it narrows that account's credentials.
-func TestBindingOwner_HostOwnedTierPresetBoundByTeamToItsAccount(t *testing.T) {
+// A tier preset is a host-owned policy any account may name: the team's provider account names it and it narrows that account's credentials.
+func TestAccountPolicy_HostOwnedTierPresetOnATeamsProviderAccount(t *testing.T) {
 	o := newOrg()
 	acct := o.w.Account(o.host)
 	acct.Meta.Owner = ownedBy(meta.OwnerTeam, o.team.Meta.ID)
 	o.w.Credential(o.host, acct, ownedBy(meta.OwnerTeam, o.team.Meta.ID), "sk-team")
 	tier := o.w.Policy("tier-1", policy.Spec{Models: []string{"prov/m1"}})
 	tier.Meta.Owner = ownedBy(meta.OwnerHost, o.host.Meta.ID)
-	pb := o.w.BindPolicy(tier, acct)
-	pb.Meta.Owner = ownedBy(meta.OwnerTeam, o.team.Meta.ID)
+	o.w.BindPolicy(tier, acct)
 	cp := keyCaller(t, o.w.Load(t), o.saKey)
 
 	mustRoute(t, cp, "m1")

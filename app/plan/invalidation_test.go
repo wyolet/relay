@@ -106,12 +106,12 @@ func TestInvalidation_CallerPolicyEditRebuildsItsTeamOnly(t *testing.T) {
 	}
 }
 
-func TestInvalidation_BindingChangeRebuildsItsSubjectOnly(t *testing.T) {
+func TestInvalidation_AccountPolicyChangeRebuildsItsSubjectOnly(t *testing.T) {
 	l := newLadder(t)
 	before := l.snap()
 	p := l.w.policy("project-one", policy.Spec{Models: []string{"acme/m1"}})
 	apply(l.h, p)
-	apply(l.h, l.w.bindPolicy(p, l.w.projectAccount(l.proj)))
+	setPolicy(l.h, p, l.w.projectAccount(l.proj))
 	l.rebuilt(t, before, [3]bool{true, false, false})
 }
 

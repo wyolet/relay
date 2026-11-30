@@ -142,10 +142,18 @@ func (ls *ladderStack) create(t *testing.T, plural, body string) string {
 	return row.Metadata.ID
 }
 
-// bindToUser binds policyID to the stack's user's personal account, the key's lane, from the system scope.
-func (ls *ladderStack) bindToUser(t *testing.T, name, policyID string) {
+// bindToUser sets policyID on the stack's user's personal account, the key's lane.
+func (ls *ladderStack) bindToUser(t *testing.T, policyID string) {
 	t.Helper()
-	ls.create(t, "policy-bindings", `{"metadata":{"name":"`+name+`","owner":{"kind":"system"}},"spec":{"policyId":"`+policyID+`","accountIds":["`+ls.accountAt(t, "personal:"+ls.userID)+`"]}}`)
+	ls.setPolicy(t, ls.accountAt(t, "personal:"+ls.userID), policyID)
+}
+
+// setPolicy sets policyID on the account through PUT /api/accounts/{ref}/policy.
+func (ls *ladderStack) setPolicy(t *testing.T, accountID, policyID string) {
+	t.Helper()
+	if code, raw := ls.adminDo(http.MethodPut, "/api/accounts/"+accountID+"/policy", setPolicyBody(policyID)); code != http.StatusOK {
+		t.Fatalf("PUT /api/accounts/%s/policy = %d: %s", accountID, code, raw)
+	}
 }
 
 func (ls *ladderStack) chat(t *testing.T) (int, http.Header, []byte) {
@@ -245,7 +253,7 @@ func TestIntegration_DeletingALinkedBudgetReportsAndLiftsTheCap(t *testing.T) {
 	ls := newLadderStack(t)
 	budgetID := ls.create(t, "budgets", `{"metadata":{"name":"ladder-budget"},"spec":{"amountUsd":"1"}}`)
 	policyID := ls.create(t, "policies", `{"metadata":{"name":"ladder-budgeted"},"spec":{"budgets":[{"budgetId":"`+budgetID+`"}]}}`)
-	ls.bindToUser(t, "ladder-budgeted-user", policyID)
+	ls.bindToUser(t, policyID)
 	ls.sync(t)
 
 	if code, _, raw := ls.chat(t); code != http.StatusOK {
@@ -273,7 +281,7 @@ func TestIntegration_DeletingALinkedRateLimitReportsAndLiftsTheCap(t *testing.T)
 	rlID := ls.create(t, "rate-limits", `{"metadata":{"name":"ladder-one-an-hour"},"spec":{"rules":[{"meter":"requests","amount":1,"window":3600,"strategy":"fixed-window"}]}}`)
 	budgetID := ls.create(t, "budgets", `{"metadata":{"name":"ladder-roomy"},"spec":{"amountUsd":"1000"}}`)
 	policyID := ls.create(t, "policies", `{"metadata":{"name":"ladder-limited"},"spec":{"rateLimits":[{"rateLimitId":"`+rlID+`"}],"budgets":[{"budgetId":"`+budgetID+`"}]}}`)
-	ls.bindToUser(t, "ladder-limited-user", policyID)
+	ls.bindToUser(t, policyID)
 	ls.sync(t)
 
 	if code, _, raw := ls.chat(t); code != http.StatusOK {
@@ -306,7 +314,7 @@ func TestIntegration_DeletingALinkedPoolNarrowsNeverWidens(t *testing.T) {
 	pooled := ls.credential(t, "ladder-pooled-key")
 	poolID := ls.create(t, "pools", `{"metadata":{"name":"ladder-pool"},"spec":{"hostId":"`+ls.hostID+`","credentialIds":["`+ls.credentialID(t, "ladder-pooled-key")+`"]}}`)
 	policyID := ls.create(t, "policies", `{"metadata":{"name":"ladder-pooled"},"spec":{"poolIds":["`+poolID+`"]}}`)
-	ls.bindToUser(t, "ladder-pooled-user", policyID)
+	ls.bindToUser(t, policyID)
 	ls.sync(t)
 
 	if code, _, raw := ls.chat(t); code != http.StatusOK || ls.lastUsed() != pooled {
@@ -332,7 +340,7 @@ func TestIntegration_DeletingAPooledCredentialNarrows(t *testing.T) {
 	a, b := ls.credentialID(t, "ladder-direct-a"), ls.credentialID(t, "ladder-direct-b")
 	poolID := ls.create(t, "pools", `{"metadata":{"name":"ladder-direct-pool"},"spec":{"hostId":"`+ls.hostID+`","credentialIds":["`+a+`","`+b+`"]}}`)
 	policyID := ls.create(t, "policies", `{"metadata":{"name":"ladder-direct"},"spec":{"poolIds":["`+poolID+`"]}}`)
-	ls.bindToUser(t, "ladder-direct-user", policyID)
+	ls.bindToUser(t, policyID)
 	ls.sync(t)
 
 	code, raw := ls.adminDo(http.MethodDelete, "/api/host-keys/by-id/"+a, "")
@@ -347,31 +355,23 @@ func TestIntegration_DeletingAPooledCredentialNarrows(t *testing.T) {
 	}
 }
 
-// An account holds at most one policy: a second binding naming the same account is refused on save.
-func TestIntegration_SecondBindingOnOneAccountIsRefused(t *testing.T) {
+// An account names one policy: setting a second replaces the first.
+func TestIntegration_SecondPolicyOnOneAccountReplacesTheFirst(t *testing.T) {
 	t.Parallel()
 	ls := newLadderStack(t)
 	first := ls.create(t, "policies", `{"metadata":{"name":"ladder-first"},"spec":{}}`)
 	second := ls.create(t, "policies", `{"metadata":{"name":"ladder-second"},"spec":{}}`)
-	ls.bindToUser(t, "ladder-first-user", first)
 	personal := ls.accountAt(t, "personal:"+ls.userID)
-	code, raw := ls.adminDo(http.MethodPost, "/api/policy-bindings", `{"metadata":{"name":"ladder-second-user","owner":{"kind":"system"}},"spec":{"policyId":"`+second+`","accountIds":["`+personal+`"]}}`)
-	if code != http.StatusConflict {
-		t.Fatalf("second binding on the personal account = %d %s, want 409", code, raw)
-	}
-
-	teamID := ls.mkTeam(t, "ladder-dup-team")
-	team := ls.accountAt(t, "team:"+teamID)
-	if code, raw := ls.adminDo(http.MethodPost, "/api/policy-bindings", `{"metadata":{"name":"ladder-team-a","owner":{"kind":"system"}},"spec":{"policyId":"`+first+`","accountIds":["`+team+`"]}}`); code != http.StatusCreated {
-		t.Fatalf("first binding on the team account = %d %s", code, raw)
-	}
-	if code, raw := ls.adminDo(http.MethodPost, "/api/policy-bindings", `{"metadata":{"name":"ladder-team-b","owner":{"kind":"team","id":"`+teamID+`"}},"spec":{"policyId":"`+second+`","accountIds":["`+team+`"]}}`); code != http.StatusConflict {
-		t.Fatalf("second binding on the team account = %d %s, want 409", code, raw)
+	ls.setPolicy(t, personal, first)
+	ls.setPolicy(t, personal, second)
+	got, err := ls.stores.Account.Get(context.Background(), personal)
+	if err != nil || got == nil || got.Spec.PolicyID != second {
+		t.Fatalf("personal account = %+v, %v; want it naming the second policy", got, err)
 	}
 }
 
-// A team binds a host-owned tier preset to its own provider account and not to another team's or the system's; the system binds any.
-func TestIntegration_BindingOwnersForProviderAccounts(t *testing.T) {
+// A host's tier preset goes on any provider account, a team's, another team's or the system's.
+func TestIntegration_TierPresetOnProviderAccounts(t *testing.T) {
 	t.Parallel()
 	ls := newLadderStack(t)
 	teamID := ls.mkTeam(t, "ladder-owners-team")
@@ -384,22 +384,8 @@ func TestIntegration_BindingOwnersForProviderAccounts(t *testing.T) {
 	mustUpsert(t, ls.stores.Account.Upsert(context.Background(), systemOrg), "account")
 	systemAccount := systemOrg.Meta.ID
 	preset := ls.create(t, "policies", `{"metadata":{"name":"ladder-tier-1","owner":{"kind":"host","id":"`+ls.hostID+`"}},"spec":{"models":["ladder-prov/ladder-model"]}}`)
-	binding := func(name, owner, accountID string) string {
-		return `{"metadata":{"name":"` + name + `","owner":` + owner + `},"spec":{"policyId":"` + preset + `","accountIds":["` + accountID + `"]}}`
-	}
-
-	for _, tc := range []struct {
-		name, body string
-		want       int
-	}{
-		{"a team binding naming a system account", binding("ladder-team-system", ownTeam, systemAccount), http.StatusBadRequest},
-		{"a team binding naming another team's account", binding("ladder-team-foreign", ownTeam, otherAccount), http.StatusBadRequest},
-		{"a team binds a tier preset to its own account", binding("ladder-team-tier", ownTeam, accountID), http.StatusCreated},
-		{"the system binds another team's account", binding("ladder-system-foreign", `{"kind":"system"}`, otherAccount), http.StatusCreated},
-	} {
-		if code, raw := ls.adminDo(http.MethodPost, "/api/policy-bindings", tc.body); code != tc.want {
-			t.Errorf("%s = %d %s, want %d", tc.name, code, raw, tc.want)
-		}
+	for _, id := range []string{accountID, otherAccount, systemAccount} {
+		ls.setPolicy(t, id, preset)
 	}
 }
 

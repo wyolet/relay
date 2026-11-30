@@ -15,7 +15,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"slices"
 
 	"github.com/wyolet/relay/app/account"
 	"github.com/wyolet/relay/app/actor"
@@ -24,7 +23,6 @@ import (
 	"github.com/wyolet/relay/app/group"
 	"github.com/wyolet/relay/app/hostkey"
 	"github.com/wyolet/relay/app/key"
-	"github.com/wyolet/relay/app/policybinding"
 	"github.com/wyolet/relay/app/pool"
 	"github.com/wyolet/relay/app/project"
 	"github.com/wyolet/relay/app/role"
@@ -79,19 +77,18 @@ type Lookup struct {
 	ServiceAccount func(ctx context.Context, id string) *serviceaccount.ServiceAccount
 	// RoleBindingsFor returns the stored bindings naming a role.
 	RoleBindingsFor func(ctx context.Context, roleID string) ([]*rolebinding.RoleBinding, error)
-	// RoleBindings and PolicyBindings return every stored binding.
-	RoleBindings   func(ctx context.Context) ([]*rolebinding.RoleBinding, error)
-	PolicyBindings func(ctx context.Context) ([]*policybinding.PolicyBinding, error)
-	// PolicyBindingsFor returns the bindings using a policy.
-	PolicyBindingsFor func(ctx context.Context, policyID string) ([]*policybinding.PolicyBinding, error)
+	// RoleBindings returns every stored role binding.
+	RoleBindings func(ctx context.Context) ([]*rolebinding.RoleBinding, error)
+	// AccountsWithPolicy returns the accounts naming a policy.
+	AccountsWithPolicy func(ctx context.Context, policyID string) ([]*account.Account, error)
 	// MissingUsers returns the ids that name no user.
 	MissingUsers func(ctx context.Context, ids []string) ([]string, error)
 	// UserVisible reports whether the caller may see the user, for a share with one; nil sees every user.
 	UserVisible func(ctx context.Context, id string) bool
 	// DefaultAccount returns the id of a principal's own account (a service account's account, a user's personal account), making it on first use.
 	DefaultAccount func(ctx context.Context, p key.Principal) (string, error)
-	// UserMayBindIn reports whether a user may manage policy bindings in a team or project scope.
-	UserMayBindIn func(ctx context.Context, userID string, scope meta.Owner) (bool, error)
+	// UserMayUpdateAccountsIn reports whether a user may update accounts in a team or project scope.
+	UserMayUpdateAccountsIn func(ctx context.Context, userID string, scope meta.Owner) (bool, error)
 	// UserName returns a user's username for refusal wording, empty when unknown.
 	UserName func(ctx context.Context, userID string) string
 	// PersonalAccountOff reports whether a user's personal account is turned off, with the username for refusal wording; nil treats every user's as on.
@@ -456,7 +453,7 @@ func (c Checker) Group(ctx context.Context, g *group.Group) error {
 	return nil
 }
 
-// Policy checks the pools, rate limits and budgets a policy draws on, and that every binding using it may use its pools.
+// Policy checks the pools, rate limits and budgets a policy draws on, and that every account naming it may use its pools.
 func (c Checker) Policy(ctx context.Context, p *policy.Policy) error {
 	if err := c.linksOnPolicy(ctx, p); err != nil {
 		return err
@@ -487,7 +484,7 @@ func PolicyLinks(p *policy.Policy) map[string]bool {
 	return out
 }
 
-// Account checks the host a provider account is held at and, for a shared account, its real account and receiver. Caller accounts are made with their team, project, user, service account or membership, never written as new rows.
+// Account checks the host a provider account is held at and, for a shared account, its real account and receiver. Caller accounts are made with their team, project, user, service account or membership, never written as new rows. The policy the account names is AccountPolicy's.
 func (c Checker) Account(ctx context.Context, a *account.Account) error {
 	if !a.IsProvider() {
 		return nil
@@ -697,57 +694,6 @@ func (c Checker) Role(ctx context.Context, r *role.Role) error {
 	for _, rb := range bindings {
 		if err := authz.CheckGrant(ctx, c.Authz, r, rb.Spec.Scope); err != nil {
 			return forbidden(err)
-		}
-	}
-	return nil
-}
-
-// PolicyBinding checks the owning scope, the policy, and the accounts, each of which must sit inside that scope and be held by no other binding.
-func (c Checker) PolicyBinding(ctx context.Context, pb *policybinding.PolicyBinding) error {
-	if err := c.ownerScopeRef(ctx, pb.Meta.Owner); err != nil {
-		return err
-	}
-	if err := c.BindablePolicy(ctx, pb.Spec.PolicyID, pb.Meta.Owner); err != nil {
-		return err
-	}
-	if err := c.accountsInScope(ctx, pb); err != nil {
-		return err
-	}
-	return c.accountsUnbound(ctx, pb)
-}
-
-// CodeDuplicateBinding is the error code of a binding naming an account another binding already holds.
-const CodeDuplicateBinding = "duplicate_binding"
-
-// accountsUnbound refuses an account another binding already holds: an account has one policy, with no priority between two.
-func (c Checker) accountsUnbound(ctx context.Context, pb *policybinding.PolicyBinding) error {
-	if c.Rows.PolicyBindings == nil || len(pb.Spec.AccountIDs) == 0 {
-		return nil
-	}
-	all, err := c.Rows.PolicyBindings(ctx)
-	if err != nil {
-		return &Error{Status: http.StatusInternalServerError, Msg: err.Error(), Err: err}
-	}
-	for _, other := range all {
-		if other.Meta.ID == pb.Meta.ID {
-			continue
-		}
-		for _, held := range other.Spec.AccountIDs {
-			if !slices.Contains(pb.Spec.AccountIDs, held) {
-				continue
-			}
-			by := "another policy binding"
-			if Visible(ctx, c.Authz, "policy-binding", other.Meta.ID, other.Meta.Owner) {
-				by = fmt.Sprintf("policy binding %q", label(other.Meta))
-			}
-			what := "account " + held
-			if c.Rows.Account != nil {
-				if a := c.Rows.Account(ctx, held); a != nil {
-					what = c.rowText(ctx, "account", a.Meta)
-				}
-			}
-			return &Error{Status: http.StatusConflict, Code: CodeDuplicateBinding, Msg: fmt.Sprintf(
-				"%s is already bound by %s: an account is bound to one policy. Remove it from that binding first, or edit that binding instead.", what, by)}
 		}
 	}
 	return nil

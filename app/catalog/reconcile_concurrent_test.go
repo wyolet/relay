@@ -53,7 +53,6 @@ type raceWorld struct {
 	grp     *group.Group
 	sa      *serviceaccount.ServiceAccount
 	rbs     rbList
-	pbs     pbList
 	userIDs []string
 }
 
@@ -77,8 +76,7 @@ func newRaceWorld(t *testing.T) *raceWorld {
 	c := New(provs, hosts, allPols, models, keys, rls, rks, rcList{}, bnds)
 	c.UseTenancy(teamList{f.team}, projList{f.live, f.disabled}, saList{sa}, grpList{grp},
 		roleList{f.role},
-		rbList{f.global, f.teamWide, f.inProject, f.onDead},
-		pbList{f.low, f.highA, f.noPol, f.onDeadP})
+		rbList{f.global, f.teamWide, f.inProject, f.onDead})
 	users := []string{meta.NewID(), meta.NewID(), meta.NewID()}
 	c.UseTokenVersions(raceVersionList{users[0]: 1, users[1]: 2, users[2]: 3})
 	must(t, c.Reload(context.Background()))
@@ -86,7 +84,6 @@ func newRaceWorld(t *testing.T) *raceWorld {
 		cat: c, models: models, keys: keys, pols: allPols, rks: rks,
 		team: f.team, live: f.live, dead: f.disabled, role: f.role, grp: grp, sa: sa,
 		rbs:     rbList{f.global, f.teamWide, f.inProject, f.onDead},
-		pbs:     pbList{f.low, f.highA, f.noPol, f.onDeadP},
 		userIDs: users,
 	}
 }
@@ -136,13 +133,6 @@ func (w *raceWorld) events() []func() error {
 			return c.ApplyRoleBindingUpsert(&cp)
 		}, func() error { return c.ApplyRoleBindingDelete(b.Meta.ID) })
 	}
-	for _, b := range w.pbs {
-		add(func() error {
-			cp := *b
-			cp.Spec.AccountIDs = []string{meta.NewID()}
-			return c.ApplyPolicyBindingUpsert(&cp)
-		}, func() error { return c.ApplyPolicyBindingDelete(b.Meta.ID) })
-	}
 	add(func() error { cp := *w.role; cp.Spec.Enabled = &on; return c.ApplyRoleUpsert(&cp) },
 		// Whole-snapshot republishes racing the incremental ones.
 		func() error { return c.Reload(context.Background()) },
@@ -157,7 +147,7 @@ func (w *raceWorld) readAccessors(s *Snapshot) int {
 	n := 0
 	n += len(s.AllModels()) + len(s.AllPolicies()) + len(s.AllKeys()) + len(s.AllHostKeys())
 	n += len(s.AllTeams()) + len(s.AllProjects()) + len(s.AllServiceAccounts()) + len(s.AllGroups())
-	n += len(s.AllRoles()) + len(s.AllRoleBindings()) + len(s.AllPolicyBindings())
+	n += len(s.AllRoles()) + len(s.AllRoleBindings())
 	n += len(s.EnabledModels()) + len(s.EnabledHosts()) + len(s.AllBindings())
 	for _, m := range w.models {
 		n += len(s.BindingsForModel(m.Meta.ID))
@@ -177,7 +167,6 @@ func (w *raceWorld) readAccessors(s *Snapshot) int {
 		}
 	}
 	n += len(s.ProjectsInTeam(w.team.Meta.ID))
-	n += len(s.PolicyBindingsForProject(w.live.Meta.ID))
 	for _, u := range w.userIDs {
 		n += len(s.GroupsForUser(u)) + len(s.KeyHashesForUser(u))
 		if v, ok := s.TokenVersion(u); ok {

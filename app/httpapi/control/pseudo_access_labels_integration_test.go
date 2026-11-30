@@ -45,7 +45,7 @@ func TestPseudoAccess_LabelledPoolNotDeletable(t *testing.T) {
 	w := newPolicyStepWorld(t)
 	own := w.labelledFor(t, w.projTwoOwn.Meta.ID, w.owner)
 	p := w.policy(t, "two-app-own", w.owner, policy.Spec{PoolIDs: []string{own.Meta.ID}})
-	w.bind(t, p, w.owner, w.projTwoOwn)
+	w.usePolicy(t, p, w.projTwoOwn)
 	w.loadPlans(t)
 	*w.denied = "pools.delete"
 	defer func() { *w.denied = "" }()
@@ -63,7 +63,7 @@ func TestPseudoAccess_LabelledPoolNotDeletable(t *testing.T) {
 func TestPseudoAccess_LabelledPoolLinkedElsewhere(t *testing.T) {
 	w := newPolicyStepWorld(t)
 	shared := w.labelledFor(t, w.projTwoOwn.Meta.ID, w.owner)
-	w.bind(t, w.policy(t, "two-app-own", w.owner, policy.Spec{PoolIDs: []string{shared.Meta.ID}}), w.owner, w.projTwoOwn)
+	w.usePolicy(t, w.policy(t, "two-app-own", w.owner, policy.Spec{PoolIDs: []string{shared.Meta.ID}}), w.projTwoOwn)
 	w.policy(t, "two-other", w.two, policy.Spec{PoolIDs: []string{shared.Meta.ID}})
 	w.loadPlans(t)
 	tgt := target("project", w.projTwo.Meta.ID)

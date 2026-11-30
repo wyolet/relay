@@ -8,7 +8,6 @@ import (
 	"github.com/wyolet/relay/app/account"
 	"github.com/wyolet/relay/app/hostkey"
 	"github.com/wyolet/relay/app/key"
-	"github.com/wyolet/relay/app/policybinding"
 	"github.com/wyolet/relay/app/pool"
 	"github.com/wyolet/relay/app/project"
 	"github.com/wyolet/relay/app/serviceaccount"
@@ -167,7 +166,7 @@ func BenchmarkPlans(b *testing.B) {
 	})
 }
 
-// BenchmarkCheck measures one plan check of an agent's rows (service account, lane, pool, policy, binding, key) over 2k models on 4k bindings, 500 credentials, 300 service accounts with a key each. Run with a short fixed -benchtime: each check builds every plan.
+// BenchmarkCheck measures one plan check of an agent's rows (service account, lane naming its policy, pool, policy, key) over 2k models on 4k bindings, 500 credentials, 300 service accounts with a key each. Run with a short fixed -benchtime: each check builds every plan.
 func BenchmarkCheck(b *testing.B) {
 	w := &world{}
 	var provs []*provider.Provider
@@ -220,9 +219,9 @@ func BenchmarkCheck(b *testing.B) {
 	lane.Meta.ID = meta.NewID()
 	agentPool := &pool.Pool{Meta: md("agent-pool-"+seq(), scope), Spec: pool.Spec{HostID: hosts[0].Meta.ID, AccountIDs: []string{accounts[0].Meta.ID}}}
 	pol := &policy.Policy{Meta: md("agent-policy-"+seq(), scope), Spec: policy.Spec{PoolIDs: []string{agentPool.Meta.ID}, Models: []string{"prov-0"}}}
-	pb := &policybinding.PolicyBinding{Meta: md("agent-pb-"+seq(), scope), Spec: policybinding.Spec{PolicyID: pol.Meta.ID, AccountIDs: []string{lane.Meta.ID}}}
+	lane.Spec.PolicyID = pol.Meta.ID
 	k := &key.Key{Meta: md("agent-key-"+seq(), scope), Spec: key.Spec{Principal: key.Principal{Kind: key.PrincipalServiceAccount, ID: sa.Meta.ID}, AccountID: lane.Meta.ID, KeyHash: keyHash("agent")}}
-	rows := []any{sa, lane, agentPool, pol, pb, k}
+	rows := []any{sa, lane, agentPool, pol, k}
 
 	c := NewCheck(false, time.Minute)
 	for b.Loop() {

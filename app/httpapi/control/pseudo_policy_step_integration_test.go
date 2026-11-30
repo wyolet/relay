@@ -11,7 +11,6 @@ import (
 
 	"github.com/wyolet/relay/app/account"
 	"github.com/wyolet/relay/app/plan"
-	"github.com/wyolet/relay/app/policybinding"
 	"github.com/wyolet/relay/app/pool"
 	"github.com/wyolet/relay/app/pseudo"
 	"github.com/wyolet/relay/pkg/adapters"
@@ -95,14 +94,13 @@ func (w *policyStepWorld) stored(t *testing.T, p *policy.Policy) *policy.Policy 
 	return got
 }
 
-func (w *policyStepWorld) bind(t *testing.T, p *policy.Policy, owner meta.Owner, accounts ...*account.Account) *policybinding.PolicyBinding {
+// usePolicy makes each of the accounts name p.
+func (w *policyStepWorld) usePolicy(t *testing.T, p *policy.Policy, accounts ...*account.Account) {
 	t.Helper()
-	b := &policybinding.PolicyBinding{Meta: meta.Metadata{ID: ids.New(), Name: p.Meta.Name + "-binding-" + ids.New()[30:], Owner: owner}, Spec: policybinding.Spec{PolicyID: p.Meta.ID}}
 	for _, a := range accounts {
-		b.Spec.AccountIDs = append(b.Spec.AccountIDs, a.Meta.ID)
+		must(t, "account policy", w.stores.Account.SetPolicy(t.Context(), a.Meta.ID, p.Meta.ID))
+		a.Spec.PolicyID = p.Meta.ID
 	}
-	must(t, "binding", w.stores.PolicyBinding.Upsert(t.Context(), b))
-	return b
 }
 
 func target(kind, id string) map[string]string { return map[string]string{"kind": kind, "id": id} }
@@ -154,14 +152,14 @@ func (w *policyStepWorld) reach(t *testing.T, id string) string {
 	return string(raw)
 }
 
-// heldPolicy is the policy the binding holding the account uses; nil when none holds it.
+// heldPolicy is the policy the account names; nil when it names none.
 func (w *policyStepWorld) heldPolicy(t *testing.T, accountID string) *policy.Policy {
 	t.Helper()
-	b := w.holdingOf(t, accountID)
-	if b == nil {
+	id := w.policyIDOf(t, accountID)
+	if id == "" {
 		return nil
 	}
-	p, err := w.stores.Policy.Get(t.Context(), b.Spec.PolicyID)
+	p, err := w.stores.Policy.Get(t.Context(), id)
 	must(t, "policy", err)
 	return p
 }

@@ -34,7 +34,7 @@ Team, project, personal, member and service accounts are made by Relay, not crea
 
 The name is set once. Renaming the team, project, user or service account later leaves the account's name as it was. An update may change the account's name, display name and [`payloadLogging`](#payload-logging); its owner, holder and kind stay.
 
-These accounts appear about a second after the row they stand for: every pod runs a writer that creates the accounts the published configuration calls for, and pods racing on one account converge on one row. A client that creates a team through the API and binds a policy to its account right away should read the account first, for example `GET /api/accounts?kind=team&owner_id=<team id>`. [`relay apply`](/concepts/gitops) needs no wait: a bundle that declares a team and a binding naming `team-<team>` creates the account before the binding.
+These accounts appear about a second after the row they stand for: every pod runs a writer that creates the accounts the published configuration calls for, and pods racing on one account converge on one row. A client that creates a team through the API and sets a policy on its account right away should read the account first, for example `GET /api/accounts?kind=team&owner_id=<team id>`. [`relay apply`](/concepts/gitops) needs no wait: a bundle that declares a team and an `Account` document named `team-<team>` with `spec.policy` creates the account, then sets its policy.
 
 They are deleted with the team, project, user or service account they stand for. Deleting one on its own answers `409` with the code `account_managed`, except a closed member account.
 

@@ -30,7 +30,7 @@ spec:
   baseURL: https://rt.invalid
 `
 
-// linkedBundle exercises every link a v1alpha3 document can carry: pools (with order), accounts, rate limits with and without a model scope or the shared mark, budgets, and bindings on a caller account the same bundle makes and on a provider account.
+// linkedBundle exercises every link a v1alpha3 document can carry: pools (with order), accounts, rate limits with and without a model scope or the shared mark, budgets, and the policy of a caller account the same bundle makes and of a provider account.
 func linkedBundle(envA, envB string) string {
 	return linkedCatalog + `---
 apiVersion: relay.wyolet.dev/v1alpha3
@@ -61,6 +61,7 @@ metadata:
 spec:
   host: rt-host
   orgId: org-rt
+  policy: rt-tier
 ---
 apiVersion: relay.wyolet.dev/v1alpha3
 kind: HostKey
@@ -137,27 +138,16 @@ spec:
       models: [rt-prov/rt-model]
 ---
 apiVersion: relay.wyolet.dev/v1alpha3
-kind: PolicyBinding
+kind: Account
 metadata:
-  name: rt-caller-binding
-  owner: {kind: project, name: rt-project}
+  name: sa-rt-sa
 spec:
   policy: rt-caller
-  accounts: [sa-rt-sa]
----
-apiVersion: relay.wyolet.dev/v1alpha3
-kind: PolicyBinding
-metadata:
-  name: rt-tier-binding
-  owner: {kind: project, name: rt-project}
-spec:
-  policy: rt-tier
-  accounts: [rt-org]
 `
 }
 
 // linkKinds are the kinds whose specs carry links.
-var linkKinds = map[string]bool{"Account": true, "HostKey": true, "Pool": true, "Budget": true, "RateLimit": true, "Policy": true, "PolicyBinding": true}
+var linkKinds = map[string]bool{"Account": true, "HostKey": true, "Pool": true, "Budget": true, "RateLimit": true, "Policy": true}
 
 // exportedSpecs returns each linking document's spec and owner by kind/name, from a stack's export.
 func exportedSpecs(t *testing.T, st *stack) (map[string]any, string) {
@@ -184,7 +174,7 @@ func exportedSpecs(t *testing.T, st *stack) (map[string]any, string) {
 		if err != nil {
 			t.Fatalf("decode export: %v\n%s", err, body)
 		}
-		if linkKinds[doc.Kind] && strings.HasPrefix(doc.Metadata.Name, "rt-") {
+		if linkKinds[doc.Kind] && (strings.HasPrefix(doc.Metadata.Name, "rt-") || doc.Metadata.Name == "sa-rt-sa") {
 			out[doc.Kind+"/"+doc.Metadata.Name] = map[string]any{"owner": doc.Metadata.Owner, "spec": doc.Spec}
 		}
 	}
@@ -207,8 +197,8 @@ func TestIntegration_ManifestExportApplyKeepsEveryLink(t *testing.T) {
 		t.Fatalf("apply bundle = %d %s", code, raw)
 	}
 	want, text := exportedSpecs(t, first)
-	if len(want) != 10 {
-		t.Fatalf("export holds %d linking documents, want 10:\n%s", len(want), text)
+	if len(want) != 9 {
+		t.Fatalf("export holds %d linking documents, want 9:\n%s", len(want), text)
 	}
 	field := func(doc, name string) any {
 		return want[doc].(map[string]any)["spec"].(map[string]any)[name]
@@ -227,8 +217,8 @@ func TestIntegration_ManifestExportApplyKeepsEveryLink(t *testing.T) {
 		{"HostKey/rt-key-a", "account", "rt-org"},
 		{"Budget/rt-budget", "period", "week"},
 		{"Budget/rt-budget", "mode", "alert"},
-		{"PolicyBinding/rt-caller-binding", "accounts", []any{"sa-rt-sa"}},
-		{"PolicyBinding/rt-tier-binding", "accounts", []any{"rt-org"}},
+		{"Account/sa-rt-sa", "policy", "rt-caller"},
+		{"Account/rt-org", "policy", "rt-tier"},
 	} {
 		if got := field(tc.doc, tc.field); !reflect.DeepEqual(got, tc.want) {
 			t.Errorf("exported %s spec.%s = %#v, want %#v", tc.doc, tc.field, got, tc.want)

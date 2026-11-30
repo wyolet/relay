@@ -10,7 +10,6 @@ import (
 	"github.com/wyolet/relay/app/budget"
 	"github.com/wyolet/relay/app/hostkey"
 	"github.com/wyolet/relay/app/key"
-	"github.com/wyolet/relay/app/policybinding"
 	"github.com/wyolet/relay/app/pool"
 	"github.com/wyolet/relay/app/serviceaccount"
 	"github.com/wyolet/relay/pkg/catalogkind/policy"
@@ -30,7 +29,6 @@ func dependentRows() Rows {
 		r.Policies = append(r.Policies, &policy.Policy{Meta: m("policy")})
 		r.HostKeys = append(r.HostKeys, &hostkey.HostKey{Meta: m("hostkey")})
 		r.RateLimits = append(r.RateLimits, &ratelimit.RateLimit{Meta: m("ratelimit")})
-		r.PolicyBindings = append(r.PolicyBindings, &policybinding.PolicyBinding{Meta: m("binding")})
 		r.Pools = append(r.Pools, &pool.Pool{Meta: m("pool")})
 		r.Budgets = append(r.Budgets, &budget.Budget{Meta: m("budget")})
 		r.Accounts = append(r.Accounts,
@@ -55,7 +53,7 @@ func TestDependents(t *testing.T) {
 		{Meta: meta.Metadata{ID: "p", Name: "p"}, Spec: Spec{TeamID: "t"}},
 		{Meta: meta.Metadata{ID: "other", Name: "other"}, Spec: Spec{TeamID: "t-2"}},
 	}
-	ofProject := "ServiceAccount/sa-p Key/key-p Policy/policy-p HostKey/hostkey-p RateLimit/ratelimit-p Account/provider-p Key/lane-p Pool/pool-p Budget/budget-p PolicyBinding/binding-p"
+	ofProject := "ServiceAccount/sa-p Key/key-p Policy/policy-p HostKey/hostkey-p RateLimit/ratelimit-p Account/provider-p Key/lane-p Pool/pool-p Budget/budget-p"
 	for _, tc := range []struct {
 		name       string
 		run        func(Gone, Visible) ([]string, int)
@@ -67,20 +65,20 @@ func TestDependents(t *testing.T) {
 		{"project", func(g Gone, v Visible) ([]string, int) { return r.Dependents("p", g, v) }, nil, nil, ofProject, 0},
 		{"project, rows going in the same operation", func(g Gone, v Visible) ([]string, int) { return r.Dependents("p", g, v) },
 			func(kind, id string) bool { return kind == "Key" || id == "pool-p" }, nil,
-			"ServiceAccount/sa-p Policy/policy-p HostKey/hostkey-p RateLimit/ratelimit-p Account/provider-p Budget/budget-p PolicyBinding/binding-p", 0},
+			"ServiceAccount/sa-p Policy/policy-p HostKey/hostkey-p RateLimit/ratelimit-p Account/provider-p Budget/budget-p", 0},
 		{"project, rows the caller cannot see", func(g Gone, v Visible) ([]string, int) { return r.Dependents("p", g, v) },
 			nil, func(kind string, m meta.Metadata) bool { return kind == "Key" || m.ID == "pool-p" },
-			"Key/key-p Key/lane-p Pool/pool-p", 7},
+			"Key/key-p Key/lane-p Pool/pool-p", 6},
 		{"project, a hidden row that is going is not counted", func(g Gone, v Visible) ([]string, int) { return r.Dependents("p", g, v) },
 			func(kind, _ string) bool { return kind != "Budget" }, func(string, meta.Metadata) bool { return false }, "", 1},
 		{"a project with nothing under it", func(g Gone, v Visible) ([]string, int) { return r.Dependents("empty", g, v) }, nil, nil, "", 0},
 		{"team", func(g Gone, v Visible) ([]string, int) { return r.TeamDependents("t", projects, g, v) }, nil, nil,
-			"Project/p ServiceAccount/sa-t Policy/policy-t HostKey/hostkey-t RateLimit/ratelimit-t Account/provider-t Key/lane-t Pool/pool-t Budget/budget-t PolicyBinding/binding-t", 0},
+			"Project/p ServiceAccount/sa-t Policy/policy-t HostKey/hostkey-t RateLimit/ratelimit-t Account/provider-t Key/lane-t Pool/pool-t Budget/budget-t", 0},
 		{"team, its service account going in the same operation", func(g Gone, v Visible) ([]string, int) { return r.TeamDependents("t", projects, g, v) },
 			func(kind, id string) bool { return kind == "ServiceAccount" && id == "sa-t" }, nil,
-			"Project/p Policy/policy-t HostKey/hostkey-t RateLimit/ratelimit-t Account/provider-t Key/lane-t Pool/pool-t Budget/budget-t PolicyBinding/binding-t", 0},
+			"Project/p Policy/policy-t HostKey/hostkey-t RateLimit/ratelimit-t Account/provider-t Key/lane-t Pool/pool-t Budget/budget-t", 0},
 		{"team, its project going and the rest hidden", func(g Gone, v Visible) ([]string, int) { return r.TeamDependents("t", projects, g, v) },
-			func(kind, id string) bool { return kind == "Project" && id == "p" }, func(string, meta.Metadata) bool { return false }, "", 9},
+			func(kind, id string) bool { return kind == "Project" && id == "p" }, func(string, meta.Metadata) bool { return false }, "", 8},
 	} {
 		named, hidden := tc.run(tc.gone, tc.visible)
 		if diff := cmp.Diff(strings.Fields(tc.want), named, cmpEmptyNil); diff != "" || hidden != tc.wantHidden {

@@ -21,7 +21,7 @@ func tenancyCatalog(t *testing.T, teams []*team.Team, projects []*project.Projec
 	c := New(provList{}, hostList{}, polList(pols), modList{}, keyList{}, rlList{},
 		rkList(keys), rcList{}, bndList{})
 	c.UseTenancy(teamList(teams), projList(projects), saList{}, grpList(groups),
-		roleList{}, rbList{}, pbList{})
+		roleList{}, rbList{})
 	must(t, c.Reload(context.Background()))
 	return c
 }

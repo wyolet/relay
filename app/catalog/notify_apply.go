@@ -191,19 +191,6 @@ func (l *Listener) applyEvent(ctx context.Context, e drainedEvent) error {
 		}
 		return l.cat.ApplyRoleBindingUpsert(b)
 
-	case "policybinding":
-		if e.Op == "delete" {
-			return l.cat.ApplyPolicyBindingDelete(e.ID)
-		}
-		b, err := l.stores.policyBinding.Get(ctx, e.ID)
-		if err != nil {
-			return err
-		}
-		if b == nil {
-			return l.cat.ApplyPolicyBindingDelete(e.ID)
-		}
-		return l.cat.ApplyPolicyBindingUpsert(b)
-
 	case "hostbinding":
 		// PR1: bindings aren't consumed by routing yet, and the COW
 		// incremental reconciler doesn't know this kind. Fall back to a

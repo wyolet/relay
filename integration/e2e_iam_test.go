@@ -37,7 +37,7 @@ func TestOperatorWalk(t *testing.T) {
 	t.Run("MintedTokenSpendsAndItsUsageCarriesTheProject", walkTokenUsageAttribution)
 	t.Run("TeamAdminCannotRebindTheirOwnBindingToTheAdminRole", walkRoleBindingUpdateEscalation)
 	t.Run("UsernameOwnedKeysListForTheirOwnerAfterTheUpgrade", walkUsernameOwnedKeysAfterUpgrade)
-	t.Run("WebSocketFramesFollowAPolicyBindingChange", walkWebSocketFollowsRebinding)
+	t.Run("WebSocketFramesFollowAnAccountPolicyChange", walkWebSocketFollowsRebinding)
 }
 
 // The repair path for an unreadable credential runs through a full rebuild,
@@ -197,10 +197,10 @@ func walkUsernameOwnedKeysAfterUpgrade(t *testing.T) {
 	}
 }
 
-// A connection lives for hours and the bindings behind it do not, so a
-// frame sent after the project was rebound is answered by the new policy
-// without the client reconnecting. The rebinding propagates over NOTIFY,
-// the way it reaches a live pod.
+// A connection lives for hours and the policy behind it does not, so a
+// frame sent after the project's account names another policy is answered
+// by the new policy without the client reconnecting. The change propagates
+// over NOTIFY, the way it reaches a live pod.
 func walkWebSocketFollowsRebinding(t *testing.T) {
 	f := newTokenFixture(t)
 	rebound := f.seedPolicyForModel(t, "rebound-policy", "second-model")
@@ -224,24 +224,9 @@ func walkWebSocketFollowsRebinding(t *testing.T) {
 		t.Fatalf("first frame under the original binding = %d (%s), want 200", status, reason)
 	}
 
-	code, raw = f.adminDo(http.MethodGet, "/api/policy-bindings/token-project-everyone", "")
-	if code != http.StatusOK {
-		t.Fatalf("GET policy binding = %d: %s", code, raw)
-	}
-	var row map[string]any
-	if err := json.Unmarshal(raw, &row); err != nil {
-		t.Fatalf("decode policy binding: %v", err)
-	}
-	delete(row, "$schema")
-	spec, _ := row["spec"].(map[string]any)
-	spec["policyId"] = rebound
-	body, err := json.Marshal(row)
-	if err != nil {
-		t.Fatalf("encode policy binding: %v", err)
-	}
-	id, _ := row["metadata"].(map[string]any)["id"].(string)
-	if code, raw := f.adminDo(http.MethodPut, "/api/policy-bindings/by-id/"+id, string(body)); code != http.StatusOK {
-		t.Fatalf("PUT policy binding = %d: %s", code, raw)
+	projectID := f.projectRow(t).Metadata.ID
+	if code, raw := f.adminDo(http.MethodPut, "/api/accounts/"+f.accountAt(t, "project:"+projectID)+"/policy", `{"policyId":"`+rebound+`"}`); code != http.StatusOK {
+		t.Fatalf("PUT account policy = %d: %s", code, raw)
 	}
 	f.waitForCallerPolicy(t, f.userID, rebound)
 
@@ -394,7 +379,7 @@ func (f *tokenFixture) waitForCallerPolicy(t *testing.T, userID, policyID string
 			}
 		}
 		if time.Now().After(deadline) {
-			t.Fatal("the policy binding change never reached the plans")
+			t.Fatal("the account policy change never reached the plans")
 		}
 		time.Sleep(20 * time.Millisecond)
 	}

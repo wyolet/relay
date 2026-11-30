@@ -51,7 +51,7 @@ func registerPseudoKinds(api huma.API, d Deps, protect huma.Middlewares) {
 
 // CreatedRow is one real row a pseudo object made, or would make on a dry run.
 type CreatedRow struct {
-	Kind string `json:"kind" doc:"API kind of the row, such as service-account or policy-binding."`
+	Kind string `json:"kind" doc:"API kind of the row, such as service-account or account."`
 	ID   string `json:"id"   doc:"Id of the row; minted before the write, so a dry run answers it too."`
 	Name string `json:"name" doc:"Slug of the row."`
 }

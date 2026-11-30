@@ -5,19 +5,16 @@ package pseudo
 import (
 	"fmt"
 	"slices"
-	"strings"
 
 	"github.com/wyolet/relay/app/account"
 	"github.com/wyolet/relay/app/key"
-	"github.com/wyolet/relay/app/policybinding"
 	"github.com/wyolet/relay/app/serviceaccount"
-	"github.com/wyolet/relay/app/share"
 	"github.com/wyolet/relay/pkg/catalogkind/policy"
 	"github.com/wyolet/relay/pkg/ids"
 	"github.com/wyolet/relay/pkg/meta"
 )
 
-// Removal is a delete step whose route also changes or deletes other rows: a share's revoke takes it out of bindings and pools, a service account takes its account along through a foreign key. Row is the row deleted; Along are the others, each with its kind, metadata and Op, as the write left them. The write fills Along; an expansion may fill it with what it expects, which the write replaces.
+// Removal is a delete step whose route also changes or deletes other rows: a share's revoke takes it out of pools and moves the keys running in it, a service account takes its account along through a foreign key. Row is the row deleted; Along are the others, each with its kind, metadata and Op, as the write left them. The write fills Along; an expansion may fill it with what it expects, which the write replaces.
 type Removal struct {
 	Row   any
 	Along []Row
@@ -39,7 +36,7 @@ type AgentRemovalSpec struct {
 type KeptReason string
 
 const (
-	// KeptInUse: a binding or policy the request does not delete still uses it, seen by the caller or not.
+	// KeptInUse: an account or policy the request does not delete still uses it, seen by the caller or not.
 	KeptInUse KeptReason = "in_use"
 	// KeptByRequest: spec.keep names it.
 	KeptByRequest KeptReason = "kept_by_request"
@@ -62,14 +59,13 @@ type Labelled struct {
 // RemovalReads is what expanding an agent removal reads besides its body.
 type RemovalReads struct {
 	ServiceAccount *serviceaccount.ServiceAccount
-	// Lane is the service account's account, nil when relay has not made it; Held the binding holding it, nil for none.
+	// Lane is the service account's account, nil when relay has not made it.
 	Lane *account.Account
-	Held *policybinding.PolicyBinding
 	// Keys are the relay keys of the service account; Shares the shares it holds.
 	Keys   []*key.Key
 	Shares []*account.Account
-	// Bindings are every policy binding and Policies every policy, those the caller may not see included: what still uses a labelled row.
-	Bindings []*policybinding.PolicyBinding
+	// Accounts are every account and Policies every policy, those the caller may not see included: what still uses a labelled row.
+	Accounts []*account.Account
 	Policies []*policy.Policy
 	// Labelled are the labelled policies, then the labelled pools.
 	Labelled []Labelled
@@ -92,7 +88,7 @@ type RemovalChange struct {
 // removalPointer is where every step of a removal comes from.
 const removalPointer = "/spec/serviceAccountId"
 
-// ExpandAgentRemoval returns the steps that remove the service account, in an order each ordinary delete accepts: its keys; its account out of the binding holding it (the binding goes when it held only that account, else shrinks); each share it holds revoked; the service account, which takes its account along; then each labelled policy, then each labelled pool, that its scope owns, the caller may see and delete, keep does not name, and no binding or policy left after the earlier steps uses. Every other labelled row the caller may see, or its scope owns, is listed as kept with why; one owned elsewhere that the caller may not see is neither touched nor listed.
+// ExpandAgentRemoval returns the steps that remove the service account, in an order each ordinary delete accepts: its keys; each share it holds revoked; the service account, which takes its account along, policy and all; then each labelled policy, then each labelled pool, that its scope owns, the caller may see and delete, keep does not name, and no account or policy left after the earlier steps uses. Every other labelled row the caller may see, or its scope owns, is listed as kept with why; one owned elsewhere that the caller may not see is neither touched nor listed.
 func ExpandAgentRemoval(body AgentRemoval, in RemovalReads) (RemovalChange, error) {
 	if err := CheckAgentRemoval(body); err != nil {
 		return RemovalChange{}, err
@@ -100,21 +96,17 @@ func ExpandAgentRemoval(body AgentRemoval, in RemovalReads) (RemovalChange, erro
 	if err := checkKeep(body.Spec.Keep, in.Labelled); err != nil {
 		return RemovalChange{}, err
 	}
-	x := removalExpansion{bindings: map[string]*policybinding.PolicyBinding{}}
-	for _, b := range in.Bindings {
-		x.bindings[b.Meta.ID] = b
-	}
+	x := removalExpansion{accounts: in.Accounts, gone: map[string]bool{}}
 	for _, k := range in.Keys {
 		x.add("key", &k.Meta, k, OpDelete)
 	}
-	if in.Lane != nil && in.Held != nil {
-		x.unbind(in.Lane, in.Held)
-	}
 	for _, s := range in.Shares {
-		x.revoke(s)
+		x.gone[s.Meta.ID] = true
+		x.add("account", &s.Meta, &Removal{Row: s}, OpDelete)
 	}
 	sa := &Removal{Row: in.ServiceAccount}
 	if in.Lane != nil {
+		x.gone[in.Lane.Meta.ID] = true
 		sa.Along = []Row{{Kind: "account", Pointer: removalPointer, Meta: &in.Lane.Meta, Value: in.Lane, Op: OpDelete}}
 	}
 	x.add("service-account", &in.ServiceAccount.Meta, sa, OpDelete)
@@ -191,60 +183,18 @@ func keptReason(l Labelled, keep, inUse bool) (KeptReason, bool) {
 	return "", true
 }
 
-// removalExpansion keeps the steps and the bindings as the steps so far leave them.
+// removalExpansion keeps the steps, every account, and the accounts the steps so far delete.
 type removalExpansion struct {
 	rows     []Row
-	bindings map[string]*policybinding.PolicyBinding
+	accounts []*account.Account
+	gone     map[string]bool
 }
 
 func (x *removalExpansion) add(kind string, m *meta.Metadata, v any, op Op) {
 	x.rows = append(x.rows, Row{Kind: kind, Pointer: removalPointer, Meta: m, Value: v, Op: op})
 }
 
-// unbind takes lane out of held, as PUT /accounts/{ref}/policy with a null policyId does: held goes when lane was its only account, else shrinks.
-func (x *removalExpansion) unbind(lane *account.Account, held *policybinding.PolicyBinding) {
-	rb := &AccountRebinding{Account: lane, Held: held, Left: x.without(held, lane.Meta.ID)}
-	x.rows = append(x.rows, Row{Kind: "policy-binding", Pointer: removalPointer, Meta: &rb.Binding.Meta, Value: rb})
-}
-
-// revoke deletes share s with what its revoke is expected to do to the bindings holding it.
-func (x *removalExpansion) revoke(s *account.Account) {
-	rm := &Removal{Row: s}
-	var bindings []*policybinding.PolicyBinding
-	for _, b := range x.bindings {
-		bindings = append(bindings, b)
-	}
-	slices.SortFunc(bindings, func(a, b *policybinding.PolicyBinding) int { return strings.Compare(a.Meta.ID, b.Meta.ID) })
-	for _, c := range share.Impact(share.Rows{Bindings: bindings}, s.Meta.ID) {
-		held := x.bindings[c.ID]
-		if left := x.without(held, s.Meta.ID); left != nil {
-			rm.Along = append(rm.Along, Row{Kind: c.Kind, Pointer: removalPointer, Meta: &left.Meta, Value: left, Op: OpUpdate})
-		} else {
-			rm.Along = append(rm.Along, Row{Kind: c.Kind, Pointer: removalPointer, Meta: &held.Meta, Value: held, Op: OpDelete})
-		}
-	}
-	x.add("account", &s.Meta, rm, OpDelete)
-}
-
-// without is b without accountID as the bindings so far hold it, nil when that leaves it empty and it goes.
-func (x *removalExpansion) without(b *policybinding.PolicyBinding, accountID string) *policybinding.PolicyBinding {
-	left := slices.DeleteFunc(slices.Clone(b.Spec.AccountIDs), func(id string) bool { return id == accountID })
-	if len(left) == 0 {
-		delete(x.bindings, b.Meta.ID)
-		return nil
-	}
-	next := *b
-	next.Spec.AccountIDs = left
-	x.bindings[b.Meta.ID] = &next
-	return &next
-}
-
-// bound reports whether a binding left by the steps so far uses policy id.
+// bound reports whether an account left by the steps so far names policy id.
 func (x *removalExpansion) bound(id string) bool {
-	for _, b := range x.bindings {
-		if b.Spec.PolicyID == id {
-			return true
-		}
-	}
-	return false
+	return slices.ContainsFunc(x.accounts, func(a *account.Account) bool { return a.Spec.PolicyID == id && !x.gone[a.Meta.ID] })
 }

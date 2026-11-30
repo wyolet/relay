@@ -1,4 +1,4 @@
-// What the policy step of the access and limits kinds reads, in the caller's view: the target's account, made first when relay has not made it yet, the binding holding it and that binding's policy. The reads stop at the first of those the caller may not see, before anything else of it is read. The refusals the step answers are here too.
+// What the policy step of the access and limits kinds reads, in the caller's view: the target's account, made first when relay has not made it yet, and the policy it names. The reads stop at a policy the caller may not see, before anything else of it is read. The refusals the step answers are here too.
 
 package control
 
@@ -13,7 +13,6 @@ import (
 
 	"github.com/wyolet/relay/app/account"
 	"github.com/wyolet/relay/app/httpapi"
-	"github.com/wyolet/relay/app/policybinding"
 	"github.com/wyolet/relay/app/pseudo"
 	"github.com/wyolet/relay/app/refcheck"
 	"github.com/wyolet/relay/pkg/catalogkind/policy"
@@ -21,7 +20,7 @@ import (
 	"github.com/wyolet/relay/pkg/meta"
 )
 
-// codePolicySetAbove refuses a change of an account a binding or policy the caller may not see or change holds.
+// codePolicySetAbove refuses a change of an account whose policy the caller may not see, or whose policy the caller may not set.
 const codePolicySetAbove = "policy_set_above"
 
 // codeLinksNotCarried refuses a copy that would carry links the target's scope may not link.
@@ -47,23 +46,10 @@ func (d Deps) policyReads(ctx context.Context, t pseudo.Target) (pseudo.PolicyRe
 		in.Account, in.AccountNew = want, true
 		return in, nil
 	}
-	held, err := d.Stores.PolicyBinding.Holding(ctx, in.Account.Meta.ID)
-	if err != nil || held == nil {
-		return in, err
-	}
-	pseudo.Record(ctx, held.Meta.ID, held)
-	if !visibleTo(ctx, d.Authz, "policy-binding", held.Meta.ID, held.Meta.Owner) {
-		scope := d.scopeOf(ctx, held.Meta.Owner)
-		in.Above = &scope
+	if in.Account.Spec.PolicyID == "" {
 		return in, nil
 	}
-	in.Held, in.HeldScope = held, d.scopeOf(ctx, held.Meta.Owner)
-	moved := ""
-	c := planPolicyChange(held, in.Account.Meta.ID, &moved)
-	if in.HeldChangeable, err = d.mayTakeOut(ctx, held, c); err != nil {
-		return in, err
-	}
-	p, err := d.Stores.Policy.Get(ctx, held.Spec.PolicyID)
+	p, err := d.Stores.Policy.Get(ctx, in.Account.Spec.PolicyID)
 	if err != nil || p == nil {
 		return in, err
 	}
@@ -73,8 +59,11 @@ func (d Deps) policyReads(ctx context.Context, t pseudo.Target) (pseudo.PolicyRe
 		in.Above = &scope
 		return in, nil
 	}
-	in.Policy = p
-	if in.Alone, err = d.boundAlone(ctx, held, in.Account.Meta.ID); err != nil {
+	in.Policy, in.PolicyScope = p, d.scopeOf(ctx, p.Meta.Owner)
+	if in.AccountChangeable, err = d.maySetPolicy(ctx, in.Account); err != nil {
+		return in, err
+	}
+	if in.Alone, err = d.namedAlone(ctx, p.Meta.ID, in.Account.Meta.ID); err != nil {
 		return in, err
 	}
 	if in.Alone && p.Meta.Owner == in.Account.Meta.Owner {
@@ -138,23 +127,11 @@ func (d Deps) managedAccount(ctx context.Context, want *account.Account) (*accou
 	return nil, nil
 }
 
-// mayTakeOut reports whether the caller may take the account out of held as c decides: held's delete, or its update to c.shrunk, passes its checks. The probes are not audited.
-func (d Deps) mayTakeOut(ctx context.Context, held *policybinding.PolicyBinding, c policyChange) (bool, error) {
+// maySetPolicy reports whether the caller may set a's policy as PUT /accounts/{ref}/policy would: its update grant and governance pass. The probes are not audited.
+func (d Deps) maySetPolicy(ctx context.Context, a *account.Account) (bool, error) {
 	pd := d
 	pd.Authz = unaudited(d.Authz)
-	checks := policyBindingChecks(pd)
-	if c.deleteHeld {
-		err := checks.mayDelete(ctx, held.Meta.ID, &held.Meta)
-		if err == nil {
-			err = checks.guarded(ctx, "delete", held, nil)
-		}
-		return probeAllowed(err)
-	}
-	err := checks.mayUpdate(ctx, held.Meta.ID, &held.Meta)
-	if err == nil {
-		err = checks.guarded(ctx, "update", held, c.shrunk)
-	}
-	return probeAllowed(err)
+	return probeAllowed(accountChecks(pd).mayUpdate(ctx, a.Meta.ID, &a.Meta))
 }
 
 // mayUpdatePolicy reports whether the caller may update p in place: its update grant, governance and edit guard pass. The probes are not audited.
@@ -180,21 +157,13 @@ func probeAllowed(err error) (bool, error) {
 	return false, err
 }
 
-// boundAlone reports whether held holds only accountID and no other binding uses its policy.
-func (d Deps) boundAlone(ctx context.Context, held *policybinding.PolicyBinding, accountID string) (bool, error) {
-	if !slices.Equal(held.Spec.AccountIDs, []string{accountID}) {
-		return false, nil
-	}
-	all, err := d.Stores.PolicyBinding.List(ctx)
+// namedAlone reports whether no account but accountID names policyID.
+func (d Deps) namedAlone(ctx context.Context, policyID, accountID string) (bool, error) {
+	all, err := d.Stores.Account.List(ctx)
 	if err != nil {
 		return false, err
 	}
-	for _, b := range all {
-		if b.Meta.ID != held.Meta.ID && b.Spec.PolicyID == held.Spec.PolicyID {
-			return false, nil
-		}
-	}
-	return true, nil
+	return !slices.ContainsFunc(all, func(a *account.Account) bool { return a.Meta.ID != accountID && a.Spec.PolicyID == policyID }), nil
 }
 
 // uncarriedLinks counts, by kind, the links p carries over from the policy it copies that a policy of p's owner may not link, as the copy's create (POST /policies/{ref}/duplicate's checks) would refuse them: a link the caller may not see is held, as the source's own was, and only the owner rules apply.

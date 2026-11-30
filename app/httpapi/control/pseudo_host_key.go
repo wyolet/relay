@@ -71,13 +71,13 @@ type pseudoOrganizationRefusal struct {
 
 func registerPseudoHostKey(api huma.API, d Deps, protect huma.Middlewares) {
 	responses := pseudoResponses(api, "")
-	responses["409"] = jsonResponse(api, "organization_taken: the host named an organization another account of the owner at the host holds; account names it. organization_mismatch: the account named holds another organization. conflict: another change touched the same rows at the same time, retry; share_exists or reshare_refused from a share; duplicate_binding from the tier binding. pointer names the part of the body.", pseudoOrganizationRefusal{})
+	responses["409"] = jsonResponse(api, "organization_taken: the host named an organization another account of the owner at the host holds; account names it. organization_mismatch: the account named holds another organization. conflict: another change touched the same rows at the same time, retry; share_exists or reshare_refused from a share. pointer names the part of the body.", pseudoOrganizationRefusal{})
 	huma.Register(api, huma.Operation{
 		OperationID: "create_pseudo_host_key",
 		Method:      http.MethodPost,
 		Path:        "/pseudo-host-keys",
 		Summary:     "Create a provider key with its account, the account's tier and its shares",
-		Description: "First asks the create grants the host key and a new account will ask for the owner, with the owner rules of POST /host-keys: a refusal answers as that create would, before the host is asked anything or a value is stored. Then runs the whole write rolled back, without the value: every row's checks and the plan check refuse here, before the host is asked. Then asks the host which organization spec.value belongs to, with the one read POST /host-keys/by-id/{id}/detect-account makes, to the host's own base URL: a 401 or 403 refuses the request with 422 provider_refused_key and nothing is stored; a host that names no organization, or does not answer, refuses nothing and is answered in detection. A detected organization another account of the owner at the host holds answers 409 organization_taken with that account. Then, in one transaction, makes the account (spec.account, taking the detected orgId) or uses spec.accountId, binds it alone to spec.tierPolicyId (one of the host's tier presets, else 400) as PUT /accounts/{ref}/policy does, makes the host key in it, and shares the account with each spec.shareWith receiver that neither holds a share of it nor reaches it by ownership; those are answered with existing: true. A host that takes no key takes no value and gets no host key. spec.value is sealed under the owner's scope before the transaction and removed if the transaction does not commit. " +
+		Description: "First asks the create grants the host key and a new account will ask for the owner, with the owner rules of POST /host-keys: a refusal answers as that create would, before the host is asked anything or a value is stored. Then runs the whole write rolled back, without the value: every row's checks and the plan check refuse here, before the host is asked. Then asks the host which organization spec.value belongs to, with the one read POST /host-keys/by-id/{id}/detect-account makes, to the host's own base URL: a 401 or 403 refuses the request with 422 provider_refused_key and nothing is stored; a host that names no organization, or does not answer, refuses nothing and is answered in detection. A detected organization another account of the owner at the host holds answers 409 organization_taken with that account. Then, in one transaction, makes the account (spec.account, taking the detected orgId) or uses spec.accountId, sets spec.tierPolicyId (one of the host's tier presets, else 400) as its policy as PUT /accounts/{ref}/policy does, makes the host key in it, and shares the account with each spec.shareWith receiver that neither holds a share of it nor reaches it by ownership; those are answered with existing: true. A host that takes no key takes no value and gets no host key. spec.value is sealed under the owner's scope before the transaction and removed if the transaction does not commit. " +
 			"Each row passes exactly what its own create call passes (POST /accounts, PUT /accounts/{ref}/policy, POST /host-keys, POST /accounts/{ref}/shares), with the same answers; a refusal names the row by pointer, the JSON pointer of the part of the body it came from, and nothing is written. Once every row passed, the rows are checked against the plans as a whole: errors they would raise that the plans do not have now refuse the request with 422 plan_issue. " +
 			"dryRun=true asks the host the same once and does everything else but storing the value and the commit, and answers 200 with the same body, ids included. Each row made is audited as its own create; a dry run that asked the host is audited as one pseudo-host-keys.dry-run row on the host, whatever it answered. The value never appears in an answer or audit row.",
 		Tags:          []string{"host-keys"},
@@ -250,7 +250,7 @@ func (d Deps) sealHostKeyValue(id string, owner meta.Owner, value string) pseudo
 	}
 }
 
-// hostKeyReads reads what expanding body needs: the host, the owner's accounts there, the account accountId names (404 for one the caller may not see) and the binding holding it, the tier policy, and each receiver's scope and share of the account (404 for one that does not exist). It records them for the plan check, with the account's host keys.
+// hostKeyReads reads what expanding body needs: the host, the owner's accounts there, the account accountId names (404 for one the caller may not see), the tier policy, and each receiver's scope and share of the account (404 for one that does not exist). It records them for the plan check, with the account's host keys.
 func (d Deps) hostKeyReads(ctx context.Context, body pseudo.HostKeyForm, check *keyCheck) (pseudo.HostKeyReads, error) {
 	s, owner := body.Spec, body.Metadata.Owner
 	in := pseudo.HostKeyReads{Names: d.pseudoNamer(), NewID: ids.New}
@@ -280,15 +280,6 @@ func (d Deps) hostKeyReads(ctx context.Context, body pseudo.HostKeyForm, check *
 			return in, refusal(err, "/spec/accountId")
 		}
 		in.Account = acc
-		if in.Holding, err = d.Stores.PolicyBinding.Holding(ctx, acc.Meta.ID); err != nil {
-			return in, err
-		}
-		if held := in.Holding; held != nil {
-			if s.TierPolicyID != "" && !visibleTo(ctx, d.Authz, "policy-binding", held.Meta.ID, held.Meta.Owner) {
-				return in, refusal(huma.Error403Forbidden(fmt.Sprintf("account %q is held by a policy binding you may not see", acc.Meta.Name)), "/spec/tierPolicyId")
-			}
-			pseudo.Record(ctx, held.Meta.ID, held)
-		}
 		if err := d.recordUpstream(ctx, []string{acc.Meta.ID}, nil); err != nil {
 			return in, err
 		}
@@ -324,7 +315,7 @@ func (d Deps) hostKeyReads(ctx context.Context, body pseudo.HostKeyForm, check *
 
 // createPseudoProviderAccount runs the checks POST /accounts runs on a provider account, which has its id and name, and writes it.
 func (d Deps) createPseudoProviderAccount(ctx context.Context, a *account.Account) error {
-	if err := checkCreate(ctx, providerAccountChecks(d), meta.OwnerUser, &a.Meta, a); err != nil {
+	if err := checkCreate(ctx, accountChecks(d), meta.OwnerUser, &a.Meta, a); err != nil {
 		return err
 	}
 	return insertRow(ctx, accountRows{Store: d.Stores.Account, d: d}, a)

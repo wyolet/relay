@@ -22,7 +22,7 @@ type ServiceAccount struct {
 }
 
 // Spec carries the owner's id and the enabled flag. A service account
-// holds no policy: a PolicyBinding binds it.
+// holds no policy: its account names one.
 type Spec struct {
 	// ProjectID mirrors Meta.Owner.ID when the owner is a Project. A row whose owner names no kind is owned by this project.
 	ProjectID string `json:"projectId,omitempty" yaml:"projectId,omitempty" validate:"omitempty,uuid" doc:"Id of the owning project when metadata.owner is a project. A create that names only spec.projectId is owned by that project."`

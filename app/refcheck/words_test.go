@@ -10,7 +10,6 @@ import (
 	"github.com/wyolet/relay/app/account"
 	"github.com/wyolet/relay/app/hostkey"
 	"github.com/wyolet/relay/app/key"
-	"github.com/wyolet/relay/app/policybinding"
 	"github.com/wyolet/relay/app/pool"
 	"github.com/wyolet/relay/pkg/catalogkind/policy"
 	"github.com/wyolet/relay/pkg/catalogkind/ratelimit"
@@ -47,7 +46,7 @@ func wordRows() (*linkRows, Checker) {
 		}
 		return nil
 	}
-	c.Rows.UserMayBindIn = func(context.Context, string, meta.Owner) (bool, error) { return true, nil }
+	c.Rows.UserMayUpdateAccountsIn = func(context.Context, string, meta.Owner) (bool, error) { return true, nil }
 	c.Rows.UserName = func(_ context.Context, id string) string {
 		if id == meID {
 			return "abror"
@@ -66,9 +65,7 @@ func TestScopeRefusalsSayWhatToDo(t *testing.T) {
 		h.Authz = hiding(ids...)
 		return h
 	}
-	projectBinding := func(policyID string, accounts ...string) *policybinding.PolicyBinding {
-		return scopedBinding(projectOne, policyID, accounts...)
-	}
+	projectAccount := func(policyID string) *account.Account { return ownedAccount(projectOne, policyID) }
 	projectKey := func(accountID string) *hostkey.HostKey {
 		return &hostkey.HostKey{Meta: meta.Metadata{Name: "k", Owner: projectOne}, Spec: hostkey.Spec{HostID: "h-1", AccountID: accountID}}
 	}
@@ -78,14 +75,13 @@ func TestScopeRefusalsSayWhatToDo(t *testing.T) {
 		err  error
 		want string
 	}{
-		{"a project binding uses a personal policy linking a personal pool", c.PolicyBinding(me, projectBinding("pol-mine")), `400: policy "General Policy" uses your personal pool "anthropic"; a policy binding of project "Web" can use pools of the project, its team or the system. Create the pool in the project or its team, or move this one there.`},
-		{"the same, read by the admin token", c.PolicyBinding(admin, projectBinding("pol-mine")), `400: policy "General Policy" uses abror's personal pool "anthropic"; a policy binding of project "Web" can use pools of the project, its team or the system. Create the pool in the project or its team, or move this one there.`},
-		{"the same, with the pool hidden from the caller", hidden("pool-mine").PolicyBinding(me, projectBinding("pol-mine")), `400: policy "General Policy" uses a pool you cannot see; a policy binding of project "Web" can use pools of the project, its team or the system. Create the pool in the project or its team, or move this one there.`},
+		{"a project's account names a personal policy linking a personal pool", c.AccountPolicy(me, projectAccount("pol-mine")), `400: policy "General Policy" uses your personal pool "anthropic"; an account of project "Web" can use pools of the project, its team or the system. Create the pool in the project or its team, or move this one there.`},
+		{"the same, read by the admin token", c.AccountPolicy(admin, projectAccount("pol-mine")), `400: policy "General Policy" uses abror's personal pool "anthropic"; an account of project "Web" can use pools of the project, its team or the system. Create the pool in the project or its team, or move this one there.`},
+		{"the same, with the pool hidden from the caller", hidden("pool-mine").AccountPolicy(me, projectAccount("pol-mine")), `400: policy "General Policy" uses a pool you cannot see; an account of project "Web" can use pools of the project, its team or the system. Create the pool in the project or its team, or move this one there.`},
 		{"a team's policy links another team's pool", c.Policy(me, &policy.Policy{Meta: meta.Metadata{Name: "x", Owner: teamTwo}, Spec: policy.Spec{PoolIDs: []string{"pool-team-1"}}}), `400: a policy of team "t-2" cannot use pool "pool-team-1" of team "Platform": a team's policy can use pools of the team or the system. Create the pool in the team, or move this one there.`},
 		{"a project's host key joins a personal account", c.HostKey(me, projectKey("acct-mine")), `400: a host key of project "Web" cannot join your personal account "Anthropic org": a host key joins only an account of its own owner. Create the host key in your personal scope, or pick an account of project "Web".`},
 		{"a project's host key joins another user's personal account, whose name a scoped caller does not learn", hidden().HostKey(stranger, projectKey("acct-mine")), `400: a host key of project "Web" cannot join another user's personal account "Anthropic org": a host key joins only an account of its own owner. Create the host key in another user's personal scope, or pick an account of project "Web".`},
 		{"a project's host key joins an account of a team the caller cannot see", hidden("t-1").HostKey(stranger, projectKey("acct-team-1")), `400: a host key of project "Web" cannot join account "acct-team-1" of another team: a host key joins only an account of its own owner. Create the host key in another team, or pick an account of project "Web".`},
-		{"a project binding binds a personal account", c.PolicyBinding(me, projectBinding("", "acct-mine")), `400: accountIds[0]: your personal account "Anthropic org" is outside the scope of this binding's owner, project "Web": a project's binding binds the project's own accounts: its account, its members', its service accounts' and its provider accounts. Create the binding in your personal scope instead.`},
 		{"a team's pool lists a share made with a project", c.Pool(me, &pool.Pool{Meta: meta.Metadata{Name: "x", Owner: teamOne}, Spec: pool.Spec{HostID: "h-1", AccountIDs: []string{"share-p-1"}}}), `400: accountIds[0]: account "acct-team-2" was shared with project "Web", so only a pool of project "Web" lists it. Create the pool there, or ask the owner of the account it came from to share it with team "Platform".`},
 		{"sharing a share on", c.Share(me, shareP1, account.Share(shareP1, account.Receiver{Kind: account.ReceiverTeam, ID: "t-2"}, teamTwo, "t-2")), `409 reshare_refused: account "acct-team-2" of project "Web" is a share, so it cannot be shared on: only the owner of the account it came from shares that account. Ask them to share it with the receiver.`},
 		{"a host key joins a share", c.HostKey(me, projectKey("share-p-1")), `409 account_shared: account "acct-team-2" of project "Web" is a share and holds no keys of its own: its keys are the ones of the account it came from. Add the host key to that account, or join an account of project "Web".`},
@@ -174,13 +170,11 @@ func TestUsableMatchesTheSaveRule(t *testing.T) {
 			saved["host key "+id+at] = refused(poolOf(pool.Spec{HostID: k.Spec.HostID, CredentialIDs: []string{id}}))
 		}
 		for id, a := range r.accounts {
-			usable["account "+id+at] = refused(c.UsableAccount(ctx, a, by))
-			saved["account "+id+at] = refused(c.PolicyBinding(ctx, scopedBinding(by, "", id)))
 			usable["pool account "+id+at] = refused(c.UsablePoolAccount(ctx, a, by))
 			saved["pool account "+id+at] = refused(poolOf(pool.Spec{HostID: a.Spec.HostID, AccountIDs: []string{id}}))
 		}
 		usable["policy"+at] = refused(c.UsablePolicy(ctx, c.Rows.Policy(ctx, "pol-mine"), by))
-		saved["policy"+at] = refused(c.PolicyBinding(ctx, scopedBinding(by, "pol-mine")))
+		saved["policy"+at] = refused(c.AccountPolicy(ctx, ownedAccount(by, "pol-mine")))
 	}
 	if diff := cmp.Diff(saved, usable); diff != "" {
 		t.Errorf("usable answers differ from the save's (-save +usable):\n%s", diff)
@@ -196,8 +190,7 @@ func TestUsableMatchesTheSaveRule(t *testing.T) {
 		"budget budget-p-1 by project p-2":    `400: a policy of project "p-2" cannot use budget "budget-p-1" of project "Web": a project's policy can use budgets of the project, its team or the system. Create the budget in the project or its team, or move this one there.`,
 		"rate limit rl-t-2 by team t-1":       `400: a policy of team "Platform" cannot use rate limit "rl-t-2" of team "t-2": a team's policy can use rate limits of the team or the system. Create the rate limit in the team, or move this one there.`,
 		"host key key-project by team t-1":    `400: a pool of team "Platform" cannot use host key "key-project" of project "Web": a team's pool can use host keys of the team or the system. Create the host key in the team, or move this one there.`,
-		"account acct-mine by project p-1":    `400: accountIds[0]: your personal account "Anthropic org" is outside the scope of this binding's owner, project "Web": a project's binding binds the project's own accounts: its account, its members', its service accounts' and its provider accounts. Create the binding in your personal scope instead.`,
-		"policy by team t-2":                  `400: policy "General Policy" uses your personal pool "anthropic"; a policy binding of team "t-2" can use pools of the team or the system. Create the pool in the team, or move this one there.`,
+		"policy by team t-2":                  `400: policy "General Policy" uses your personal pool "anthropic"; an account of team "t-2" can use pools of the team or the system. Create the pool in the team, or move this one there.`,
 	} {
 		if got := usable[name]; got != want {
 			t.Errorf("%s:\n got %q\nwant %s", name, got, want)
@@ -205,18 +198,10 @@ func TestUsableMatchesTheSaveRule(t *testing.T) {
 	}
 }
 
-// The picker runs the binding save's own checks: an account another binding holds is refused as the save refuses it, and the scope itself answers as a save's owner check does.
+// The scope a picker asks for answers as a save's owner check does.
 func TestUsableRunsTheWholeSaveCheck(t *testing.T) {
 	_, c := wordRows()
 	ctx := as(meID)
-	held := &policybinding.PolicyBinding{Meta: meta.Metadata{ID: "pb-held", Name: "held"}, Spec: policybinding.Spec{AccountIDs: []string{"acct-p-1"}}}
-	c.Rows.PolicyBindings = func(context.Context) ([]*policybinding.PolicyBinding, error) {
-		return []*policybinding.PolicyBinding{held}, nil
-	}
-	const heldRefusal = `409 duplicate_binding: account "acct-p-1" of project "Web" is already bound by policy binding "held": an account is bound to one policy. Remove it from that binding first, or edit that binding instead.`
-	wantRefused(t, "an account another binding holds", c.UsableAccount(ctx, c.Rows.Account(ctx, "acct-p-1"), projectOne), heldRefusal)
-	wantRefused(t, "the save of the same binding", c.PolicyBinding(ctx, scopedBinding(projectOne, "", "acct-p-1")), heldRefusal)
-
 	hidden := c
 	hidden.Authz = hiding("p-2")
 	for _, tc := range []struct {

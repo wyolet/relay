@@ -103,12 +103,6 @@ func dependentStillValid(s *Snapshot, k refKey) bool {
 			return true
 		}
 		return validateRoleBindingInSnap(b, s) == nil
-	case refPolicyBinding:
-		b, ok := s.policyBindingsByID[k.ID]
-		if !ok {
-			return true
-		}
-		return validatePolicyBindingInSnap(b, s) == nil
 	}
 	return true
 }
@@ -159,9 +153,6 @@ func rowPresent(s *Snapshot, k refKey) bool {
 	case refRoleBinding:
 		_, ok := s.roleBindingsByID[k.ID]
 		return ok
-	case refPolicyBinding:
-		_, ok := s.policyBindingsByID[k.ID]
-		return ok
 	}
 	return false
 }
@@ -197,7 +188,5 @@ func deleteDirect(s *Snapshot, k refKey) {
 		deleteRole(s, k.ID)
 	case refRoleBinding:
 		deleteRoleBinding(s, k.ID)
-	case refPolicyBinding:
-		deletePolicyBinding(s, k.ID)
 	}
 }

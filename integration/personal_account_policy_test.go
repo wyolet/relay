@@ -1,6 +1,6 @@
 //go:build integration
 
-// personal_policy_binding_test.go drives personal policies through the control API under RELAY_AUTHZ=rbac and spends keys and tokens on the data plane: a user binds their own policy to themselves for their relay keys while a project binds them for its tokens, a project admin binds theirs to the project's service account, and the binding stops applying when the admin loses the project.
+// personal_account_policy_test.go drives personal policies through the control API under RELAY_AUTHZ=rbac and spends keys and tokens on the data plane: a user sets their own policy on their personal account for their relay keys while a project sets one on their member account for its tokens, a project admin sets theirs on the project's service account, and the policy stops applying when the admin loses the project.
 
 package integration_test
 
@@ -23,7 +23,7 @@ import (
 	"github.com/wyolet/relay/pkg/meta"
 )
 
-func TestIntegration_PersonalPolicyBindings(t *testing.T) {
+func TestIntegration_PersonalAccountPolicies(t *testing.T) {
 	t.Parallel()
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -96,23 +96,21 @@ func TestIntegration_PersonalPolicyBindings(t *testing.T) {
 	}
 	sharedPolicy := decodeID(t, raw)
 	bobsPolicy := mkPolicy(bob.do, "personal-bob-policy")
-	binding := func(name, owner, policyID, accountID string) string {
-		return `{"metadata":{"name":"` + name + `","owner":` + owner + `},"spec":{"policyId":"` + policyID + `","accountIds":["` + accountID + `"]}}`
+	setPolicy := func(as func(method, path, body string) (int, []byte), accountID, policyID string) (int, []byte) {
+		return as(http.MethodPut, "/api/accounts/"+accountID+"/policy", setPolicyBody(policyID))
 	}
-	ownedBy := func(userID string) string { return `{"kind":"user","id":"` + userID + `"}` }
 	personal := func(userID string) string { return st.accountAt(t, "personal:"+userID) }
 	aliceInProject := st.accountAt(t, "member:project:"+projectID+":"+aliceID)
-	project := `{"kind":"project","id":"` + projectID + `"}`
 	sa := st.accountAt(t, "service:"+saID)
 
 	if got, reason := f.chat(aliceKey, "test-model"); got != http.StatusOK {
-		t.Fatalf("alice's key before any binding = %d (%s)", got, reason)
+		t.Fatalf("alice's key before any policy = %d (%s)", got, reason)
 	}
 
-	t.Run("a user binds their own policy to their personal account", func(t *testing.T) {
-		code, raw := alice.do(http.MethodPost, "/api/policy-bindings", binding("personal-alice-own", `{"kind":"user"}`, alicesPolicy, personal(aliceID)))
-		if code != http.StatusCreated {
-			t.Fatalf("POST = %d: %s", code, raw)
+	t.Run("a user sets their own policy on their personal account", func(t *testing.T) {
+		code, raw := setPolicy(alice.do, personal(aliceID), alicesPolicy)
+		if code != http.StatusOK {
+			t.Fatalf("PUT = %d: %s", code, raw)
 		}
 		if err := st.reload(ctx); err != nil {
 			t.Fatalf("reload: %v", err)
@@ -125,14 +123,14 @@ func TestIntegration_PersonalPolicyBindings(t *testing.T) {
 			t.Fatalf("mint = %d: %s", code, raw)
 		}
 		if got, reason := f.chat(token, "test-model"); got != http.StatusOK {
-			t.Fatalf("alice's token, which acts inside a project her own binding does not govern = %d (%s), want 200", got, reason)
+			t.Fatalf("alice's token, which acts inside a project her own policy does not govern = %d (%s), want 200", got, reason)
 		}
 	})
 
-	t.Run("a project binds the user's member account beside her personal one", func(t *testing.T) {
-		code, raw := st.adminDo(http.MethodPost, "/api/policy-bindings", binding("personal-alice-in-project", project, sharedPolicy, aliceInProject))
-		if code != http.StatusCreated {
-			t.Fatalf("POST = %d: %s", code, raw)
+	t.Run("a project sets a policy on the user's member account beside her personal one", func(t *testing.T) {
+		code, raw := setPolicy(st.adminDo, aliceInProject, sharedPolicy)
+		if code != http.StatusOK {
+			t.Fatalf("PUT = %d: %s", code, raw)
 		}
 		if err := st.reload(ctx); err != nil {
 			t.Fatalf("reload: %v", err)
@@ -154,33 +152,31 @@ func TestIntegration_PersonalPolicyBindings(t *testing.T) {
 	})
 
 	for _, tc := range []struct {
-		name string
-		as   func(method, path, body string) (int, []byte)
-		body string
-		want int
-		says string
+		name                string
+		as                  func(method, path, body string) (int, []byte)
+		accountID, policyID string
+		want                int
+		says                string
 	}{
-		{"a user cannot see another user's account to bind it", alice.do, binding("personal-alice-on-bob", ownedBy(aliceID), alicesPolicy, personal(bobID)), http.StatusNotFound, "not found"},
-		{"the operator binds a user's policy to another user's account", st.adminDo, binding("personal-alice-on-bob-admin", ownedBy(aliceID), alicesPolicy, personal(bobID)), http.StatusBadRequest, "outside the scope"},
-		{"the operator binds one user's policy to another user's own binding", st.adminDo, binding("personal-bob-with-alices", ownedBy(bobID), alicesPolicy, personal(bobID)), http.StatusBadRequest, "a personal policy is bound by its owner"},
-		{"a user cannot see another user's policy to bind it", bob.do, binding("personal-bob-borrows", `{"kind":"user"}`, alicesPolicy, personal(bobID)), http.StatusNotFound, "not found"},
-		{"a project binds a policy of someone who may not manage its bindings", st.adminDo, binding("personal-bob-on-sa", project, bobsPolicy, sa), http.StatusBadRequest, "may not manage policy bindings"},
-		{"the system binds an account its user already bound", st.adminDo, binding("personal-alice-everywhere", `{"kind":"system"}`, sharedPolicy, personal(aliceID)), http.StatusConflict, "duplicate_binding"},
+		{"a user cannot see another user's account to set its policy", alice.do, personal(bobID), alicesPolicy, http.StatusNotFound, "not found"},
+		{"the operator sets a user's policy on another user's account", st.adminDo, personal(bobID), alicesPolicy, http.StatusBadRequest, "a personal policy governs its owner's own accounts"},
+		{"a user cannot see another user's policy to use it", bob.do, personal(bobID), alicesPolicy, http.StatusNotFound, "not found"},
+		{"a project uses a policy of someone who may not update its accounts", st.adminDo, sa, bobsPolicy, http.StatusBadRequest, "may not update accounts there"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if code, raw := tc.as(http.MethodPost, "/api/policy-bindings", tc.body); code != tc.want || !strings.Contains(string(raw), tc.says) {
-				t.Fatalf("POST = %d, want %d saying %q: %s", code, tc.want, tc.says, raw)
+			if code, raw := setPolicy(tc.as, tc.accountID, tc.policyID); code != tc.want || !strings.Contains(string(raw), tc.says) {
+				t.Fatalf("PUT = %d, want %d saying %q: %s", code, tc.want, tc.says, raw)
 			}
 		})
 	}
 
-	var saBinding string
-	t.Run("a project admin binds their own policy to the project's service account", func(t *testing.T) {
-		code, raw := alice.do(http.MethodPost, "/api/policy-bindings", binding("personal-alice-on-sa", project, alicesPolicy, sa))
-		if code != http.StatusCreated {
-			t.Fatalf("POST = %d: %s", code, raw)
+	saSet := false
+	t.Run("a project admin sets their own policy on the project's service account", func(t *testing.T) {
+		code, raw := setPolicy(alice.do, sa, alicesPolicy)
+		if code != http.StatusOK {
+			t.Fatalf("PUT = %d: %s", code, raw)
 		}
-		saBinding = decodeID(t, raw)
+		saSet = true
 		if err := st.reload(ctx); err != nil {
 			t.Fatalf("reload: %v", err)
 		}
@@ -189,9 +185,9 @@ func TestIntegration_PersonalPolicyBindings(t *testing.T) {
 		}
 	})
 
-	t.Run("the binding stops applying when its owner leaves the project", func(t *testing.T) {
-		if saBinding == "" {
-			t.Skip("the service account binding was not created")
+	t.Run("the policy stops applying when its owner leaves the project", func(t *testing.T) {
+		if !saSet {
+			t.Skip("the service account's policy was not set")
 		}
 		if code, raw := st.adminDo(http.MethodDelete, "/api/role-bindings/by-id/"+aliceAdmin, ""); code != http.StatusNoContent && code != http.StatusOK {
 			t.Fatalf("DELETE role binding = %d: %s", code, raw)
@@ -203,11 +199,11 @@ func TestIntegration_PersonalPolicyBindings(t *testing.T) {
 			t.Fatalf("service account key after alice lost the project = %d (%s), want 200", got, reason)
 		}
 		found := false
-		for _, is := range st.engine.View().Issues(engine.Ref{Kind: plan.KindPolicyBinding, ID: saBinding}) {
+		for _, is := range st.engine.View().Issues(engine.Ref{Kind: plan.KindAccount, ID: sa}) {
 			found = found || is.Code == plan.IssuePolicyNotBindable
 		}
 		if !found {
-			t.Fatalf("issues on the binding = %+v, want %s", st.engine.View().Issues(engine.Ref{Kind: plan.KindPolicyBinding, ID: saBinding}), plan.IssuePolicyNotBindable)
+			t.Fatalf("issues on the account = %+v, want %s", st.engine.View().Issues(engine.Ref{Kind: plan.KindAccount, ID: sa}), plan.IssuePolicyNotBindable)
 		}
 	})
 }

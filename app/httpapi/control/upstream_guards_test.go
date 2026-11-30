@@ -126,3 +126,31 @@ func TestMergeAccountServerFields(t *testing.T) {
 		}
 	}
 }
+
+// POST and PUT /accounts keep the stored policy: an omitted policyId is filled from it, and any other value, on a create or an update, answers 422 at body.spec.policyId before the account rules run.
+func TestGuardAccountRoute_PolicyIsTheRoutesOnly(t *testing.T) {
+	ctx := context.Background()
+	stored := &account.Account{Meta: meta.Metadata{ID: meta.NewID(), Name: "acme-openai", Owner: meta.Global}, Spec: account.Spec{HostID: meta.NewID(), PolicyID: meta.NewID()}}
+	omitted := &account.Account{Meta: stored.Meta, Spec: account.Spec{HostID: stored.Spec.HostID}}
+	mergeAccountServerFields(stored, omitted)
+	if omitted.Spec.PolicyID != stored.Spec.PolicyID {
+		t.Fatalf("an omitted policyId merged to %q, want the stored %q", omitted.Spec.PolicyID, stored.Spec.PolicyID)
+	}
+	guard := guardAccountRoute(Deps{})
+	other := *stored
+	other.Spec.PolicyID = meta.NewID()
+	fresh := &account.Account{Meta: meta.Metadata{Name: "new-openai", Owner: meta.Global}, Spec: account.Spec{HostID: stored.Spec.HostID, PolicyID: meta.NewID()}}
+	for name, tc := range map[string]struct {
+		action             string
+		existing, incoming *account.Account
+	}{
+		"an update naming another policy": {"update", stored, &other},
+		"a create naming a policy":        {"create", nil, fresh},
+	} {
+		err := guard(ctx, tc.action, tc.existing, tc.incoming)
+		var ae *httpapi.APIError
+		if !errors.As(err, &ae) || ae.HTTPStatus != http.StatusUnprocessableEntity || len(ae.Err.Details) != 1 || ae.Err.Details[0].Location != "body.spec.policyId" {
+			t.Errorf("%s: %v, want 422 at body.spec.policyId", name, err)
+		}
+	}
+}

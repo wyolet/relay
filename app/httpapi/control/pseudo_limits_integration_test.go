@@ -31,9 +31,9 @@ func TestPseudoLimits_Cases(t *testing.T) {
 				kept := policy.Spec{PoolIDs: []string{w.twoPool.Meta.ID}, RateLimits: []policy.RateLimitLink{{RateLimitID: rl}}}
 				switch c {
 				case pseudo.CaseOwn:
-					w.bind(t, w.policy(t, "two-app-own", w.owner, kept), w.owner, w.projTwoOwn)
+					w.usePolicy(t, w.policy(t, "two-app-own", w.owner, kept), w.projTwoOwn)
 				case pseudo.CaseCopy:
-					w.bind(t, w.policy(t, "two-shared", w.two, kept), w.two, w.teamTwoOwn, w.projTwoOwn)
+					w.usePolicy(t, w.policy(t, "two-shared", w.two, kept), w.teamTwoOwn, w.projTwoOwn)
 				}
 				w.loadPlans(t)
 				body := aBudget
@@ -91,7 +91,7 @@ func TestPseudoLimits_Cases(t *testing.T) {
 // A budget answers the models the target uses now that have no pricing, in the dry run and the write, and goes through.
 func TestPseudoLimits_UnpricedModels(t *testing.T) {
 	w := newPolicyStepWorld(t)
-	w.bind(t, w.policy(t, "two-app-own", w.owner, policy.Spec{PoolIDs: []string{w.twoPool.Meta.ID}}), w.owner, w.projTwoOwn)
+	w.usePolicy(t, w.policy(t, "two-app-own", w.owner, policy.Spec{PoolIDs: []string{w.twoPool.Meta.ID}}), w.projTwoOwn)
 	w.loadPlans(t)
 	tgt := target("project", w.projTwo.Meta.ID)
 	for _, dry := range []bool{true, false} {
@@ -110,39 +110,39 @@ func TestPseudoLimits_UnpricedModels(t *testing.T) {
 	}
 }
 
-// above: the account is held by a binding or policy the caller may not see or change. Each variant answers 403 policy_set_above naming the scope (by name only where the caller sees it), says nothing of the hidden rows, writes nothing, and the prefill answers the same.
+// above: the account names a policy the caller may not see, or the caller may not change the account. Each variant answers 403 policy_set_above naming the scope (by name only where the caller sees it), says nothing of the hidden rows, writes nothing, and the prefill answers the same.
 func TestPseudoStep_Above(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
 		setup func(t *testing.T, w *policyStepWorld) (secrets []string, scope string)
 	}{
-		{"a binding of the organization", func(t *testing.T, w *policyStepWorld) ([]string, string) {
+		{"a policy of the organization", func(t *testing.T, w *policyStepWorld) ([]string, string) {
 			p := w.policy(t, "org-secret-policy", meta.Global, policy.Spec{PoolIDs: []string{w.twoPool.Meta.ID}})
-			b := w.bind(t, p, meta.Global, w.projTwoOwn)
-			return []string{p.Meta.ID, p.Meta.Name, b.Meta.ID, b.Meta.Name}, "the organization"
+			w.usePolicy(t, p, w.projTwoOwn)
+			return []string{p.Meta.ID, p.Meta.Name}, "the organization"
 		}},
-		{"a binding the caller may not see", func(t *testing.T, w *policyStepWorld) ([]string, string) {
+		{"a policy of its own team the caller may not see", func(t *testing.T, w *policyStepWorld) ([]string, string) {
 			p := w.policy(t, "two-secret-policy", w.two, policy.Spec{})
-			b := w.bind(t, p, w.two, w.projTwoOwn)
-			w.hidden[b.Meta.ID] = true
-			return []string{p.Meta.ID, p.Meta.Name, b.Meta.ID, b.Meta.Name}, `team "two"`
+			w.usePolicy(t, p, w.projTwoOwn)
+			w.hidden[p.Meta.ID] = true
+			return []string{p.Meta.ID, p.Meta.Name}, `team "two"`
 		}},
 		{"a policy the caller may not see, of a scope it sees", func(t *testing.T, w *policyStepWorld) ([]string, string) {
 			p := w.policy(t, "one-secret-policy", meta.Owner{Kind: meta.OwnerTeam, ID: w.teamOne.Meta.ID}, policy.Spec{})
 			w.hidden[p.Meta.ID] = true
-			w.bind(t, p, w.owner, w.projTwoOwn)
+			w.usePolicy(t, p, w.projTwoOwn)
 			return []string{p.Meta.ID, p.Meta.Name}, `team "one"`
 		}},
 		{"a policy of a user the caller may not see", func(t *testing.T, w *policyStepWorld) ([]string, string) {
 			p := w.policy(t, "carol-secret-policy", meta.Owner{Kind: meta.OwnerUser, ID: w.users["carol"]}, policy.Spec{})
 			w.hidden[p.Meta.ID] = true
-			w.bind(t, p, w.owner, w.projTwoOwn)
+			w.usePolicy(t, p, w.projTwoOwn)
 			return []string{p.Meta.ID, p.Meta.Name, "carol"}, "a user you may not see"
 		}},
-		{"a binding the caller may not change", func(t *testing.T, w *policyStepWorld) ([]string, string) {
+		{"an account the caller may not change", func(t *testing.T, w *policyStepWorld) ([]string, string) {
 			p := w.policy(t, "two-shared", w.two, policy.Spec{})
-			w.bind(t, p, w.two, w.projTwoOwn, w.teamTwoOwn)
-			*w.denied = "policy-bindings.update"
+			w.usePolicy(t, p, w.projTwoOwn, w.teamTwoOwn)
+			*w.denied = "accounts.update"
 			return nil, `team "two"`
 		}},
 	} {

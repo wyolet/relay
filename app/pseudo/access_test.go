@@ -54,11 +54,11 @@ func newAccessWorld() *accessWorld {
 	return w
 }
 
-// reads is the world with the account bound alone to its own policy, the caller allowed to update it.
+// reads is the world with the account alone naming its own policy, the caller allowed to update both.
 func (w *accessWorld) reads() AccessReads {
 	in := stepReads(w.acc)
 	in.TargetLabel = "Search"
-	in.Policy, in.Held, in.Alone, in.MayUpdate, in.HeldChangeable = w.own, heldBy("own", w.acc.Meta.ID), true, true, true
+	in.Policy, in.Alone, in.MayUpdate, in.AccountChangeable = w.own, true, true, true
 	return AccessReads{
 		Policy:    in,
 		Accounts:  map[string]*account.Account{teamAID: w.teamA, teamA2ID: w.teamA2, teamBID: w.teamB, aliceBID: w.aliceB},
@@ -224,7 +224,7 @@ func TestExpandAccess_Copy(t *testing.T) {
 	for _, r := range got.Rows {
 		kinds = append(kinds, string(r.Op)+" "+r.Kind+" "+r.Meta.ID)
 	}
-	want := []string{" pool id-1", " policy id-2", " policy-binding "}
+	want := []string{" pool id-1", " policy id-2", "update account " + w.acc.Meta.ID}
 	if diff := cmp.Diff(want, kinds); diff != "" {
 		t.Errorf("rows (-want +got):\n%s", diff)
 	}
@@ -233,11 +233,11 @@ func TestExpandAccess_Copy(t *testing.T) {
 	}
 }
 
-// With no binding and nothing to narrow, nothing is written; with models, a policy of them linking no pool is made and bound.
+// With no policy and nothing to narrow, nothing is written; with models, a policy of them linking no pool is made and the account names it.
 func TestExpandAccess_None(t *testing.T) {
 	w := newAccessWorld()
 	in := w.reads()
-	in.Policy.Held, in.Policy.Policy = nil, nil
+	in.Policy.Policy = nil
 	got, err := ExpandAccess(accessBody(&AgentAccess{EveryCredential: true}), in)
 	if err != nil || !got.Unchanged || got.Case != CaseNone || len(got.Rows) != 0 {
 		t.Fatalf("every credential, no models: %+v %v", got, err)

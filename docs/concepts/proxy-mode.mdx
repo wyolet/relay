@@ -109,7 +109,7 @@ Keyless hosts appear only when one of the caller's pools is at that host.
 | `401` | `unauthenticated` | Anonymous request while `allowUnauthenticated` is off, or an unknown relay key. |
 | `403` | `proxy_disabled` | Proxy mode is off. |
 | `403` | `passthrough_forbidden` | The relay key lacks `passthroughAllowed`, or the credential is an inference token. |
-| `403` | `policy_disabled`, `subject_disabled`, `duplicate_binding`, `account_closed`, `account_not_held`, `unpriced_under_budget` | A [policy refusal](/reference/inference-api#policy-refusals) on a caller rung, or an account the key may not run in. |
+| `403` | `policy_disabled`, `subject_disabled`, `account_closed`, `account_not_held`, `unpriced_under_budget` | A [policy refusal](/reference/inference-api#policy-refusals) on a caller rung, or an account the key may not run in. |
 | `429` | `rate_limit_exceeded`, `budget_exceeded` | Over a rate limit or budget on a caller rung, or a proxy rate limit. `Retry-After` gives the wait in seconds. |
 
 An upstream error is returned as the upstream sent it.

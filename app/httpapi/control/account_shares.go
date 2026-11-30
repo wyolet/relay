@@ -90,7 +90,7 @@ func registerAccountShares(api huma.API, d Deps, protect huma.Middlewares) {
 		Method:      http.MethodGet,
 		Path:        "/accounts/{ref}/shares",
 		Summary:     "List the accounts a provider account is shared with",
-		Description: "The real account's shares, each with its receiver and the requests and cost it sent through the real account over the window: usage rows of the real account grouped by via_account_id. For the real account's owner, as sharing is (403 otherwise). Revoke a share with DELETE /accounts/by-id/{id} on the shared account: it always goes through and answers what it changed (policy bindings that drop it or go, relay keys moved to their principal's own account, pools that lose it).",
+		Description: "The real account's shares, each with its receiver and the requests and cost it sent through the real account over the window: usage rows of the real account grouped by via_account_id. For the real account's owner, as sharing is (403 otherwise). Revoke a share with DELETE /accounts/by-id/{id} on the shared account: it always goes through and answers what it changed (relay keys moved to their principal's own account, pools that lose it).",
 		Tags:        []string{"accounts"},
 		Middlewares: protect,
 		Errors:      []int{400, 401, 403, 404, 500},

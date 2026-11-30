@@ -9,7 +9,6 @@ import (
 	dto "github.com/prometheus/client_model/go"
 
 	appcatalog "github.com/wyolet/relay/app/catalog"
-	"github.com/wyolet/relay/app/policybinding"
 )
 
 func rejectionCount(t *testing.T, reason string) float64 {
@@ -46,7 +45,7 @@ func TestForbiddenRejectionsAreCountedByCode(t *testing.T) {
 	f := newPrincipalFixture()
 	fls := false
 	f.boundPol.Spec.Enabled = &fls
-	f.bindings = []*policybinding.PolicyBinding{boundTo(f, "b", f.boundPol.Meta.ID, "serviceaccount:"+f.sa.Meta.ID)}
+	f.accountPolicies = []accountPolicy{boundTo(f, f.boundPol.Meta.ID, "serviceaccount:"+f.sa.Meta.ID)}
 	st := f.stack(t, saKey(f, "sk-wr-live"))
 
 	before := rejectionCount(t, "policy_disabled")
@@ -63,8 +62,8 @@ func TestForbiddenRejectionsAreCountedByCode(t *testing.T) {
 // mid-request cannot split a request across two views.
 func TestSnapshotIsPinnedOnTheRequestContext(t *testing.T) {
 	f := newPrincipalFixture()
-	f.bindings = []*policybinding.PolicyBinding{
-		boundTo(f, "bind-all", f.boundPol.Meta.ID, "group:system:authenticated"),
+	f.accountPolicies = []accountPolicy{
+		boundTo(f, f.boundPol.Meta.ID, "group:system:authenticated"),
 	}
 	k := saKey(f, "sk-wr-live")
 

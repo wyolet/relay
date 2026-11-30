@@ -164,15 +164,15 @@ func scopeRung[R *engine.Txn | *engine.View](r R, kind limits.Rung, managedKey, 
 	return rr
 }
 
-// rungOverride stands in for the policy bound to one account (subject, "account:<id>"): a preview's draft, or a saved policy read as if bound there.
+// rungOverride stands in for the policy one account names (subject, "account:<id>"): a preview's draft, or a saved policy read as if named there.
 type rungOverride struct {
 	subject string
 	policy  *ExpandedPolicy
-	// unusable are the links the account's scope may not use, sorted, as a binding's would be.
+	// unusable are the links the account's scope may not use, sorted, as the account's own policy's would be.
 	unusable []string
 }
 
-// readRung reads the policy bound to the rung's account, or over's when it stands in for that account, and, when the policy links pools, what it links.
+// readRung reads the policy the rung's account names, or over's when it stands in for that account, and, when the policy links pools, what it links.
 func readRung[R *engine.Txn | *engine.View](r R, rr *rungRead, in *inputs, over *rungOverride) {
 	if over != nil && over.subject != "" && rr.rung.SubjectID == over.subject {
 		applyOverride(r, rr, over, in)
@@ -187,7 +187,7 @@ func readRung[R *engine.Txn | *engine.View](r R, rr *rungRead, in *inputs, over 
 		return
 	}
 	rr.rung.Policy, rr.refused = rp.Rung.Policy, rp.Refused
-	// A personal account's binding refuses as a lane's; above a user's service account it refuses on the personal rung.
+	// A personal account's policy refuses as a lane's; above a user's service account it refuses on the personal rung.
 	if rr.refused != nil && rr.refused.Rung != rr.rung.Kind {
 		refused := *rr.refused
 		refused.Rung = rr.rung.Kind
@@ -198,7 +198,7 @@ func readRung[R *engine.Txn | *engine.View](r R, rr *rungRead, in *inputs, over 
 	}
 }
 
-// applyOverride puts over's policy on the rung, read as a binding of it would be.
+// applyOverride puts over's policy on the rung, read as the account naming it would be.
 func applyOverride[R *engine.Txn | *engine.View](r R, rr *rungRead, over *rungOverride, in *inputs) {
 	ep := over.policy
 	rr.rung.Policy = ep

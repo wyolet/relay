@@ -174,7 +174,7 @@ func TestReach_AccountMatchesListing(t *testing.T) {
 	}
 }
 
-// Members of one project share their ladder, so the check folds once per project however many are bound, and still counts every account.
+// Members of one project share their ladder, so the check folds once per project however many name the policy, and still counts every account.
 func TestModelRefBlocked_FoldsOncePerLadder(t *testing.T) {
 	folds := func(members int) (int, string) {
 		b, _ := reachWorld()
@@ -210,7 +210,7 @@ func TestModelRefBlocked_FoldsOncePerLadder(t *testing.T) {
 	if few != many {
 		t.Errorf("folds: %d with 3 members, %d with 60; want the same", few, many)
 	}
-	if !strings.HasSuffix(fewMsg, "for 3 of the 4 accounts bound to this policy") || !strings.HasSuffix(manyMsg, "for 60 of the 61 accounts bound to this policy") {
+	if !strings.HasSuffix(fewMsg, "for 3 of the 4 accounts naming this policy") || !strings.HasSuffix(manyMsg, "for 60 of the 61 accounts naming this policy") {
 		t.Errorf("messages %q / %q, want exact counts", fewMsg, manyMsg)
 	}
 }
@@ -240,11 +240,9 @@ func TestModelRefBlocked(t *testing.T) {
 		t.Error("m1, which the team allows, is reported blocked")
 	}
 
-	pb := clone(b.w.pbs[len(b.w.pbs)-1])
-	pb.Spec.AccountIDs = append(pb.Spec.AccountIDs, b.w.projectAccount(proj2).Meta.ID)
-	apply(h, pb)
+	setPolicy(h, pol, b.w.projectAccount(proj2))
 	i = issueAt(h.issues(KindPolicy, pol.Meta.ID), IssueModelRefBlocked, "spec.models[1]")
-	if i == nil || !strings.HasSuffix(i.Message, "for 1 of the 2 accounts bound to this policy") {
+	if i == nil || !strings.HasSuffix(i.Message, "for 1 of the 2 accounts naming this policy") {
 		t.Errorf("issue = %+v, want the count", i)
 	}
 }

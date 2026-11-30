@@ -10,7 +10,7 @@ import (
 
 	"github.com/wyolet/relay/app/account"
 	"github.com/wyolet/relay/app/hostkey"
-	"github.com/wyolet/relay/app/policybinding"
+	"github.com/wyolet/relay/pkg/catalogkind/policy"
 	"github.com/wyolet/relay/pkg/engine"
 	"github.com/wyolet/relay/pkg/ids"
 	"github.com/wyolet/relay/pkg/meta"
@@ -46,7 +46,7 @@ func TestPseudoHostKey_RefusedBeforeProbeAndSeal(t *testing.T) {
 		{name: "an account not the owner's", spec: map[string]any{"value": keyOrgC, "accountId": teamAcct.Meta.ID}, status: 400, pointer: "/spec/accountId"},
 		{name: "another host's tier", spec: map[string]any{"value": keyOrgC, "account": newAcct, "tierPolicyId": w.betaFree.Meta.ID}, status: 400, pointer: "/spec/tierPolicyId"},
 		{name: "a receiver the caller may not see", spec: map[string]any{"value": keyOrgC, "account": newAcct, "shareWith": []any{map[string]string{"kind": "team", "id": w.teamOne.Meta.ID}}}, status: 404, pointer: "/spec/shareWith/0"},
-		{name: "the tier binding's grant", deny: "policy-bindings.create", spec: map[string]any{"value": keyOrgC, "account": newAcct, "tierPolicyId": w.paid.Meta.ID}, status: 403, pointer: "/spec/tierPolicyId"},
+		{name: "the tier's grant", deny: "accounts.update", spec: map[string]any{"value": keyOrgA, "accountId": w.work.Meta.ID, "tierPolicyId": w.free.Meta.ID}, status: 403, pointer: "/spec/tierPolicyId"},
 		{name: "an organization another account holds", spec: map[string]any{"value": keyOrgA, "account": newAcct}, status: 409, pointer: "/spec/account", probes: 1},
 	} {
 		for _, dry := range []bool{false, true} {
@@ -96,24 +96,20 @@ func TestPseudoHostKey_PassesOverTheWrite(t *testing.T) {
 	}
 }
 
-// An account held by a binding the caller may not see answers 403 as PUT /accounts/{ref}/policy does, whichever tier preset the request names, so a dry run per preset does not tell which one the hidden binding uses.
-func TestPseudoHostKey_HiddenHoldingBinding(t *testing.T) {
+// The account's owner sets its policy: an organization policy an admin put on alice's account is replaced by the tier she names, as PUT /accounts/{ref}/policy would.
+func TestPseudoHostKey_OwnerReplacesAnAdminsPolicy(t *testing.T) {
 	w := newHostKeyFormWorld(t)
-	hidden := &policybinding.PolicyBinding{Meta: meta.Metadata{ID: ids.New(), Name: "one-holds-alice-other", Owner: meta.Owner{Kind: meta.OwnerTeam, ID: w.teamOne.Meta.ID}}, Spec: policybinding.Spec{PolicyID: w.free.Meta.ID, AccountIDs: []string{w.other.Meta.ID}}}
-	must(t, "hidden binding", w.stores.PolicyBinding.Upsert(t.Context(), hidden))
+	org := &policy.Policy{Meta: meta.Metadata{ID: ids.New(), Name: "org-pinned", Owner: meta.Owner{Kind: meta.OwnerOrganization}}}
+	must(t, "org policy", w.stores.Policy.Upsert(t.Context(), org))
+	must(t, "pin it", w.stores.Account.SetPolicy(t.Context(), w.other.Meta.ID, org.Meta.ID))
+	must(t, "reload", w.cat.Reload(t.Context()))
 	w.loadPlans(t)
-	var answers []string
-	for _, tier := range []string{w.free.Meta.ID, w.paid.Meta.ID} {
-		rec, _ := w.post(t, "alice", w.body("alice", map[string]any{"value": keyOrgB, "accountId": w.other.Meta.ID, "tierPolicyId": tier}), true)
-		r := refusalOf(t, rec)
-		if rec.Code != http.StatusForbidden || r.Pointer != "/spec/tierPolicyId" {
-			t.Errorf("tier %s: %d %s, want 403 at /spec/tierPolicyId", tier, rec.Code, rec.Body)
-		}
-		answers = append(answers, r.Err.Message)
-	}
-	want := `account "alice-other" is held by a policy binding you may not see`
-	if diff := cmp.Diff([]string{want, want}, answers); diff != "" {
-		t.Errorf("answers (-want +got):\n%s", diff)
+	rec, _ := w.post(t, "alice", w.body("alice", map[string]any{"value": keyOrgB, "accountId": w.other.Meta.ID, "tierPolicyId": w.paid.Meta.ID}), false)
+	wantStatus(t, rec, http.StatusCreated)
+	got, err := w.stores.Account.Get(t.Context(), w.other.Meta.ID)
+	must(t, "account", err)
+	if got.Spec.PolicyID != w.paid.Meta.ID {
+		t.Fatalf("account policy = %q, want the paid tier", got.Spec.PolicyID)
 	}
 }
 

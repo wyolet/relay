@@ -293,7 +293,6 @@ func applyStores(d Deps) *apply.Stores {
 		Group:          d.Stores.Group,
 		Role:           d.Stores.Role,
 		RoleBinding:    d.Stores.RoleBinding,
-		PolicyBinding:  d.Stores.PolicyBinding,
 		Overlay:        d.Stores.Overlay,
 
 		User: d.Users,

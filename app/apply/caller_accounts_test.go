@@ -7,99 +7,13 @@ import (
 
 	"github.com/wyolet/relay/app/account"
 	"github.com/wyolet/relay/app/actor"
-	"github.com/wyolet/relay/app/policybinding"
 	"github.com/wyolet/relay/app/serviceaccount"
 	"github.com/wyolet/relay/app/user"
 	"github.com/wyolet/relay/pkg/catalogkind/host"
+	"github.com/wyolet/relay/pkg/catalogkind/policy"
 	"github.com/wyolet/relay/pkg/meta"
 )
 
-// A bundle declaring a project and its service account can bind their accounts in the same run: the names resolve to accounts the run plans, owned where relay keeps them.
-func TestApplyBindsCallerAccountsOfRowsItDeclares(t *testing.T) {
-	b := &builder{opts: Options{Stores: &Stores{}}, rows: &Rows{}, idx: newIndex(&Rows{}), admin: true}
-	doc := `kind: Team
-metadata: {name: ml}
-spec: {}
----
-` + docHeader + `kind: Project
-metadata: {name: search}
-spec: {team: ml}
----
-` + docHeader + `kind: ServiceAccount
-metadata: {name: indexer}
-spec: {project: search}
----
-` + docHeader + `kind: Policy
-metadata: {name: search-default, owner: {kind: project, name: search}}
-spec: {}
----
-` + docHeader + `kind: PolicyBinding
-metadata: {name: search-everyone, owner: {kind: project, name: search}}
-spec: {policy: search-default, accounts: [project-search, sa-indexer]}
-`
-	if err := b.run(context.Background(), userDocs(t, docHeader+doc)); err != nil {
-		t.Fatalf("plan: %v", err)
-	}
-	var pb *policybinding.PolicyBinding
-	for _, v := range b.declared {
-		if x, ok := v.(*policybinding.PolicyBinding); ok {
-			pb = x
-		}
-	}
-	if pb == nil || len(pb.Spec.AccountIDs) != 2 {
-		t.Fatalf("binding = %+v, want two accounts", pb)
-	}
-	project := meta.Owner{Kind: meta.OwnerProject, ID: b.idx.Projects["search"]}
-	for i, want := range []account.Kind{account.KindProject, account.KindService} {
-		a := b.callerAccounts[pb.Spec.AccountIDs[i]]
-		if a == nil || a.DerivedKind() != want || a.Meta.Owner != project {
-			t.Errorf("account %d = %+v, want the %s account in the project", i, a, want)
-		}
-	}
-}
-
-// A service account a declared team owns gets its account planned in the team, so a binding in the same bundle can name it.
-func TestApplyBindsTheAccountOfATeamServiceAccount(t *testing.T) {
-	b := &builder{opts: Options{Stores: &Stores{}}, rows: &Rows{}, idx: newIndex(&Rows{}), admin: true}
-	doc := `kind: Team
-metadata: {name: ml}
-spec: {}
----
-` + docHeader + `kind: ServiceAccount
-metadata: {name: deployer}
-spec: {team: ml}
----
-` + docHeader + `kind: Policy
-metadata: {name: ml-default, owner: {kind: team, name: ml}}
-spec: {}
----
-` + docHeader + `kind: PolicyBinding
-metadata: {name: ml-deployer, owner: {kind: team, name: ml}}
-spec: {policy: ml-default, accounts: [sa-deployer]}
-`
-	if err := b.run(context.Background(), userDocs(t, docHeader+doc)); err != nil {
-		t.Fatalf("plan: %v", err)
-	}
-	var pb *policybinding.PolicyBinding
-	for _, v := range b.declared {
-		if x, ok := v.(*policybinding.PolicyBinding); ok {
-			pb = x
-		}
-	}
-	if pb == nil || len(pb.Spec.AccountIDs) != 1 {
-		t.Fatalf("binding = %+v, want one account", pb)
-	}
-	team := meta.Owner{Kind: meta.OwnerTeam, ID: b.idx.Teams["ml"]}
-	if a := b.callerAccounts[pb.Spec.AccountIDs[0]]; a == nil || a.DerivedKind() != account.KindService || a.Meta.Owner != team {
-		t.Errorf("account = %+v, want the service account's account in the team", a)
-	}
-	sa := entryFor(t, b, "ServiceAccount", "deployer")
-	if sa.Action != ActionCreate || sa.owner != team {
-		t.Errorf("service account entry = %+v, want a create owned by the team", sa)
-	}
-}
-
-// A bundle declaring a user and their service account writes the user first, and plans the service account's account owned by the user, so a personal binding in the same bundle can name it.
 // A document declaring a user's service account is applied by that user, the admin token or a loader with no caller; anyone else, whatever rights they hold, is refused as CRUD's create refuses them. A stored one is left to the owner check.
 func TestApplyDeclaresAUsersServiceAccountForThatUserOnly(t *testing.T) {
 	stored := []*user.User{{ID: "u-alice", Username: "alice"}, {ID: "u-bob", Username: "bob"}}
@@ -125,50 +39,6 @@ func TestApplyDeclaresAUsersServiceAccountForThatUserOnly(t *testing.T) {
 	b.idx = newIndex(b.rows)
 	if err := b.run(actor.WithActor(context.Background(), &actor.Actor{UserID: "u-alice"}), userDocs(t, doc)); err != nil {
 		t.Errorf("alice applies bob's stored service account unchanged: %v", err)
-	}
-}
-
-func TestApplyBindsTheAccountOfAUsersServiceAccount(t *testing.T) {
-	b := &builder{opts: Options{Stores: &Stores{}}, rows: &Rows{}, idx: newIndex(&Rows{}), admin: true}
-	doc := userYAML("alice", "", "false") + "---\n" + docHeader + `kind: ServiceAccount
-metadata: {name: alice-bot}
-spec: {user: alice}
----
-` + docHeader + `kind: Policy
-metadata: {name: alice-default, owner: {kind: user, name: alice}}
-spec: {}
----
-` + docHeader + `kind: PolicyBinding
-metadata: {name: alice-bot-binding, owner: {kind: user, name: alice}}
-spec: {policy: alice-default, accounts: [sa-alice-bot]}
-`
-	if err := b.run(context.Background(), userDocs(t, doc)); err != nil {
-		t.Fatalf("plan: %v", err)
-	}
-	var order []string
-	for _, e := range b.entries {
-		if e.Kind == "User" || e.Kind == "ServiceAccount" {
-			order = append(order, e.Kind)
-		}
-	}
-	if strings.Join(order, ",") != "User,ServiceAccount" {
-		t.Errorf("write order = %v, want the user before their service account", order)
-	}
-	var pb *policybinding.PolicyBinding
-	for _, v := range b.declared {
-		if x, ok := v.(*policybinding.PolicyBinding); ok {
-			pb = x
-		}
-	}
-	if pb == nil || len(pb.Spec.AccountIDs) != 1 {
-		t.Fatalf("binding = %+v, want one account", pb)
-	}
-	alice := meta.Owner{Kind: meta.OwnerUser, ID: b.idx.Users["alice"]}
-	if a := b.callerAccounts[pb.Spec.AccountIDs[0]]; a == nil || a.DerivedKind() != account.KindService || a.Meta.Owner != alice {
-		t.Errorf("account = %+v, want the service account's account owned by alice", a)
-	}
-	if sa := entryFor(t, b, "ServiceAccount", "alice-bot"); sa.owner != alice {
-		t.Errorf("service account entry owner = %+v, want alice", sa.owner)
 	}
 }
 
@@ -213,5 +83,73 @@ func TestApplyAccountDocumentsLeaveCallerAccountsToRelay(t *testing.T) {
 	got, _ := b.declared[team.Meta.ID].(*account.Account)
 	if got == nil || got.Meta.Owner != team.Meta.Owner || got.Spec.PayloadLogging != account.PayloadLoggingOn || got.Meta.DisplayName != "Platform" {
 		t.Fatalf("edited team account = %+v, want its owner kept and the edit applied", got)
+	}
+}
+
+// A document names a caller account's policy by name; one the account's scope may not use is refused, the seed included.
+func TestApplyAccountDocumentSetsTheAccountsPolicy(t *testing.T) {
+	rows := tenancyRows(false)
+	team := account.ForTeam(rows.Teams[0].Meta.ID, rows.Teams[0].Meta.Name, "")
+	team.Meta.ID = meta.NewID()
+	rows.Accounts = []*account.Account{team}
+	own := &policy.Policy{Meta: meta.Metadata{ID: meta.NewID(), Name: "platform-default", Owner: team.Meta.Owner}}
+	project := &policy.Policy{Meta: meta.Metadata{ID: meta.NewID(), Name: "search-only", Owner: rows.Projects[0].Meta.Owner}}
+	project.Meta.Owner = meta.Owner{Kind: meta.OwnerProject, ID: rows.Projects[0].Meta.ID}
+	rows.Policies = []*policy.Policy{own, project}
+	plan := func(name string) (*builder, error) {
+		b := &builder{opts: Options{Stores: &Stores{}}, rows: rows, idx: newIndex(rows), admin: true}
+		doc := "kind: Account\nmetadata: {name: " + team.Meta.Name + "}\nspec: {policy: " + name + "}\n"
+		return b, b.run(context.Background(), userDocs(t, docHeader+doc))
+	}
+	b, err := plan(own.Meta.Name)
+	if err != nil {
+		t.Fatalf("the team's own policy: %v", err)
+	}
+	if got, _ := b.declared[team.Meta.ID].(*account.Account); got == nil || got.Spec.PolicyID != own.Meta.ID {
+		t.Fatalf("team account = %+v, want it to name %s", got, own.Meta.ID)
+	}
+	if _, err := plan(project.Meta.Name); err == nil || !strings.Contains(err.Error(), "cannot use") {
+		t.Fatalf("a project's policy on the team account = %v, want a refusal", err)
+	}
+}
+
+// An Account document names the caller account a team declared in the same bundle will get: it plans as that account, keeping relay's owner, and names the team's policy; the same name with no team declared is a create, which is refused.
+func TestApplyAccountDocumentNamesACallerAccountOfTheBundle(t *testing.T) {
+	bundle := "kind: Team\nmetadata: {name: research}\nspec: {}\n---\n" + docHeader +
+		"kind: Policy\nmetadata: {name: research-default, owner: {kind: team, name: research}}\nspec: {}\n---\n" + docHeader +
+		"kind: Account\nmetadata: {name: team-research}\nspec: {policy: research-default}\n"
+	rows := tenancyRows(false)
+	b := &builder{opts: Options{Stores: &Stores{}}, rows: rows, idx: newIndex(rows), admin: true}
+	if err := b.run(context.Background(), userDocs(t, docHeader+bundle)); err != nil {
+		t.Fatalf("plan: %v", err)
+	}
+	id := b.idx.Accounts["team-research"]
+	got, _ := b.declared[id].(*account.Account)
+	if got == nil || b.callerAccounts[id] == nil || got.Meta.Owner != (meta.Owner{Kind: meta.OwnerTeam, ID: b.idx.Teams["research"]}) || got.Spec.PolicyID != b.idx.Policies["research-default"] {
+		t.Fatalf("account = %+v, want the planned team account naming research-default", got)
+	}
+	for _, e := range b.entries {
+		if e.Kind == "Account" && e.Name == "team-research" && e.prev.present {
+			t.Fatal("the planned account's entry is conditional on a stored row; Execute would skip it as changed")
+		}
+	}
+	b = &builder{opts: Options{Stores: &Stores{}}, rows: rows, idx: newIndex(rows), admin: true}
+	if err := b.run(context.Background(), userDocs(t, docHeader+"kind: Account\nmetadata: {name: team-research}\nspec: {}\n")); err == nil || !strings.Contains(err.Error(), "spec.host is required") {
+		t.Fatalf("the account alone = %v, want the create refused", err)
+	}
+}
+
+// A policy an account still names is not pruned, as its delete is refused; pruned with the account, it goes.
+func TestPruneRefusesAPolicyAnAccountNames(t *testing.T) {
+	h := &host.Host{Meta: meta.Metadata{ID: meta.NewID(), Name: "acme-api", Owner: meta.Owner{Kind: meta.OwnerSystem}}}
+	pol := &policy.Policy{Meta: meta.Metadata{ID: meta.NewID(), Name: "tier", Owner: meta.Global, Labels: pruneLabels}}
+	acct := &account.Account{Meta: meta.Metadata{ID: meta.NewID(), Name: "acme-org", Owner: meta.Global}, Spec: account.Spec{HostID: h.Meta.ID, PolicyID: pol.Meta.ID}}
+	rows := &Rows{Hosts: []*host.Host{h}, Policies: []*policy.Policy{pol}, Accounts: []*account.Account{acct}}
+	if err := pruneAll(rows).run(context.Background(), nil); err == nil || !strings.Contains(err.Error(), "still names it") {
+		t.Fatalf("pruning a policy an account names = %v, want a refusal", err)
+	}
+	acct.Meta.Labels = pruneLabels
+	if err := pruneAll(rows).run(context.Background(), nil); err != nil {
+		t.Fatalf("pruning the policy with the account: %v", err)
 	}
 }

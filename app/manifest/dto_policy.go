@@ -25,6 +25,8 @@ type AccountSpec struct {
 	Host           string `json:"host,omitempty"  yaml:"host,omitempty"`
 	OrgID          string `json:"orgId,omitempty" yaml:"orgId,omitempty"`
 	PayloadLogging string `json:"payloadLogging,omitempty" yaml:"payloadLogging,omitempty" enum:"on,off"`
+	// Policy names the policy governing the account; omitted leaves it ungoverned.
+	Policy string `json:"policy,omitempty" yaml:"policy,omitempty"`
 	// SourceAccount names the real account a shared account reaches; host names the same host. Fixed once created.
 	SourceAccount string `json:"sourceAccount,omitempty" yaml:"sourceAccount,omitempty"`
 	// ServiceAccount names the service account a share with one is held by; metadata.owner is the service account's project, team or user.

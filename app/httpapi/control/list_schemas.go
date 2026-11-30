@@ -19,7 +19,6 @@ import (
 	"github.com/wyolet/relay/app/group"
 	"github.com/wyolet/relay/app/hostkey"
 	"github.com/wyolet/relay/app/key"
-	"github.com/wyolet/relay/app/policybinding"
 	"github.com/wyolet/relay/app/project"
 	"github.com/wyolet/relay/app/role"
 	"github.com/wyolet/relay/app/rolebinding"
@@ -364,21 +363,5 @@ var roleBindingFilter = filter.Schema[rolebinding.RoleBinding]{
 		return []string{b.Meta.Name, b.Meta.DisplayName, b.Meta.Description}
 	},
 	Labels:      func(b *rolebinding.RoleBinding) map[string]string { return labelsOf(b.Meta) },
-	DefaultSort: "name",
-}
-
-var policyBindingFilter = filter.Schema[policybinding.PolicyBinding]{
-	Fields: []filter.Field[policybinding.PolicyBinding]{
-		{Name: "name", Kind: filter.String, Sortable: true, Get: func(b *policybinding.PolicyBinding) string { return b.Meta.Name }},
-		{Name: "enabled", Kind: filter.Bool, GetBool: func(b *policybinding.PolicyBinding) bool { return enabledTrue(b.Spec.Enabled) }},
-		{Name: "owner", Kind: filter.String, Get: func(b *policybinding.PolicyBinding) string { return string(b.Meta.Owner.Kind) }},
-		{Name: "owner_id", Kind: filter.String, Repeat: true, Get: func(b *policybinding.PolicyBinding) string { return b.Meta.Owner.ID }},
-		{Name: "policy_id", Kind: filter.String, Repeat: true, Get: func(b *policybinding.PolicyBinding) string { return b.Spec.PolicyID }},
-		{Name: "account_id", Kind: filter.String, Repeat: true, GetMulti: func(b *policybinding.PolicyBinding) []string { return b.Spec.AccountIDs }},
-	},
-	Q: func(b *policybinding.PolicyBinding) []string {
-		return []string{b.Meta.Name, b.Meta.DisplayName, b.Meta.Description}
-	},
-	Labels:      func(b *policybinding.PolicyBinding) map[string]string { return labelsOf(b.Meta) },
 	DefaultSort: "name",
 }

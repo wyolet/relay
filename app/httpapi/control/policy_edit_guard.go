@@ -1,4 +1,4 @@
-// An edit to a policy reaches every account bound to it, and an edit to a rate limit or budget reaches every account bound to a policy linking it. Such an edit goes through only when the caller may set the policy of each of those accounts: every enabled binding of the policy passes the checks PUT /accounts/{ref}/policy runs on the binding holding an account. Otherwise it answers 403 policy_in_use naming the accounts, and the way on is a copy (POST /policies/{ref}/duplicate). The control API's updates and POST /apply run the same check. Out of scope: deletes, which keep their own in-use refusals, and pools.
+// An edit to a policy reaches every account naming it, and an edit to a rate limit or budget reaches every account naming a policy linking it. Such an edit goes through only when the caller may set the policy of each of those accounts: each passes the grant and governance PUT /accounts/{ref}/policy asks for. Otherwise it answers 403 policy_in_use naming the accounts, and the way on is a copy (POST /policies/{ref}/duplicate). The control API's updates and POST /apply run the same check. Out of scope: deletes, which keep their own in-use refusals, and pools.
 
 package control
 
@@ -16,7 +16,6 @@ import (
 	"github.com/wyolet/relay/app/apply"
 	"github.com/wyolet/relay/app/authz"
 	"github.com/wyolet/relay/app/httpapi"
-	"github.com/wyolet/relay/app/policybinding"
 	"github.com/wyolet/relay/app/refcheck"
 	"github.com/wyolet/relay/pkg/catalogkind/policy"
 )
@@ -64,53 +63,42 @@ func maySetEveryPolicy(ctx context.Context, a authz.Authorizer) bool {
 	return refcheck.RequireAdmin(ctx, a, "") == nil
 }
 
-// memoRefs is refs(d) with every read cached for one answer: the guard checks each binding, and the bindings share their rows.
+// memoRefs is refs(d) with every read cached for one answer: the guard reads the accounts of each policy it checks, and they share their rows.
 func memoRefs(d Deps) refcheck.Checker {
 	c := refs(d)
 	c.Rows = c.Rows.Memoized()
 	return c
 }
 
-// storedBindings lists every stored policy binding through c.
-func storedBindings(ctx context.Context, c refcheck.Checker) ([]*policybinding.PolicyBinding, error) {
-	if c.Rows.PolicyBindings == nil {
+// policyBlockers returns the ids of the accounts naming policyID whose policy the caller may not set.
+func policyBlockers(ctx context.Context, d Deps, c refcheck.Checker, policyID string) ([]string, error) {
+	if c.Rows.AccountsWithPolicy == nil {
 		return nil, nil
 	}
-	pbs, err := c.Rows.PolicyBindings(ctx)
+	accounts, err := c.Rows.AccountsWithPolicy(ctx, policyID)
 	if err != nil {
-		return nil, huma.Error500InternalServerError("list policy-bindings: " + err.Error())
+		return nil, huma.Error500InternalServerError("list accounts: " + err.Error())
 	}
-	return pbs, nil
-}
-
-// policyBlockers returns the account ids held by the enabled bindings of policyID, among bindings, that the caller fails the checks on.
-func policyBlockers(ctx context.Context, d Deps, c refcheck.Checker, bindings []*policybinding.PolicyBinding, policyID string) ([]string, error) {
-	checks := policyBindingChecksWith(d, c)
+	checks := accountChecks(d)
 	var ids []string
-	for _, b := range bindings {
-		if b.Spec.PolicyID != policyID || !b.IsEnabled() {
-			continue
-		}
-		refused, err := bindingRefused(ctx, d, checks, b)
+	for _, a := range accounts {
+		refused, err := accountPolicyRefused(ctx, d, checks, a)
 		if err != nil {
 			return nil, err
 		}
 		if refused {
-			ids = append(ids, b.Spec.AccountIDs...)
+			ids = append(ids, a.Meta.ID)
 		}
 	}
 	return ids, nil
 }
 
-// bindingRefused runs on b what PUT /accounts/{ref}/policy runs on the binding holding an account: b must be visible, and its update grant, governance and reference checks must pass. A server failure is the error. d's authorizer should not be audited: these grants are probes, and the request's row must name the write it acted on.
-func bindingRefused(ctx context.Context, d Deps, checks kindChecks[policybinding.PolicyBinding], b *policybinding.PolicyBinding) (bool, error) {
-	if !visibleTo(ctx, d.Authz, "policy-binding", b.Meta.ID, b.Meta.Owner) {
+// accountPolicyRefused runs on a what PUT /accounts/{ref}/policy runs before it writes: a must be visible, and its update grant and governance must pass. A server failure is the error. d's authorizer should not be audited: these grants are probes, and the request's row must name the write it acted on.
+func accountPolicyRefused(ctx context.Context, d Deps, checks kindChecks[account.Account], a *account.Account) (bool, error) {
+	if !visibleTo(ctx, checks.authz, "account", a.Meta.ID, a.Meta.Owner) {
 		return true, nil
 	}
-	err := checks.mayUpdate(ctx, b.Meta.ID, &b.Meta)
-	if err == nil {
-		err = checks.guarded(ctx, "update", b, b)
-	}
+	err := checks.mayUpdate(ctx, a.Meta.ID, &a.Meta)
 	if err == nil {
 		return false, nil
 	}
@@ -150,11 +138,7 @@ func refusePolicyEdit(ctx context.Context, d Deps, policyID string) error {
 	}
 	d.Authz = unaudited(d.Authz)
 	c := memoRefs(d)
-	bindings, err := storedBindings(ctx, c)
-	if err != nil {
-		return err
-	}
-	ids, err := policyBlockers(ctx, d, c, bindings, policyID)
+	ids, err := policyBlockers(ctx, d, c, policyID)
 	if err != nil || len(ids) == 0 {
 		return err
 	}
@@ -173,17 +157,13 @@ func refuseLinkedEdit(ctx context.Context, d Deps, kind, id string) error {
 		return huma.Error500InternalServerError(err.Error())
 	}
 	c := memoRefs(d)
-	bindings, err := storedBindings(ctx, c)
-	if err != nil {
-		return err
-	}
 	var ids, policies []string
 	hiddenPolicies := 0
 	for _, it := range items {
 		if it.Kind != "policy" {
 			continue
 		}
-		got, err := policyBlockers(ctx, d, c, bindings, it.ID)
+		got, err := policyBlockers(ctx, d, c, it.ID)
 		if err != nil {
 			return err
 		}

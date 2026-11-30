@@ -75,7 +75,7 @@ func TestCarryOver_KeylessHostNeedsAnExplicitPool(t *testing.T) {
 
 	wild := w.policy("wild", policy.Spec{Models: []string{"acme"}})
 	apply(h, wild)
-	apply(h, w.bindPolicy(wild, w.projectAccount(b.proj)))
+	setPolicy(h, wild, w.projectAccount(b.proj))
 	_ = wantRefused(t, h.route(b.key, "m3"), CodeNoCredentials, "")
 
 	lp := w.pool(local)

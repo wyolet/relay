@@ -58,9 +58,9 @@ func (b *builder) planCatalog(ctx context.Context, d catalogDocs) error {
 		return err
 	}
 	if err := planKind(ctx, b, kindWiring[manifest.AccountDTO, account.Account]{
-		Kind: "Account", Docs: realAccountsFirst(d.accounts), Names: b.idx.Accounts, Rows: b.rows.Accounts,
+		Kind: "Account", Docs: realAccountsFirst(d.accounts), Names: b.idx.Accounts, Rows: b.documentedCallerAccounts(d.accounts),
 		To: manifest.ToAccount, Meta: func(a *account.Account) *meta.Metadata { return &a.Meta },
-		Upsert: s.Account.Upsert, Delete: b.deleteAccount,
+		Upsert: b.upsertAccount, Delete: b.deleteAccount,
 		Check: b.checkAccount(),
 		Keep: func(prev, next *account.Account) error {
 			if err := keepAccountPlace(prev, next); err != nil {
@@ -73,6 +73,7 @@ func (b *builder) planCatalog(ctx context.Context, d catalogDocs) error {
 	}); err != nil {
 		return err
 	}
+	b.markPlannedAccountsAbsent()
 	if err := b.planShareRevokes(ctx, d.accounts); err != nil {
 		return err
 	}
@@ -132,13 +133,137 @@ func (b *builder) planCatalog(ctx context.Context, d catalogDocs) error {
 	}); err != nil {
 		return err
 	}
-	return planKind(ctx, b, kindWiring[manifest.PolicyDTO, policy.Policy]{
+	if err := planKind(ctx, b, kindWiring[manifest.PolicyDTO, policy.Policy]{
 		Kind: "Policy", Docs: d.policies, Names: b.idx.Policies, Rows: b.rows.Policies,
 		To: manifest.ToPolicy, Meta: func(p *policy.Policy) *meta.Metadata { return &p.Meta },
-		// Bindings of a pruned policy go with it (foreign key).
-		Upsert: s.Policy.Upsert, Delete: s.Policy.Delete,
-		Check: b.checkPolicy(),
-	})
+		Upsert: b.upsertPolicy, Delete: b.deletePolicy,
+		Check:       b.checkPolicy(),
+		CheckDelete: b.refusePolicyInUse,
+	}); err != nil {
+		return err
+	}
+	for _, check := range b.accountPolicyChecks {
+		if err := check(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// policyPlannedLater reports whether id is a policy this run declares and has not planned yet: accounts plan before pools and pools before policies, so an account naming such a policy is checked once the policies are planned.
+func (b *builder) policyPlannedLater(id string) bool {
+	if id == "" || b.declared[id] != nil || slices.ContainsFunc(b.rows.Policies, func(p *policy.Policy) bool { return p.Meta.ID == id }) {
+		return false
+	}
+	for _, minted := range b.idx.Policies {
+		if minted == id {
+			return true
+		}
+	}
+	return false
+}
+
+// documentedCallerAccounts is the stored accounts and the caller accounts this run plans that an Account document names, so the document plans as an edit of the account relay makes.
+func (b *builder) documentedCallerAccounts(docs []*manifest.AccountDTO) []*account.Account {
+	rows := b.rows.Accounts
+	for _, d := range docs {
+		if planned := b.callerAccounts[b.idx.Accounts[d.Metadata.Name]]; planned != nil {
+			rows = append(slices.Clip(rows), planned)
+		}
+	}
+	return rows
+}
+
+// markPlannedAccountsAbsent records the caller accounts this run plans as absent when planned, as they are, so Execute does not read their not being stored as a change since the plan.
+func (b *builder) markPlannedAccountsAbsent() {
+	for i := range b.entries {
+		if e := &b.entries[i]; e.Kind == "Account" && b.callerAccounts[e.ID] != nil {
+			e.prev = rowState{}
+		}
+	}
+}
+
+// upsertAccount writes a; a policy this run creates has no row yet, so a keeps the policy it had until upsertPolicy writes that one and sets it. A caller account this run plans is made by the account writer, then given its policy.
+func (b *builder) upsertAccount(ctx context.Context, a *account.Account) error {
+	id := a.Spec.PolicyID
+	policyStored := id == "" || slices.ContainsFunc(b.rows.Policies, func(p *policy.Policy) bool { return p.Meta.ID == id })
+	if b.callerAccounts[a.Meta.ID] != nil {
+		made, err := b.ensureCallerAccounts(ctx, []string{a.Meta.ID})
+		if err != nil {
+			return err
+		}
+		if policyStored {
+			return b.opts.Stores.Account.SetPolicy(ctx, made[0], id)
+		}
+		if b.policyWaiters == nil {
+			b.policyWaiters = map[string][]string{}
+		}
+		b.policyWaiters[id] = append(b.policyWaiters[id], made[0])
+		return nil
+	}
+	if policyStored {
+		return b.opts.Stores.Account.Upsert(ctx, a)
+	}
+	held := *a
+	held.Spec.PolicyID = ""
+	if prev := storedByID(b.rows.Accounts, func(x *account.Account) *meta.Metadata { return &x.Meta })[a.Meta.ID]; prev != nil {
+		held.Spec.PolicyID = prev.Spec.PolicyID
+	}
+	if b.policyWaiters == nil {
+		b.policyWaiters = map[string][]string{}
+	}
+	b.policyWaiters[id] = append(b.policyWaiters[id], a.Meta.ID)
+	return b.opts.Stores.Account.Upsert(ctx, &held)
+}
+
+// upsertPolicy writes p, then sets it on the accounts upsertAccount held it back from.
+func (b *builder) upsertPolicy(ctx context.Context, p *policy.Policy) error {
+	if err := b.opts.Stores.Policy.Upsert(ctx, p); err != nil {
+		return err
+	}
+	for _, id := range b.policyWaiters[p.Meta.ID] {
+		if err := b.opts.Stores.Account.SetPolicy(ctx, id, p.Meta.ID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// deletePolicy deletes policy id once the accounts this run prunes let go of it: prunes flush policies before accounts, and an account naming a policy holds it.
+func (b *builder) deletePolicy(ctx context.Context, id string) error {
+	pruned := b.prunedIDs("Account")
+	for _, a := range b.rows.Accounts {
+		if a.Spec.PolicyID == id && pruned[a.Meta.ID] {
+			if err := b.opts.Stores.Account.SetPolicy(ctx, a.Meta.ID, ""); err != nil {
+				return err
+			}
+		}
+	}
+	return b.opts.Stores.Policy.Delete(ctx, id)
+}
+
+// refusePolicyInUse refuses pruning a policy an account still names after this run, as the control API's delete refuses it.
+func (b *builder) refusePolicyInUse(p *policy.Policy) error {
+	pruned := b.prunedIDs("Account")
+	for _, a := range afterRun(b, b.rows.Accounts, func(x *account.Account) *meta.Metadata { return &x.Meta }) {
+		if a.Spec.PolicyID == p.Meta.ID && !pruned[a.Meta.ID] {
+			return fmt.Errorf("account %q still names it in spec.policy: set another policy on the account, or prune the account too", a.Meta.Name)
+		}
+	}
+	return nil
+}
+
+// prunedIDs is the ids of the rows of kind this run prunes.
+func (b *builder) prunedIDs(kind string) map[string]bool {
+	out := map[string]bool{}
+	for _, entries := range b.deletes {
+		for _, e := range entries {
+			if e.Kind == kind {
+				out[e.ID] = true
+			}
+		}
+	}
+	return out
 }
 
 // checkPolicy is refcheck's policy rules, with the links the stored row already holds under the same owner kept (refcheck.Checker.Held).
@@ -157,7 +282,7 @@ func (b *builder) checkPolicy() func(context.Context, *policy.Policy) error {
 	}
 }
 
-// keepAccountPlace keeps what relay decides about a caller account (its owner, holder, closed mark and kind), so a document edits only its display fields and payload logging; a document cannot give it a host or turn a provider account into one. A share keeps the account it was shared from and its receiver.
+// keepAccountPlace keeps what relay decides about a caller account (its owner, holder, closed mark and kind), so a document edits only its display fields, payload logging and policy; a document cannot give it a host or turn a provider account into one. A share keeps the account it was shared from and its receiver.
 func keepAccountPlace(prev, next *account.Account) error {
 	if prev.IsProvider() != next.IsProvider() {
 		return fmt.Errorf("spec.host cannot be added to or removed from an account; a caller account has none and a provider account keeps its own")
@@ -189,21 +314,35 @@ func boolRank(b bool) int {
 	return 0
 }
 
-// checkAccount runs the account rules and, for a share this run creates, the rules POST /accounts/{ref}/shares runs: who shares, and a receiver the caller sees that does not already reach the account.
+// checkAccount runs the account rules and, for a share this run creates, the rules POST /accounts/{ref}/shares runs: who shares, and a receiver the caller sees that does not already reach the account. Which policy an account may name is a rule of the rows, not of the caller, so the seed and the CLI run that one too.
 func (b *builder) checkAccount() func(context.Context, *account.Account) error {
+	policyRefs := b.refs()
 	check := refsFor(b, refcheck.Checker.Account)
-	if check == nil {
-		return nil
-	}
-	stored := make(map[string]meta.Owner, len(b.rows.Accounts))
-	for _, a := range b.rows.Accounts {
-		stored[a.Meta.ID] = a.Meta.Owner
-	}
+	stored := storedByID(b.rows.Accounts, func(x *account.Account) *meta.Metadata { return &x.Meta })
 	return func(ctx context.Context, a *account.Account) error {
+		prev := stored[a.Meta.ID]
+		if b.policyPlannedLater(a.Spec.PolicyID) {
+			name := a.Meta.Name
+			b.accountPolicyChecks = append(b.accountPolicyChecks, func() error {
+				if err := policyRefs.AccountPolicyChange(ctx, prev, a); err != nil {
+					return &InvalidError{Kind: "Account", Name: name, Err: err}
+				}
+				return nil
+			})
+		} else if err := policyRefs.AccountPolicyChange(ctx, prev, a); err != nil {
+			return err
+		}
+		if check == nil {
+			return nil
+		}
 		if err := check(ctx, a); err != nil {
 			return err
 		}
-		owner, ok := stored[a.Meta.ID]
+		ok := prev != nil
+		var owner meta.Owner
+		if ok {
+			owner = prev.Meta.Owner
+		}
 		if !a.IsShared() {
 			// A new provider account of a user, or one moved to a user, must find that user's personal account on, as the control API requires.
 			if !ok || owner != a.Meta.Owner {

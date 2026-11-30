@@ -613,74 +613,30 @@ LIMIT @row_limit;
 -- name: PruneAuditEvents :execrows
 DELETE FROM audit_events WHERE ts < $1;
 
--- ── policy bindings (migration 0027) ─────────────────────────────────────────
-
--- name: ListPolicyBindings :many
-SELECT id, name, display_name, project_id, policy_id, metadata, spec, created_at, updated_at, resource_version, team_id, user_id
-FROM policy_bindings ORDER BY name;
-
--- name: GetPolicyBinding :one
-SELECT id, name, display_name, project_id, policy_id, metadata, spec, created_at, updated_at, resource_version, team_id, user_id
-FROM policy_bindings WHERE id = $1;
-
--- name: UpsertPolicyBinding :execrows
-INSERT INTO policy_bindings (id, name, display_name, project_id, team_id, user_id, policy_id, metadata, spec, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NOW())
-ON CONFLICT (id) DO UPDATE SET
-    name         = EXCLUDED.name,
-    display_name = EXCLUDED.display_name,
-    project_id   = EXCLUDED.project_id,
-    team_id      = EXCLUDED.team_id,
-    user_id      = EXCLUDED.user_id,
-    policy_id    = EXCLUDED.policy_id,
-    metadata     = EXCLUDED.metadata,
-    spec         = EXCLUDED.spec,
-    updated_at   = NOW()
-WHERE sqlc.narg('expected_version')::bigint IS NULL OR policy_bindings.resource_version = sqlc.narg('expected_version')::bigint;
-
 -- name: GetSecretAccountID :one
 SELECT COALESCE(spec->>'accountId', '')::text AS account_id FROM secrets WHERE id = $1;
-
--- name: DeletePolicyBinding :exec
-DELETE FROM policy_bindings WHERE id = $1;
-
--- name: ListPolicyBindingAccounts :many
-SELECT binding_id, account_id, position
-FROM policy_binding_accounts ORDER BY binding_id, position;
-
--- name: GetPolicyBindingAccounts :many
-SELECT binding_id, account_id, position
-FROM policy_binding_accounts WHERE binding_id = $1 ORDER BY position;
-
--- name: GetPolicyBindingIDForAccount :one
-SELECT binding_id FROM policy_binding_accounts WHERE account_id = $1;
-
--- name: DeletePolicyBindingAccounts :exec
-DELETE FROM policy_binding_accounts WHERE binding_id = $1;
-
--- name: InsertPolicyBindingAccount :exec
-INSERT INTO policy_binding_accounts (binding_id, account_id, position) VALUES ($1, $2, $3);
 
 -- ── accounts, pools, budgets (migration 0035) ────────────────────────────────
 
 -- name: ListAccounts :many
 SELECT id, name, display_name, host_id, metadata, spec, created_at, updated_at, resource_version,
-       kind, managed_key, holder_user_id, holder_sa_id, team_id, project_id, closed, follows_role_bindings, source_account_id, share_receiver, share_user_id, grouped_by_relay
+       kind, managed_key, holder_user_id, holder_sa_id, team_id, project_id, closed, follows_role_bindings, source_account_id, share_receiver, share_user_id, grouped_by_relay, policy_id
 FROM accounts ORDER BY name;
 
 -- name: GetAccount :one
 SELECT id, name, display_name, host_id, metadata, spec, created_at, updated_at, resource_version,
-       kind, managed_key, holder_user_id, holder_sa_id, team_id, project_id, closed, follows_role_bindings, source_account_id, share_receiver, share_user_id, grouped_by_relay
+       kind, managed_key, holder_user_id, holder_sa_id, team_id, project_id, closed, follows_role_bindings, source_account_id, share_receiver, share_user_id, grouped_by_relay, policy_id
 FROM accounts WHERE id = $1;
 
 -- grouped_by_relay is never written: a new row starts without it, and an update keeps it until the row names its org.
 -- name: UpsertAccount :execrows
-INSERT INTO accounts (id, name, display_name, host_id, metadata, spec, kind, managed_key, holder_user_id, holder_sa_id, team_id, project_id, closed, follows_role_bindings, source_account_id, share_receiver, share_user_id, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, NOW())
+INSERT INTO accounts (id, name, display_name, host_id, metadata, spec, kind, managed_key, holder_user_id, holder_sa_id, team_id, project_id, closed, follows_role_bindings, source_account_id, share_receiver, share_user_id, policy_id, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, NOW())
 ON CONFLICT (id) DO UPDATE SET
     source_account_id = EXCLUDED.source_account_id,
     share_receiver    = EXCLUDED.share_receiver,
     share_user_id     = EXCLUDED.share_user_id,
+    policy_id         = EXCLUDED.policy_id,
     name          = EXCLUDED.name,
     display_name  = EXCLUDED.display_name,
     host_id       = EXCLUDED.host_id,
@@ -711,6 +667,9 @@ ON CONFLICT DO NOTHING;
 -- name: SetAccountMembership :execrows
 UPDATE accounts SET closed = $2, follows_role_bindings = $3, updated_at = NOW()
 WHERE id = $1 AND resource_version = $4 AND (closed <> $2 OR follows_role_bindings <> $3);
+
+-- name: SetAccountPolicy :exec
+UPDATE accounts SET policy_id = sqlc.narg('policy_id'), updated_at = NOW() WHERE id = $1;
 
 -- name: AccountNameTaken :one
 SELECT EXISTS (SELECT 1 FROM accounts WHERE name = $1);

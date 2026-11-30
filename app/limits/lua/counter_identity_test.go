@@ -104,14 +104,15 @@ func TestRateLimit_RebindingToAnotherPolicyStartsFresh(t *testing.T) {
 	link := []policy.RateLimitLink{{RateLimitID: rl.Meta.ID}}
 	first := l.w.Policy("first", policy.Spec{RateLimits: link})
 	second := l.w.Policy("second", policy.Spec{RateLimits: link})
-	pb := l.w.BindPolicy(first, l.saAccount(l.sa1))
+	acct := l.saAccount(l.sa1)
+	l.w.BindPolicy(first, acct)
 	plans := l.w.Load(t)
 	lim := newLimiter(t, &clock{now: noon})
 	if !admitted(t, lim, counters(t, plans, l.k1, "m1")) {
 		t.Fatal("first request refused")
 	}
 
-	moved := *pb
+	moved := *acct
 	moved.Spec.PolicyID = second.Meta.ID
 	plantest.Apply(t, plans, &moved)
 	if !admitted(t, lim, counters(t, plans, l.k1, "m1")) {

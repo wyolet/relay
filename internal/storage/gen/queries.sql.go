@@ -331,24 +331,6 @@ func (q *Queries) DeletePolicyAtVersion(ctx context.Context, arg DeletePolicyAtV
 	return result.RowsAffected(), nil
 }
 
-const deletePolicyBinding = `-- name: DeletePolicyBinding :exec
-DELETE FROM policy_bindings WHERE id = $1
-`
-
-func (q *Queries) DeletePolicyBinding(ctx context.Context, id string) error {
-	_, err := q.db.Exec(ctx, deletePolicyBinding, id)
-	return err
-}
-
-const deletePolicyBindingAccounts = `-- name: DeletePolicyBindingAccounts :exec
-DELETE FROM policy_binding_accounts WHERE binding_id = $1
-`
-
-func (q *Queries) DeletePolicyBindingAccounts(ctx context.Context, bindingID string) error {
-	_, err := q.db.Exec(ctx, deletePolicyBindingAccounts, bindingID)
-	return err
-}
-
 const deletePolicyBudgets = `-- name: DeletePolicyBudgets :exec
 DELETE FROM policy_budgets WHERE policy_id = $1
 `
@@ -555,7 +537,7 @@ func (q *Queries) DestroySecretDataKey(ctx context.Context, id pgtype.UUID) erro
 
 const getAccount = `-- name: GetAccount :one
 SELECT id, name, display_name, host_id, metadata, spec, created_at, updated_at, resource_version,
-       kind, managed_key, holder_user_id, holder_sa_id, team_id, project_id, closed, follows_role_bindings, source_account_id, share_receiver, share_user_id, grouped_by_relay
+       kind, managed_key, holder_user_id, holder_sa_id, team_id, project_id, closed, follows_role_bindings, source_account_id, share_receiver, share_user_id, grouped_by_relay, policy_id
 FROM accounts WHERE id = $1
 `
 
@@ -584,6 +566,7 @@ func (q *Queries) GetAccount(ctx context.Context, id string) (Account, error) {
 		&i.ShareReceiver,
 		&i.ShareUserID,
 		&i.GroupedByRelay,
+		&i.PolicyID,
 	)
 	return i, err
 }
@@ -789,67 +772,6 @@ func (q *Queries) GetPolicy(ctx context.Context, id string) (GetPolicyRow, error
 		&i.ResourceVersion,
 	)
 	return i, err
-}
-
-const getPolicyBinding = `-- name: GetPolicyBinding :one
-SELECT id, name, display_name, project_id, policy_id, metadata, spec, created_at, updated_at, resource_version, team_id, user_id
-FROM policy_bindings WHERE id = $1
-`
-
-func (q *Queries) GetPolicyBinding(ctx context.Context, id string) (PolicyBinding, error) {
-	row := q.db.QueryRow(ctx, getPolicyBinding, id)
-	var i PolicyBinding
-	err := row.Scan(
-		&i.ID,
-		&i.Name,
-		&i.DisplayName,
-		&i.ProjectID,
-		&i.PolicyID,
-		&i.Metadata,
-		&i.Spec,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-		&i.ResourceVersion,
-		&i.TeamID,
-		&i.UserID,
-	)
-	return i, err
-}
-
-const getPolicyBindingAccounts = `-- name: GetPolicyBindingAccounts :many
-SELECT binding_id, account_id, position
-FROM policy_binding_accounts WHERE binding_id = $1 ORDER BY position
-`
-
-func (q *Queries) GetPolicyBindingAccounts(ctx context.Context, bindingID string) ([]PolicyBindingAccount, error) {
-	rows, err := q.db.Query(ctx, getPolicyBindingAccounts, bindingID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []PolicyBindingAccount
-	for rows.Next() {
-		var i PolicyBindingAccount
-		if err := rows.Scan(&i.BindingID, &i.AccountID, &i.Position); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const getPolicyBindingIDForAccount = `-- name: GetPolicyBindingIDForAccount :one
-SELECT binding_id FROM policy_binding_accounts WHERE account_id = $1
-`
-
-func (q *Queries) GetPolicyBindingIDForAccount(ctx context.Context, accountID string) (string, error) {
-	row := q.db.QueryRow(ctx, getPolicyBindingIDForAccount, accountID)
-	var binding_id string
-	err := row.Scan(&binding_id)
-	return binding_id, err
 }
 
 const getPolicyBudgets = `-- name: GetPolicyBudgets :many
@@ -1394,21 +1316,6 @@ func (q *Queries) InsertManagedAccount(ctx context.Context, arg InsertManagedAcc
 	return result.RowsAffected(), nil
 }
 
-const insertPolicyBindingAccount = `-- name: InsertPolicyBindingAccount :exec
-INSERT INTO policy_binding_accounts (binding_id, account_id, position) VALUES ($1, $2, $3)
-`
-
-type InsertPolicyBindingAccountParams struct {
-	BindingID string `db:"binding_id" json:"binding_id"`
-	AccountID string `db:"account_id" json:"account_id"`
-	Position  int32  `db:"position" json:"position"`
-}
-
-func (q *Queries) InsertPolicyBindingAccount(ctx context.Context, arg InsertPolicyBindingAccountParams) error {
-	_, err := q.db.Exec(ctx, insertPolicyBindingAccount, arg.BindingID, arg.AccountID, arg.Position)
-	return err
-}
-
 const insertPolicyBudget = `-- name: InsertPolicyBudget :exec
 INSERT INTO policy_budgets (policy_id, budget_id, position, shared) VALUES ($1, $2, $3, $4)
 `
@@ -1740,7 +1647,7 @@ func (q *Queries) InsertSecretStoredRef(ctx context.Context, arg InsertSecretSto
 const listAccounts = `-- name: ListAccounts :many
 
 SELECT id, name, display_name, host_id, metadata, spec, created_at, updated_at, resource_version,
-       kind, managed_key, holder_user_id, holder_sa_id, team_id, project_id, closed, follows_role_bindings, source_account_id, share_receiver, share_user_id, grouped_by_relay
+       kind, managed_key, holder_user_id, holder_sa_id, team_id, project_id, closed, follows_role_bindings, source_account_id, share_receiver, share_user_id, grouped_by_relay, policy_id
 FROM accounts ORDER BY name
 `
 
@@ -1776,6 +1683,7 @@ func (q *Queries) ListAccounts(ctx context.Context) ([]Account, error) {
 			&i.ShareReceiver,
 			&i.ShareUserID,
 			&i.GroupedByRelay,
+			&i.PolicyID,
 		); err != nil {
 			return nil, err
 		}
@@ -2155,71 +2063,6 @@ func (q *Queries) ListPolicies(ctx context.Context) ([]ListPoliciesRow, error) {
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.ResourceVersion,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listPolicyBindingAccounts = `-- name: ListPolicyBindingAccounts :many
-SELECT binding_id, account_id, position
-FROM policy_binding_accounts ORDER BY binding_id, position
-`
-
-func (q *Queries) ListPolicyBindingAccounts(ctx context.Context) ([]PolicyBindingAccount, error) {
-	rows, err := q.db.Query(ctx, listPolicyBindingAccounts)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []PolicyBindingAccount
-	for rows.Next() {
-		var i PolicyBindingAccount
-		if err := rows.Scan(&i.BindingID, &i.AccountID, &i.Position); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listPolicyBindings = `-- name: ListPolicyBindings :many
-
-SELECT id, name, display_name, project_id, policy_id, metadata, spec, created_at, updated_at, resource_version, team_id, user_id
-FROM policy_bindings ORDER BY name
-`
-
-// ── policy bindings (migration 0027) ─────────────────────────────────────────
-func (q *Queries) ListPolicyBindings(ctx context.Context) ([]PolicyBinding, error) {
-	rows, err := q.db.Query(ctx, listPolicyBindings)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []PolicyBinding
-	for rows.Next() {
-		var i PolicyBinding
-		if err := rows.Scan(
-			&i.ID,
-			&i.Name,
-			&i.DisplayName,
-			&i.ProjectID,
-			&i.PolicyID,
-			&i.Metadata,
-			&i.Spec,
-			&i.CreatedAt,
-			&i.UpdatedAt,
-			&i.ResourceVersion,
-			&i.TeamID,
-			&i.UserID,
 		); err != nil {
 			return nil, err
 		}
@@ -3201,6 +3044,20 @@ func (q *Queries) SetAccountMembership(ctx context.Context, arg SetAccountMember
 	return result.RowsAffected(), nil
 }
 
+const setAccountPolicy = `-- name: SetAccountPolicy :exec
+UPDATE accounts SET policy_id = $2, updated_at = NOW() WHERE id = $1
+`
+
+type SetAccountPolicyParams struct {
+	ID       string      `db:"id" json:"id"`
+	PolicyID pgtype.Text `db:"policy_id" json:"policy_id"`
+}
+
+func (q *Queries) SetAccountPolicy(ctx context.Context, arg SetAccountPolicyParams) error {
+	_, err := q.db.Exec(ctx, setAccountPolicy, arg.ID, arg.PolicyID)
+	return err
+}
+
 const setBatchCompleted = `-- name: SetBatchCompleted :exec
 UPDATE batches SET status = $2, completed_at = NOW() WHERE id = $1
 `
@@ -3484,12 +3341,13 @@ func (q *Queries) UpdateSecretStored(ctx context.Context, arg UpdateSecretStored
 }
 
 const upsertAccount = `-- name: UpsertAccount :execrows
-INSERT INTO accounts (id, name, display_name, host_id, metadata, spec, kind, managed_key, holder_user_id, holder_sa_id, team_id, project_id, closed, follows_role_bindings, source_account_id, share_receiver, share_user_id, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, NOW())
+INSERT INTO accounts (id, name, display_name, host_id, metadata, spec, kind, managed_key, holder_user_id, holder_sa_id, team_id, project_id, closed, follows_role_bindings, source_account_id, share_receiver, share_user_id, policy_id, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, NOW())
 ON CONFLICT (id) DO UPDATE SET
     source_account_id = EXCLUDED.source_account_id,
     share_receiver    = EXCLUDED.share_receiver,
     share_user_id     = EXCLUDED.share_user_id,
+    policy_id         = EXCLUDED.policy_id,
     name          = EXCLUDED.name,
     display_name  = EXCLUDED.display_name,
     host_id       = EXCLUDED.host_id,
@@ -3505,7 +3363,7 @@ ON CONFLICT (id) DO UPDATE SET
     closed        = EXCLUDED.closed,
     follows_role_bindings = EXCLUDED.follows_role_bindings,
     updated_at    = NOW()
-WHERE $18::bigint IS NULL OR accounts.resource_version = $18::bigint
+WHERE $19::bigint IS NULL OR accounts.resource_version = $19::bigint
 `
 
 type UpsertAccountParams struct {
@@ -3526,6 +3384,7 @@ type UpsertAccountParams struct {
 	SourceAccountID     pgtype.Text `db:"source_account_id" json:"source_account_id"`
 	ShareReceiver       pgtype.Text `db:"share_receiver" json:"share_receiver"`
 	ShareUserID         pgtype.Text `db:"share_user_id" json:"share_user_id"`
+	PolicyID            pgtype.Text `db:"policy_id" json:"policy_id"`
 	ExpectedVersion     pgtype.Int8 `db:"expected_version" json:"expected_version"`
 }
 
@@ -3549,6 +3408,7 @@ func (q *Queries) UpsertAccount(ctx context.Context, arg UpsertAccountParams) (i
 		arg.SourceAccountID,
 		arg.ShareReceiver,
 		arg.ShareUserID,
+		arg.PolicyID,
 		arg.ExpectedVersion,
 	)
 	if err != nil {
@@ -3777,54 +3637,6 @@ func (q *Queries) UpsertPolicy(ctx context.Context, arg UpsertPolicyParams) (int
 		arg.Metadata,
 		arg.Spec,
 		arg.Models,
-		arg.ExpectedVersion,
-	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
-const upsertPolicyBinding = `-- name: UpsertPolicyBinding :execrows
-INSERT INTO policy_bindings (id, name, display_name, project_id, team_id, user_id, policy_id, metadata, spec, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NOW())
-ON CONFLICT (id) DO UPDATE SET
-    name         = EXCLUDED.name,
-    display_name = EXCLUDED.display_name,
-    project_id   = EXCLUDED.project_id,
-    team_id      = EXCLUDED.team_id,
-    user_id      = EXCLUDED.user_id,
-    policy_id    = EXCLUDED.policy_id,
-    metadata     = EXCLUDED.metadata,
-    spec         = EXCLUDED.spec,
-    updated_at   = NOW()
-WHERE $10::bigint IS NULL OR policy_bindings.resource_version = $10::bigint
-`
-
-type UpsertPolicyBindingParams struct {
-	ID              string      `db:"id" json:"id"`
-	Name            string      `db:"name" json:"name"`
-	DisplayName     string      `db:"display_name" json:"display_name"`
-	ProjectID       pgtype.Text `db:"project_id" json:"project_id"`
-	TeamID          pgtype.Text `db:"team_id" json:"team_id"`
-	UserID          pgtype.Text `db:"user_id" json:"user_id"`
-	PolicyID        string      `db:"policy_id" json:"policy_id"`
-	Metadata        []byte      `db:"metadata" json:"metadata"`
-	Spec            []byte      `db:"spec" json:"spec"`
-	ExpectedVersion pgtype.Int8 `db:"expected_version" json:"expected_version"`
-}
-
-func (q *Queries) UpsertPolicyBinding(ctx context.Context, arg UpsertPolicyBindingParams) (int64, error) {
-	result, err := q.db.Exec(ctx, upsertPolicyBinding,
-		arg.ID,
-		arg.Name,
-		arg.DisplayName,
-		arg.ProjectID,
-		arg.TeamID,
-		arg.UserID,
-		arg.PolicyID,
-		arg.Metadata,
-		arg.Spec,
 		arg.ExpectedVersion,
 	)
 	if err != nil {

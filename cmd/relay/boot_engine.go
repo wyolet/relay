@@ -54,7 +54,6 @@ func buildPlanEngine(cfg *config.Config, stores *appcatalog.Stores, users *user.
 		Bindings:        stores.Binding,
 		Pricings:        stores.Pricing,
 		Policies:        stores.Policy,
-		PolicyBindings:  stores.PolicyBinding,
 		RateLimits:      stores.RateLimit,
 		Budgets:         stores.Budget,
 		Pools:           stores.Pool,
