@@ -3,16 +3,6 @@
   "input": [
     {
       "type": "message",
-      "role": "developer",
-      "content": [
-        {
-          "type": "input_text",
-          "text": "You are terse."
-        }
-      ]
-    },
-    {
-      "type": "message",
       "role": "user",
       "content": [
         {
@@ -22,6 +12,7 @@
       ]
     }
   ],
+  "instructions": "You are terse.",
   "temperature": 0.2,
   "max_output_tokens": 64,
   "metadata": {

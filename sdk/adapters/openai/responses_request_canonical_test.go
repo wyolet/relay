@@ -329,7 +329,7 @@ func TestResponsesSerializeRequest(t *testing.T) {
 				{"type":"message","role":"developer","content":[{"type":"input_text","text":"d"}]}],` + tail + `}`,
 		},
 		{
-			name: "tools and hosted tool choice; a hoisted system item alone is the leading developer item; an empty output config sends no text",
+			name: "tools and hosted tool choice; a hoisted system item alone is the instructions; an empty output config sends no text",
 			req: &v1.Request{Model: v1.ModelRefs{"gpt-5"}, CacheConfig: &v1.CacheConfig{Key: "k"},
 				Input:       []v1.Item{respUserText("hi"), &v1.Message{Role: v1.RoleSystem, Hoist: true, Content: []v1.Part{&v1.TextPart{Text: "typed"}}}},
 				ModelConfig: map[string]*v1.ModelOpts{"gpt-5": {Output: &v1.OutputConfig{}}},
@@ -341,7 +341,7 @@ func TestResponsesSerializeRequest(t *testing.T) {
 					Choice:   &v1.ToolChoice{Mode: "file_search"},
 					Parallel: respPtr(true),
 				}},
-			want: `{"model":"gpt-5","input":[{"type":"message","role":"developer","content":[{"type":"input_text","text":"typed"}]},` + respHiInput[1:] + `,"tools":[
+			want: `{"model":"gpt-5","input":` + respHiInput + `,"instructions":"typed","tools":[
 				{"type":"function","name":"f","parameters":{}},
 				{"type":"mcp","server_label":"docs","server_url":"https://mcp.example.com","headers":{"X-Key":"k"}}],
 				"tool_choice":{"type":"file_search"},"parallel_tool_calls":true,` + tail + `,"prompt_cache_key":"k"}`,

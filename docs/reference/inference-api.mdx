@@ -273,7 +273,7 @@ When params are dropped for both reasons, each reason gets its own `X-WR-Warning
 
 ## System messages
 
-Start-of-conversation system instructions map to the upstream's native form: the top-level `system` field (Anthropic), `systemInstruction` (Gemini), a leading `system` message (Chat Completions), or a leading `developer` input item (Responses). Responses requests carry no top-level `instructions`: from GPT-6.2 on the API appends those after the input and bills them uncached on every request.
+Start-of-conversation system instructions map to the upstream's native form: the top-level `system` field (Anthropic), `systemInstruction` (Gemini), a leading `system` message (Chat Completions), or top-level `instructions` (Responses).
 
 System messages that appear **mid-conversation** keep their position. They are never merged into the start-of-conversation system prompt, so a late instruction does not invalidate the upstream's prompt-cache prefix. Relay's canonical semantics follow the OpenAI shape here: a Chat Completions upstream gets a real `system` message in place, and a Responses upstream a `developer` input item. Where the upstream cannot take a system message there, the message is delivered in place as a user turn wholly wrapped in `<system>` markers:
 

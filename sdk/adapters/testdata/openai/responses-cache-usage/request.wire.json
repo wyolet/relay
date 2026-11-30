@@ -3,16 +3,6 @@
   "input": [
     {
       "type": "message",
-      "role": "developer",
-      "content": [
-        {
-          "type": "input_text",
-          "text": "You answer questions about the attached handbook."
-        }
-      ]
-    },
-    {
-      "type": "message",
       "role": "user",
       "content": [
         {
@@ -22,6 +12,7 @@
       ]
     }
   ],
+  "instructions": "You answer questions about the attached handbook.",
   "store": false,
   "include": [
     "reasoning.encrypted_content"

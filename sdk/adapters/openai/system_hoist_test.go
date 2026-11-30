@@ -21,28 +21,28 @@ func TestResponsesSerialize_HoistMergesInstructions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	assertJSON(t, body, `{"model":"m","input":[
-		{"type":"message","role":"developer","content":[{"type":"input_text","text":"base\ntyped"}]},
+	assertJSON(t, body, `{"model":"m","instructions":"base\ntyped","input":[
 		{"type":"message","role":"user","content":[{"type":"input_text","text":"a"}]},
 		{"type":"message","role":"developer","content":[{"type":"input_text","text":"positional"}]}],
 		"store":false,"include":["reasoning.encrypted_content"]}`)
 }
 
-// A conversation that grows by turns, a system message among them, renders its earlier input items to the same bytes, the instructions first.
+// A conversation that grows by turns, a system message among them, renders its earlier input items to the same bytes, each system message a developer item where it stands.
 func TestResponsesSerialize_EarlierItemsKeepTheirBytes(t *testing.T) {
 	history := []v1.Item{ccUser("a"), ccAssistant("b"), &v1.Message{Role: v1.RoleSystem, Content: []v1.Part{&v1.TextPart{Text: "now in French"}}}}
 	grown := append(append([]v1.Item(nil), history...), ccAssistant("c"), &v1.Message{Role: v1.RoleDeveloper, Content: []v1.Part{&v1.TextPart{Text: "shorter"}}}, ccUser("d"))
 	before := responsesInput(t, &v1.Request{Model: v1.ModelRefs{"m"}, Instructions: "sys", Input: history})
 	after := responsesInput(t, &v1.Request{Model: v1.ModelRefs{"m"}, Instructions: "sys", Input: grown})
-	if len(before) != 4 || len(after) != 7 {
-		t.Fatalf("%d input items before and %d after, want 4 and 7", len(before), len(after))
+	if len(before) != 3 || len(after) != 6 {
+		t.Fatalf("%d input items before and %d after, want 3 and 6", len(before), len(after))
 	}
 	for i := range before {
 		if !bytes.Equal(before[i], after[i]) {
 			t.Errorf("item %d changed when turns were added:\n%s\nwant\n%s", i, after[i], before[i])
 		}
 	}
-	assertJSON(t, after[0], `{"type":"message","role":"developer","content":[{"type":"input_text","text":"sys"}]}`)
+	assertJSON(t, after[2], `{"type":"message","role":"developer","content":[{"type":"input_text","text":"now in French"}]}`)
+	assertJSON(t, after[4], `{"type":"message","role":"developer","content":[{"type":"input_text","text":"shorter"}]}`)
 }
 
 // The inbound parse still reads top-level instructions as the request's instructions and a developer item as a positional message.
@@ -68,14 +68,14 @@ func responsesInput(t *testing.T, req *v1.Request) []json.RawMessage {
 		t.Fatal(err)
 	}
 	var wire struct {
-		Instructions *string `json:"instructions"`
+		Instructions string
 		Input        []json.RawMessage
 	}
 	if err := json.Unmarshal(body, &wire); err != nil {
 		t.Fatal(err)
 	}
-	if wire.Instructions != nil {
-		t.Errorf("top-level instructions sent: %q", *wire.Instructions)
+	if wire.Instructions != req.Instructions {
+		t.Errorf("instructions = %q, want %q", wire.Instructions, req.Instructions)
 	}
 	return wire.Input
 }
