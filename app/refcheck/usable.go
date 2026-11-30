@@ -53,6 +53,14 @@ func (c Checker) UsablePolicy(ctx context.Context, p *policy.Policy, by meta.Own
 	return c.BindablePolicy(ctx, p.Meta.ID, by.AsGlobalScope())
 }
 
+// UsableHostKeyAccount checks the account for a host key owned by by: a provider account of by's own, not a share, which holds no keys.
+func (c Checker) UsableHostKeyAccount(ctx context.Context, a *account.Account, by meta.Owner) error {
+	if !a.IsProvider() || a.IsShared() {
+		return badRequest("account %q holds no host keys: a host key joins a provider account that is not a share", a.Meta.Name)
+	}
+	return c.joinable(ctx, a.Meta.ID, a.Meta, by)
+}
+
 // UsablePoolAccount checks the account for a pool owned by by at the account's own host: its own and reachable provider accounts and the shares made with by; the pool's host is the list's host_id filter.
 func (c Checker) UsablePoolAccount(ctx context.Context, a *account.Account, by meta.Owner) error {
 	return c.PoolAccountRefs(ctx, []string{a.Meta.ID}, by, a.Spec.HostID)

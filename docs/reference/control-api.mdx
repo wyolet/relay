@@ -72,14 +72,15 @@ A signed-in user who creates a team or a project gets a role binding of the scop
 
 #### Listing what a scope may use
 
-`usable_by` narrows the lists of pools, policies, rate limits, budgets, accounts and host keys to the rows a row owned by one scope may link, by the same rule a save of that row applies. The value is `system`, `organization`, `user:<id>`, `team:<id>` or `project:<id>`; `organization` applies only where the linking row is a policy or a pool, else `400`. It composes with the other filters, and a malformed value answers `400`. The caller must be allowed to create or update the linking row (a policy, a pool or an account) in that scope, else `403`; a team or project that does not exist answers `400`, one the caller may not see `404`.
+`usable_by` narrows the lists of pools, policies, rate limits, budgets, accounts and host keys to the rows a row owned by one scope may link, by the same rule a save of that row applies. The value is `system`, `organization`, `user:<id>`, `team:<id>` or `project:<id>`; `organization` applies only where the linking row is a policy or a pool, else `400`. It composes with the other filters, and a malformed value answers `400`. The caller must be allowed to create or update the linking row (a policy, a pool, an account or a host key) in that scope, else `403`; a team or project that does not exist answers `400`, one the caller may not see `404`. `usable_for` names the linking row's kind; left out, it is the first one listed below. Another value, or `usable_for` without `usable_by`, answers `400`.
 
-| List | What `usable_by=<scope>` keeps |
-| --- | --- |
-| `pools`, `budgets`, `rate-limits` | What a policy owned by the scope may link |
-| `host-keys` | What a pool owned by the scope may hold; add `host_id` for the pool's host |
-| `policies` | What an account owned by the scope may name, including the pools and host keys the policy links |
-| `accounts` | What a pool owned by the scope may list: the provider accounts it may draw on and the shares made with that scope; add `host_id` for the pool's host. A host key joins only an account of its own owner: filter with `owner` and `owner_id` |
+| List | `usable_for` | What `usable_by=<scope>` keeps |
+| --- | --- | --- |
+| `pools`, `budgets`, `rate-limits` | `policy` | What a policy owned by the scope may link |
+| `host-keys` | `pool` | What a pool owned by the scope may hold; add `host_id` for the pool's host |
+| `policies` | `account` | What an account owned by the scope may name, including the pools and host keys the policy links |
+| `accounts` | `pool` | What a pool owned by the scope may list: the provider accounts it may draw on and the shares made with that scope; add `host_id` for the pool's host |
+| `accounts` | `host-key` | What a host key owned by the scope may join: the scope's own provider accounts, not shares |
 
 ```bash
 curl -H "Cookie: relay_session=<session>" \
@@ -168,7 +169,7 @@ A policy's links are ids in the API and names in manifests:
 
 A `rateLimits` entry may add `"models": [...]` to apply only to those models. `shared` on a rate-limit or budget link defaults to `true` (one count for the account naming the policy) and is always returned; `false` counts once per lane under it. `models` is always returned, `[]` when the policy allows every model its pools serve.
 
-An account names the policy governing it in `spec.policyId`, set with `PUT /api/accounts/{ref}/policy` (see [Accounts and pools](#accounts-and-pools)) or on the account's own `PUT`. Find a team's, project's or service account's account with `GET /api/accounts?kind=team&owner_id=<team-id>`, `kind=project&owner_id=<project-id>` or `kind=service&holder_id=<service-account-id>`; `GET /api/accounts?policy_id=<id>` lists the accounts naming a policy. On save:
+An account names the policy governing it in `spec.policyId`, set only with `PUT /api/accounts/{ref}/policy` (see [Accounts and pools](#accounts-and-pools)). Find a team's, project's or service account's account with `GET /api/accounts?kind=team&owner_id=<team-id>`, `kind=project&owner_id=<project-id>` or `kind=service&holder_id=<service-account-id>`; `GET /api/accounts?policy_id=<id>` lists the accounts naming a policy. On save:
 
 | Answer | When |
 | --- | --- |
@@ -199,7 +200,7 @@ GET  /api/accounts/{ref}/shares  its shares, each {sharedAccount: {id, name}, re
 PUT  /api/accounts/{ref}/policy  set the account's policy: {"policyId": "<id>"} or {"policyId": null}; answers the account
 ```
 
-`PUT …/policy` writes `spec.policyId` of the account alone, as `PUT /api/accounts/by-id/{id}` with that one field changed would: it needs update on the account and refuses with the answers above. The same policy again writes nothing; a concurrent change answers `409` `conflict` and writes nothing. A plain `PUT` of the account that leaves `spec.policyId` out clears the policy.
+`PUT …/policy` writes `spec.policyId` of the account alone, as `PUT /api/accounts/by-id/{id}` with that one field changed would: it needs update on the account and refuses with the answers above. The same policy again writes nothing; a concurrent change answers `409` `conflict` and writes nothing. It is the only route that changes the policy: `POST /api/accounts` and `PUT /api/accounts/by-id/{id}` keep the stored `spec.policyId` when it is left out or sent back unchanged, and answer `422` at `body.spec.policyId` to any other value.
 
 A pool's keys and accounts must be at the pool's host, and an account named by a host key must be at that key's host. A shared account is made only by `POST …/shares` (`spec.sourceAccountId` on `POST /api/accounts` answers `400`); a PUT keeps its real account, owner and host. See [Sharing an account](/concepts/key-pooling#sharing-an-account). A host key needs `accountId` on create and on update: create the provider account at the host first (`POST /api/accounts`); a key without one answers `400 account_required`. `spec.groupedByRelay` is read-only and cleared by setting `orgId`; see [Accounts grouped by the upgrade](/concepts/key-pooling#accounts-grouped-by-the-upgrade).
 

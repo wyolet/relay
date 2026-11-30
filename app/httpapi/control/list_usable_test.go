@@ -149,9 +149,14 @@ func TestControlOpenAPIHasUsableBy(t *testing.T) {
 		return nil
 	}
 	has := func(path string) bool { return param(path, usableByParam) != nil }
-	for _, path := range []string{"/pools", "/policies", "/host-keys", "/accounts"} {
-		if param(path, usableForParam) != nil {
-			t.Errorf("GET %s offers %s", path, usableForParam)
+	for path, want := range map[string][]any{
+		"/pools": {"policy"}, "/policies": {"account"}, "/host-keys": {"pool"}, "/accounts": {"pool", "host-key"},
+		"/rate-limits": {"policy"}, "/budgets": {"policy"},
+	} {
+		p := param(path, usableForParam)
+		schema, _ := p["schema"].(map[string]any)
+		if got, _ := schema["enum"].([]any); !slices.Equal(got, want) {
+			t.Errorf("GET %s %s = %v, want %v", path, usableForParam, got, want)
 		}
 	}
 	for _, path := range []string{"/pools", "/policies", "/rate-limits", "/budgets", "/accounts", "/host-keys"} {
@@ -199,14 +204,18 @@ func TestListAccountsUsableByAPool(t *testing.T) {
 		api, "accounts", "account", store, authz.AlwaysAllowAuthenticated{}, ameta, nil, meta.OwnerUser,
 		listScanResolver[account.Account](store, ameta),
 		nil, nil, nil, nil, nil, noSettings{}, false, nil, &accountFilter,
-		usableFor(c, "pool", refcheck.Checker.UsablePoolAccount),
+		usableFor(c, "pool", refcheck.Checker.UsablePoolAccount).or("host-key", refcheck.Checker.UsableHostKeyAccount),
 	)
 	for _, tc := range []struct {
 		query string
 		want  []string
 	}{
 		{"?usable_by=team:t-2", []string{"acct-sys", "acct-t2", "share-t2"}},
+		{"?usable_by=team:t-2&usable_for=pool", []string{"acct-sys", "acct-t2", "share-t2"}},
 		{"?usable_by=project:p-1", []string{"acct-p1", "acct-sys", "acct-t1", "share-p1"}},
+		// A host key joins a provider account of its own owner, never a share.
+		{"?usable_by=project:p-1&usable_for=host-key", []string{"acct-p1"}},
+		{"?usable_by=team:t-2&usable_for=host-key", []string{"acct-t2"}},
 	} {
 		code, got, total := listed(t, r, "alice", "/accounts"+tc.query)
 		slices.Sort(got)
@@ -220,7 +229,7 @@ func TestListAccountsUsableByAPool(t *testing.T) {
 			t.Errorf("%s: status %d, want 400: %s", bad, w.Code, w.Body)
 		}
 	}
-	for _, bad := range []string{"?usable_for=pool", "?usable_by=system&usable_for=pool"} {
+	for _, bad := range []string{"?usable_for=pool", "?usable_by=system&usable_for=binding"} {
 		if w := scopeReq(t, r, "alice", http.MethodGet, "/accounts"+bad, ""); w.Code != http.StatusBadRequest {
 			t.Errorf("%s: status %d, want 400: %s", bad, w.Code, w.Body)
 		}

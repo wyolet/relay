@@ -250,7 +250,7 @@ func registerCRUD(api huma.API, d Deps, protect huma.Middlewares) kindIndex {
 		protect,
 		&policyFilter,
 		&usableFilter[policy.Policy]{checker: c, purposes: []usablePurpose[policy.Policy]{
-			{linker: "an account", kind: "account", check: refcheck.Checker.UsablePolicy},
+			{name: "account", linker: "an account", kind: "account", check: refcheck.Checker.UsablePolicy},
 		}},
 	))
 
