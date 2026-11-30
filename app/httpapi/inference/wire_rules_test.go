@@ -142,6 +142,91 @@ func TestDispatch_CrossShapeFailoverAppliesEachHostsSystemForm(t *testing.T) {
 	}
 }
 
+// ccLaterSystem is a Chat Completions body with a system message after a user turn.
+const ccLaterSystem = `{"model":"test-model","messages":[
+	{"role":"system","content":"sys"},
+	{"role":"user","content":"hi"},
+	{"role":"assistant","content":"Hello."},
+	{"role":"user","content":"again"},
+	{"role":"system","content":"now in French"}]}`
+
+// A request translated to Messages takes a later system message in place on a model Anthropic lists and as a wrapped user turn on any other; on failover each hop is sent its own form, and Claude on Vertex keeps the wrapped one.
+func TestDispatch_MessagesSystemFormByModel(t *testing.T) {
+	inPlace := map[string]any{"role": "system", "content": "now in French"}
+	wrapped := map[string]any{"role": "user", "content": v1.WrapSystemMarker("now in French")}
+	type hop struct {
+		fixture hopFixture
+		want    map[string]any
+	}
+	for _, tc := range []struct {
+		name string
+		hops []hop
+	}{
+		{"listed model", []hop{{hopFixture{host: "anthropic", adapter: adapters.Anthropic, upstreamName: "claude-opus-5"}, inPlace}}},
+		{"unlisted model", []hop{{hopFixture{host: "anthropic", adapter: adapters.Anthropic, upstreamName: "claude-opus-4-7"}, wrapped}}},
+		{"another Messages upstream after a listed model fails", []hop{
+			{hopFixture{host: "anthropic", adapter: adapters.Anthropic, upstreamName: "claude-sonnet-5-5"}, inPlace},
+			{hopFixture{host: "minimax", adapter: adapters.Anthropic, upstreamName: "MiniMax-M3"}, wrapped}}},
+		{"Vertex after a listed model fails", []hop{
+			{hopFixture{host: "anthropic", adapter: adapters.Anthropic, upstreamName: "claude-opus-4-8"}, inPlace},
+			{hopFixture{host: "google-vertex", adapter: adapters.VertexAnthropic, upstreamName: "claude-opus-4-8", backend: cloudBackend}, wrapped}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fixtures := make([]hopFixture, len(tc.hops))
+			calls := make([]func() []map[string]any, len(tc.hops))
+			for i, h := range tc.hops {
+				status, reply := http.StatusOK, messagesReply
+				if i < len(tc.hops)-1 {
+					status, reply = http.StatusInternalServerError, downReply
+				}
+				h.fixture.url, calls[i] = bodyUpstream(t, status, reply)
+				fixtures[i] = h.fixture
+			}
+			d, pr := buildHopsDeps(t, fixtures...)
+			useSpecs(&d, productionSpecs())
+
+			w := dispatch(d, pr, DispatchInput{Inbound: adapters.OpenAI, Body: []byte(ccLaterSystem), ModelName: "test-model"})
+
+			if w.Code != http.StatusOK {
+				t.Fatalf("status %d: %s", w.Code, w.Body)
+			}
+			for i, h := range tc.hops {
+				msgs := calls[i]()
+				if len(msgs) != 4 {
+					t.Fatalf("%s: %d messages, want 4: %v", h.fixture.host, len(msgs), msgs)
+				}
+				if got := msgs[3]; got["role"] != h.want["role"] || got["content"] != h.want["content"] {
+					t.Errorf("%s: last message %v, want %v", h.fixture.host, got, h.want)
+				}
+			}
+		})
+	}
+}
+
+// An Anthropic-shape caller's own role "system" message reaches a Messages upstream as sent, on a listed model or not: same-shape dispatch never re-renders it.
+func TestDispatch_MessagesBytePassKeepsSystemMessages(t *testing.T) {
+	for _, model := range []string{"claude-opus-5", "claude-opus-4-7"} {
+		t.Run(model, func(t *testing.T) {
+			url, calls := bodyUpstream(t, http.StatusOK, messagesReply)
+			d, pr := buildHopsDeps(t, hopFixture{host: "anthropic", url: url, adapter: adapters.Anthropic, upstreamName: model})
+			useSpecs(&d, productionSpecs())
+
+			w := dispatch(d, pr, DispatchInput{Inbound: adapters.Anthropic, Body: []byte(laterSystemHistory), ModelName: "test-model"})
+
+			if w.Code != http.StatusOK {
+				t.Fatalf("status %d: %s", w.Code, w.Body)
+			}
+			msgs := calls()
+			if len(msgs) != 4 {
+				t.Fatalf("%d messages, want 4: %v", len(msgs), msgs)
+			}
+			if got := msgs[3]; got["role"] != "system" || got["content"] != "now in French" {
+				t.Errorf("last message %v, want the caller's system message", got)
+			}
+		})
+	}
+}
+
 // Hops that share their wire rules keep the body the first hop's were serialized under.
 func TestHopBodyWithRules_SameRulesKeepTheBody(t *testing.T) {
 	cc := &binding.Binding{Spec: binding.Spec{Adapter: adapters.OpenAI}}

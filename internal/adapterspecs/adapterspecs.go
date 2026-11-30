@@ -62,7 +62,7 @@ func Specs() []*adapter.Spec {
 			ExtractTokens: pkgopenai.ExtractTokens,
 			StreamUsage:   &adapter.StreamUsageOptIn{Request: pkgopenai.RequestStreamUsage, IsUsageFrame: pkgopenai.IsUsageOnlyChunk},
 			ParamPaths:    map[string]string{"temperature": "temperature", "top_p": "top_p"},
-			WireRules:     WireRulesFor,
+			WireRules:     ChatCompletionsWireRules,
 		}).Build(),
 		(&adapter.Spec{
 			Name: adapters.OpenAIResponses,
@@ -104,6 +104,7 @@ func Specs() []*adapter.Spec {
 			ExtractTokens: pkganthropic.ExtractTokens,
 			ParamPaths:    anthropicParams,
 			Overloaded:    &adapter.ErrorResponse{Status: pkganthropic.StatusOverloaded, Body: pkganthropic.OverloadedError(httpapi.OverloadMessage)},
+			WireRules:     MessagesWireRules,
 		}).Build(),
 		// Shares the anthropic spec's translator value, so a canonical route fails over between the two.
 		(&adapter.Spec{
