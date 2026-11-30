@@ -128,6 +128,11 @@ func TestApplyAccountDocumentNamesACallerAccountOfTheBundle(t *testing.T) {
 	if got == nil || b.callerAccounts[id] == nil || got.Meta.Owner != (meta.Owner{Kind: meta.OwnerTeam, ID: b.idx.Teams["research"]}) || got.Spec.PolicyID != b.idx.Policies["research-default"] {
 		t.Fatalf("account = %+v, want the planned team account naming research-default", got)
 	}
+	for _, e := range b.entries {
+		if e.Kind == "Account" && e.Name == "team-research" && e.prev.present {
+			t.Fatal("the planned account's entry is conditional on a stored row; Execute would skip it as changed")
+		}
+	}
 	b = &builder{opts: Options{Stores: &Stores{}}, rows: rows, idx: newIndex(rows), admin: true}
 	if err := b.run(context.Background(), userDocs(t, docHeader+"kind: Account\nmetadata: {name: team-research}\nspec: {}\n")); err == nil || !strings.Contains(err.Error(), "spec.host is required") {
 		t.Fatalf("the account alone = %v, want the create refused", err)

@@ -73,6 +73,7 @@ func (b *builder) planCatalog(ctx context.Context, d catalogDocs) error {
 	}); err != nil {
 		return err
 	}
+	b.markPlannedAccountsAbsent()
 	if err := b.planShareRevokes(ctx, d.accounts); err != nil {
 		return err
 	}
@@ -171,6 +172,15 @@ func (b *builder) documentedCallerAccounts(docs []*manifest.AccountDTO) []*accou
 		}
 	}
 	return rows
+}
+
+// markPlannedAccountsAbsent records the caller accounts this run plans as absent when planned, as they are, so Execute does not read their not being stored as a change since the plan.
+func (b *builder) markPlannedAccountsAbsent() {
+	for i := range b.entries {
+		if e := &b.entries[i]; e.Kind == "Account" && b.callerAccounts[e.ID] != nil {
+			e.prev = rowState{}
+		}
+	}
 }
 
 // upsertAccount writes a; a policy this run creates has no row yet, so a keeps the policy it had until upsertPolicy writes that one and sets it. A caller account this run plans is made by the account writer, then given its policy.
