@@ -30,6 +30,7 @@ type Account struct {
 	ShareReceiver       pgtype.Text        `db:"share_receiver" json:"share_receiver"`
 	ShareUserID         pgtype.Text        `db:"share_user_id" json:"share_user_id"`
 	GroupedByRelay      bool               `db:"grouped_by_relay" json:"grouped_by_relay"`
+	PolicyID            pgtype.Text        `db:"policy_id" json:"policy_id"`
 }
 
 type AuditEvent struct {
@@ -166,27 +167,6 @@ type Policy struct {
 	DisplayName     string             `db:"display_name" json:"display_name"`
 	Models          []byte             `db:"models" json:"models"`
 	ResourceVersion int64              `db:"resource_version" json:"resource_version"`
-}
-
-type PolicyBinding struct {
-	ID              string             `db:"id" json:"id"`
-	Name            string             `db:"name" json:"name"`
-	DisplayName     string             `db:"display_name" json:"display_name"`
-	ProjectID       pgtype.Text        `db:"project_id" json:"project_id"`
-	PolicyID        string             `db:"policy_id" json:"policy_id"`
-	Metadata        []byte             `db:"metadata" json:"metadata"`
-	Spec            []byte             `db:"spec" json:"spec"`
-	CreatedAt       pgtype.Timestamptz `db:"created_at" json:"created_at"`
-	UpdatedAt       pgtype.Timestamptz `db:"updated_at" json:"updated_at"`
-	ResourceVersion int64              `db:"resource_version" json:"resource_version"`
-	TeamID          pgtype.Text        `db:"team_id" json:"team_id"`
-	UserID          pgtype.Text        `db:"user_id" json:"user_id"`
-}
-
-type PolicyBindingAccount struct {
-	BindingID string `db:"binding_id" json:"binding_id"`
-	AccountID string `db:"account_id" json:"account_id"`
-	Position  int32  `db:"position" json:"position"`
 }
 
 type PolicyBudget struct {
