@@ -15,7 +15,7 @@ import (
 const (
 	createConflicts = "A conflict with stored rows: managed_by_source (a provisioning source owns the row), or account_shared (a host key naming a shared account, which holds no keys: add it to the real account)."
 	updateConflicts = "stale_resource_version (metadata.resourceVersion no longer matches; reload and reapply), resource_in_use (an owner move would strand referencing rows; blockers lists them), managed_by_source, or account_shared."
-	deleteConflicts = "Without plan, resource_in_use: other rows still reference the target; blockers lists them, and groups marked detachable can be released with POST …/detach (for a provider account, the accounts shared from it, which detach deletes). With plan, resource_in_use: the plan has blocks; delete_plan_changed: the plan is no longer the one the fingerprint names; either way plan is the plan as it is now and nothing was deleted, and conflict: another change touched the same rows, read the plan again. Also managed_by_source for a row a provisioning source owns, and account_managed for a team, project, personal, service or open member account, which goes with its own row."
+	deleteConflicts = "resource_in_use: other rows still reference the target; blockers lists them, and groups marked detachable can be released with POST …/detach (for a provider account, the accounts shared from it, which detach deletes). Also managed_by_source for a row a provisioning source owns, and account_managed for a team, project, personal, service or open member account, which goes with its own row."
 )
 
 // controlTags describes each tag the control operations use, one per kind or area.
@@ -59,15 +59,6 @@ func schemaOf(api huma.API, v any) *huma.Schema {
 // jsonResponse documents a JSON response whose body is v's type.
 func jsonResponse(api huma.API, desc string, v any) *huma.Response {
 	return &huma.Response{Description: desc, Content: map[string]*huma.MediaType{"application/json": {Schema: schemaOf(api, v)}}}
-}
-
-// oneOfResponse documents a JSON response whose body is one of the types of vs.
-func oneOfResponse(api huma.API, desc string, vs ...any) *huma.Response {
-	s := &huma.Schema{}
-	for _, v := range vs {
-		s.OneOf = append(s.OneOf, schemaOf(api, v))
-	}
-	return &huma.Response{Description: desc, Content: map[string]*huma.MediaType{"application/json": {Schema: s}}}
 }
 
 // conflictResponse documents a 409, whose body may carry blockers.

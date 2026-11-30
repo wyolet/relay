@@ -59,7 +59,6 @@ func registerCRUD(api huma.API, d Deps, protect huma.Middlewares) kindIndex {
 		protect,
 		&teamFilter,
 		nil,
-		d.deleteByPlan,
 	))
 
 	projc := projectChecks(d)
@@ -78,7 +77,6 @@ func registerCRUD(api huma.API, d Deps, protect huma.Middlewares) kindIndex {
 		protect,
 		&projectFilter,
 		nil,
-		d.deleteByPlan,
 	))
 
 	sac := serviceAccountChecks(d)
@@ -97,7 +95,6 @@ func registerCRUD(api huma.API, d Deps, protect huma.Middlewares) kindIndex {
 		protect,
 		&serviceAccountFilter,
 		nil,
-		d.deleteByPlan,
 	))
 
 	gc := groupChecks(d)
@@ -116,7 +113,6 @@ func registerCRUD(api huma.API, d Deps, protect huma.Middlewares) kindIndex {
 		protect,
 		&groupFilter,
 		nil,
-		d.deleteByPlan,
 	))
 
 	rc := roleChecks(d)
@@ -135,7 +131,6 @@ func registerCRUD(api huma.API, d Deps, protect huma.Middlewares) kindIndex {
 		protect,
 		&roleFilter,
 		nil,
-		d.deleteByPlan,
 	))
 
 	rbc := roleBindingChecks(d)
@@ -154,7 +149,6 @@ func registerCRUD(api huma.API, d Deps, protect huma.Middlewares) kindIndex {
 		protect,
 		&roleBindingFilter,
 		nil,
-		d.deleteByPlan,
 	))
 
 	pvc := providerChecks(d)
@@ -173,7 +167,6 @@ func registerCRUD(api huma.API, d Deps, protect huma.Middlewares) kindIndex {
 		protect,
 		&providerFilter,
 		nil,
-		d.deleteByPlan,
 	))
 
 	hc := hostChecks(d)
@@ -192,7 +185,6 @@ func registerCRUD(api huma.API, d Deps, protect huma.Middlewares) kindIndex {
 		protect,
 		&hostFilter,
 		nil,
-		d.deleteByPlan,
 	))
 
 	mc := modelChecks(d)
@@ -211,7 +203,6 @@ func registerCRUD(api huma.API, d Deps, protect huma.Middlewares) kindIndex {
 		protect,
 		&modelFilter,
 		nil,
-		d.deleteByPlan,
 	))
 
 	hkc := hostKeyChecks(d)
@@ -230,7 +221,6 @@ func registerCRUD(api huma.API, d Deps, protect huma.Middlewares) kindIndex {
 		protect,
 		&hostKeyFilter,
 		usableFor(c, "pool", refcheck.Checker.UsableHostKey),
-		d.deleteByPlan,
 	))
 
 	rlc := rateLimitChecks(d)
@@ -249,7 +239,6 @@ func registerCRUD(api huma.API, d Deps, protect huma.Middlewares) kindIndex {
 		protect,
 		&rateLimitFilter,
 		usableFor(c, "policy", refcheck.Checker.UsableRateLimit),
-		d.deleteByPlan,
 	))
 
 	pc := policyChecks(d)
@@ -270,7 +259,6 @@ func registerCRUD(api huma.API, d Deps, protect huma.Middlewares) kindIndex {
 		&usableFilter[policy.Policy]{checker: c, purposes: []usablePurpose[policy.Policy]{
 			{name: "account", linker: "an account", kind: "account", check: refcheck.Checker.UsablePolicy},
 		}},
-		d.deleteByPlan,
 	))
 
 	prc := pricingChecks(d)
@@ -289,7 +277,6 @@ func registerCRUD(api huma.API, d Deps, protect huma.Middlewares) kindIndex {
 		protect,
 		&pricingFilter,
 		nil,
-		d.deleteByPlan,
 	))
 
 	bc := bindingChecks(d)
@@ -308,7 +295,6 @@ func registerCRUD(api huma.API, d Deps, protect huma.Middlewares) kindIndex {
 		protect,
 		&bindingFilter,
 		nil,
-		d.deleteByPlan,
 	))
 
 	// keys uses a custom POST handler (registerKeyCreate) that
@@ -342,7 +328,6 @@ func registerCRUD(api huma.API, d Deps, protect huma.Middlewares) kindIndex {
 		protect,
 		&keyFilter,
 		nil,
-		d.deleteByPlan,
 	))
 	registerKeyCreate(api, d, protect)
 	registerUpstreamCRUD(api, d, protect, rows)

@@ -67,6 +67,21 @@ func (f policyDeleteFixture) send(t *testing.T, method, path string, asAlice boo
 	return w
 }
 
+// applyPlan posts fingerprint to the row's delete-plan route, as the admin token or as alice.
+func (f policyDeleteFixture) applyPlan(t *testing.T, plural, id, fingerprint string, asAlice bool) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodPost, "/"+plural+"/by-id/"+id+"/delete-plan", strings.NewReader(`{"fingerprint":"`+fingerprint+`"}`))
+	req.Header.Set("Content-Type", "application/json")
+	if asAlice {
+		req.Header.Set("X-Test-User", "alice")
+	} else {
+		req.Header.Set("Authorization", "Bearer test-admin-token")
+	}
+	w := httptest.NewRecorder()
+	f.handler.ServeHTTP(w, req)
+	return w
+}
+
 func (f policyDeleteFixture) readPlan(t *testing.T, plural, id string, asAlice bool) (DeletePlan, string) {
 	t.Helper()
 	w := f.send(t, http.MethodGet, "/"+plural+"/by-id/"+id+"/delete-plan", asAlice)
@@ -76,7 +91,7 @@ func (f policyDeleteFixture) readPlan(t *testing.T, plural, id string, asAlice b
 	return p, w.Body.String()
 }
 
-// planRefusal decodes a 409 a delete by plan answered, wanting code.
+// planRefusalOf decodes a 409 applying a plan answered, wanting code.
 func planRefusalOf(t *testing.T, w *httptest.ResponseRecorder, code string) DeletePlan {
 	t.Helper()
 	wantStatus(t, w, http.StatusConflict)
@@ -278,7 +293,7 @@ func TestDeletePlan(t *testing.T) {
 			if again.Fingerprint != plan.Fingerprint {
 				t.Fatalf("the same plan read twice answered %s then %s", plan.Fingerprint, again.Fingerprint)
 			}
-			del := f.send(t, http.MethodDelete, "/"+tg.plural+"/by-id/"+tg.id+"?plan="+plan.Fingerprint, tg.asAlice)
+			del := f.applyPlan(t, tg.plural, tg.id, plan.Fingerprint, tg.asAlice)
 			if len(plan.Blocks)+plan.BlocksHidden > 0 {
 				got := planRefusalOf(t, del, "resource_in_use")
 				if got.Fingerprint != plan.Fingerprint {
@@ -300,15 +315,14 @@ func TestDeletePlan_ChangedFingerprintRefuses(t *testing.T) {
 	stale, _ := f.readPlan(t, "service-accounts", f.account.Meta.ID, false)
 	f.projectKey(t, ctx, "late-key-b")
 
-	path := "/service-accounts/by-id/" + f.account.Meta.ID + "?plan="
-	fresh := planRefusalOf(t, f.send(t, http.MethodDelete, path+stale.Fingerprint, false), codeDeletePlanChanged)
+	fresh := planRefusalOf(t, f.applyPlan(t, "service-accounts", f.account.Meta.ID, stale.Fingerprint, false), codeDeletePlanChanged)
 	if got := summarize(fresh).Deletes; !slices.Equal(got, []string{"key:early-key-a via spec.principal.id", "key:late-key-b via spec.principal.id"}) {
 		t.Fatalf("fresh plan deletes %v, want both keys", got)
 	}
 	if sa, err := f.stores.ServiceAccount.Get(ctx, f.account.Meta.ID); err != nil || sa == nil {
 		t.Fatalf("service account after the refused delete = %v (err %v), want it kept", sa, err)
 	}
-	w := f.send(t, http.MethodDelete, path+fresh.Fingerprint, false)
+	w := f.applyPlan(t, "service-accounts", f.account.Meta.ID, fresh.Fingerprint, false)
 	wantStatus(t, w, http.StatusOK)
 	if sa, err := f.stores.ServiceAccount.Get(ctx, f.account.Meta.ID); err != nil || sa != nil {
 		t.Fatalf("service account after the delete = %v (err %v), want it gone", sa, err)
@@ -349,7 +363,7 @@ func TestDeletePlan_AppliesARecursiveProjectDelete(t *testing.T) {
 		t.Fatalf("plan (-want +got):\n%s\n%s", diff, raw)
 	}
 
-	w := f.send(t, http.MethodDelete, "/projects/by-id/"+f.proj.Meta.ID+"?plan="+plan.Fingerprint, false)
+	w := f.applyPlan(t, "projects", f.proj.Meta.ID, plan.Fingerprint, false)
 	wantStatus(t, w, http.StatusOK)
 	var applied DeletePlan
 	must(t, "decode the applied plan", json.Unmarshal(w.Body.Bytes(), &applied))
@@ -388,11 +402,11 @@ func TestDeletePlan_AppliesARecursiveProjectDelete(t *testing.T) {
 	f.emitter.Close()
 	var got []string
 	for _, ev := range f.sink.all() {
-		if ev.Request.Method != http.MethodDelete {
+		if ev.Request.Method != http.MethodPost {
 			continue
 		}
-		if !strings.Contains(ev.Request.Path, f.proj.Meta.ID) {
-			t.Errorf("audit row %s %s names request %s, want the project's delete", ev.Action, ev.Resource.Name, ev.Request.Path)
+		if ev.Request.Path != "/projects/by-id/"+f.proj.Meta.ID+"/delete-plan" {
+			t.Errorf("audit row %s %s names request %s, want the project's delete plan", ev.Action, ev.Resource.Name, ev.Request.Path)
 		}
 		got = append(got, ev.Action+" "+ev.Resource.Kind)
 	}

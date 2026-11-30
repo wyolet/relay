@@ -1,4 +1,4 @@
-// GET /{plural}/by-id/{id}/delete-plan answers what deleting a row takes along, changes and is blocked by; DELETE /{plural}/by-id/{id}?plan=<fingerprint> applies that plan in one transaction while it is still the same.
+// GET /{plural}/by-id/{id}/delete-plan answers what deleting a row takes along, changes and is blocked by; POST to the same path with that plan's fingerprint applies it in one transaction while it is still the same.
 //
 // The plan is the target plus every row it owns or that means nothing without it, recursively; references from rows that stay become changes (a list entry dropped, an optional field cleared) or blocks. Each row taken or changed passes the caller's own delete or update checks, else it blocks. It is computed from the references scans over the stores.
 
@@ -6,7 +6,6 @@ package control
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -33,7 +32,7 @@ type DeletePlan struct {
 	Blocks        []DeletePlanBlock  `json:"blocks"        doc:"Rows the delete would leave broken or may not touch, that the caller may see. The delete is refused while any block exists, hidden ones included."`
 	BlocksHidden  int                `json:"blocksHidden"  doc:"Blocks on rows the caller may not see: counted, not named."`
 	Implicit      int                `json:"implicit"      doc:"Rows relay keeps for a deleted team, project or service account, such as its own account and with it that account's policy link, deleted with it and not listed."`
-	Fingerprint   string             `json:"fingerprint"   doc:"sha256 over every row deleted and changed (kind, id, resource version, action) and every block, hidden ones included. Pass it as DELETE …?plan= to apply this plan."`
+	Fingerprint   string             `json:"fingerprint"   doc:"sha256 over every row deleted and changed (kind, id, resource version, action) and every block, hidden ones included. Send it to POST …/delete-plan to apply this plan."`
 }
 
 // DeletePlanRef names a row.
@@ -87,8 +86,21 @@ func planRefusal(code, msg string, plan DeletePlan) *deletePlanError {
 	}
 }
 
+// deletePlanConflictBody documents the 409 of applying a delete plan.
+type deletePlanConflictBody struct {
+	Err  httpapi.APIErrorBody `json:"error" doc:"The error. code delete_plan_changed: the plan is no longer the one the fingerprint names. resource_in_use: the plan has blocks. conflict: another change touched the same rows at the same time; read the plan again. managed_by_source: a provisioning source owns a row the delete would remove. Nothing was deleted."`
+	Plan *DeletePlan          `json:"plan,omitempty" doc:"With delete_plan_changed or resource_in_use: the plan as it is now."`
+}
+
 type deletePlanOutput struct {
 	Body DeletePlan
+}
+
+type applyDeletePlanInput struct {
+	ID   string `path:"id" doc:"Resource id (UUIDv7)."`
+	Body struct {
+		Fingerprint string `json:"fingerprint" minLength:"1" doc:"The fingerprint GET …/delete-plan answered."`
+	}
 }
 
 // deletePlanPlurals are the kinds a delete plan answers for: every kind with a references scan, and the kinds no row points at.
@@ -98,11 +110,24 @@ func registerDeletePlans(api huma.API, d Deps, protect huma.Middlewares) {
 	for _, plural := range deletePlanPlurals {
 		singular := authz.Singular(plural)
 		huma.Register(api, huma.Operation{
+			OperationID: "apply_" + singular + "_delete_plan",
+			Method:      http.MethodPost,
+			Path:        "/" + plural + "/by-id/{id}/delete-plan",
+			Summary:     "Delete this " + singular + " by its delete plan",
+			Description: "In one transaction, computes the plan GET …/delete-plan answers again and, while its fingerprint is the one sent and it has no blocks, edits every row in changes, deletes the " + singular + " and every row in deletes, and answers the plan as applied. Otherwise answers 409 with the plan as it is now and deletes nothing. Each row deleted or changed is audited as its own delete or update, under this request. A row the caller may not see answers 404; one they may not delete, the answer its delete would give.",
+			Tags:        []string{plural},
+			Middlewares: protect,
+			Errors:      []int{401, 403, 404, 422, 500},
+			Responses:   map[string]*huma.Response{"409": jsonResponse(api, "The plan changed or has blocks, or another change raced it; nothing was deleted.", deletePlanConflictBody{})},
+		}, func(ctx context.Context, in *applyDeletePlanInput) (*deletePlanOutput, error) {
+			return d.deleteByPlan(ctx, singular, in.ID, in.Body.Fingerprint)
+		})
+		huma.Register(api, huma.Operation{
 			OperationID: "get_" + singular + "_delete_plan",
 			Method:      http.MethodGet,
 			Path:        "/" + plural + "/by-id/{id}/delete-plan",
 			Summary:     "Plan the delete of this " + singular,
-			Description: "Answers what DELETE /" + plural + "/by-id/{id}?plan=<fingerprint> would do: the rows it deletes with the " + singular + ", the rows that stay and lose a reference, and the blocks that refuse it. Writes nothing. A row the caller may not see answers 404; one they may not delete, the answer its delete would give.",
+			Description: "Answers what POST /" + plural + "/by-id/{id}/delete-plan with this fingerprint would do: the rows it deletes with the " + singular + ", the rows that stay and lose a reference, and the blocks that refuse it. Writes nothing. A row the caller may not see answers 404; one they may not delete, the answer its delete would give.",
 			Tags:        []string{plural},
 			Middlewares: protect,
 			Errors:      []int{401, 403, 404, 500},
@@ -125,7 +150,7 @@ func registerDeletePlans(api huma.API, d Deps, protect huma.Middlewares) {
 }
 
 // deleteByPlan deletes kind's row id by the plan whose fingerprint the caller saw: in one transaction it computes the plan again and, when it is the same and blocks nothing, makes every change and every delete; the answer is the plan as applied.
-func (d Deps) deleteByPlan(ctx context.Context, kind, id, fingerprint string) (*deleteOutput, error) {
+func (d Deps) deleteByPlan(ctx context.Context, kind, id, fingerprint string) (*deletePlanOutput, error) {
 	target, err := d.planTarget(ctx, kind, id)
 	if err != nil {
 		return nil, err
@@ -165,12 +190,7 @@ func (d Deps) deleteByPlan(ctx context.Context, kind, id, fingerprint string) (*
 	if err := d.endSessions(ctx, users); err != nil {
 		return nil, err
 	}
-	body := plan.body
-	return &deleteOutput{Body: func(hc huma.Context) {
-		hc.SetHeader("Content-Type", "application/json")
-		hc.SetStatus(http.StatusOK)
-		_ = json.NewEncoder(hc.BodyWriter()).Encode(body)
-	}}, nil
+	return &deletePlanOutput{Body: plan.body}, nil
 }
 
 // deleteByPlanError maps what rolled the delete back to its answer.

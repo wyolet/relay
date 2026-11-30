@@ -58,7 +58,7 @@ func TestDeleteRefusedByTheStoreAnswersInUse(t *testing.T) {
 	r, api := testAPI(t, scopeActors)
 	store := refusingStore{newMemStore(thingMeta, row)}
 	registerKind[scopedThing](api, "things", "thing", store, authz.AlwaysAllowAuthenticated{}, thingMeta, nil, meta.OwnerUser,
-		listScanResolver[scopedThing](store, thingMeta), nil, nil, nil, inUse, nil, noSettings{}, false, nil, nil, nil, nil)
+		listScanResolver[scopedThing](store, thingMeta), nil, nil, nil, inUse, nil, noSettings{}, false, nil, nil, nil)
 	wantAPIError(t, scopeReq(t, r, "alice", http.MethodDelete, "/things/by-id/"+row.Meta.ID, ""), http.StatusConflict, "resource_in_use",
 		"thing platform is referenced by 1 row(s); see blockers")
 }

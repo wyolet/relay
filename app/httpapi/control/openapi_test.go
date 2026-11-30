@@ -48,28 +48,29 @@ func TestControlOpenAPI(t *testing.T) {
 
 	t.Run("schemas carry the fields the UI reads", func(t *testing.T) {
 		for schema, fields := range map[string][]string{
-			"PolicySpec":          {"models", "poolIds", "rateLimits", "budgets"},
-			"PolicyRateLimitLink": {"rateLimitId", "models", "shared"},
-			"PolicyBudgetLink":    {"budgetId", "shared"},
-			"HostKeySpec":         {"hostId", "accountId"},
-			"HostKeyView":         {"readOnly", "prefix"},
-			"KeySpec":             {"principal", "accountId"},
-			"AccountSpec":         {"kind", "holder", "hostId", "orgId", "groupedByRelay", "policyId", "payloadLogging", "closed", "sourceAccountId", "sharedBy"},
-			"AccountShare":        {"sharedAccount", "receiver", "usage"},
-			"ShareUsage":          {"requests", "costNanos", "unpriced"},
-			"AccountShareParty":   {"kind", "id", "name"},
-			"AccountReceiver":     {"kind", "id"},
-			"PoolSpec":            {"hostId", "accountIds", "credentialIds", "selection"},
-			"BudgetSpec":          {"amountUsd", "period", "mode"},
-			"Event":               {"lane_account_id", "via_account_id"},
-			"conflictBody":        {"blockers", "plan"},
-			"DeletePlan":          {"target", "deletes", "deletesHidden", "changes", "changesHidden", "blocks", "blocksHidden", "implicit", "fingerprint"},
-			"DeletePlanDelete":    {"kind", "id", "name", "via", "otherScope"},
-			"DeletePlanChange":    {"kind", "id", "name", "field", "change"},
-			"DeletePlanBlock":     {"kind", "id", "name", "field", "reason", "target"},
-			"Policy":              {"editable", "editBlockedBy"},
-			"PolicyEditBlockers":  {"accounts", "hidden"},
-			"policyInUseBody":     {"error", "blockedBy"},
+			"PolicySpec":             {"models", "poolIds", "rateLimits", "budgets"},
+			"PolicyRateLimitLink":    {"rateLimitId", "models", "shared"},
+			"PolicyBudgetLink":       {"budgetId", "shared"},
+			"HostKeySpec":            {"hostId", "accountId"},
+			"HostKeyView":            {"readOnly", "prefix"},
+			"KeySpec":                {"principal", "accountId"},
+			"AccountSpec":            {"kind", "holder", "hostId", "orgId", "groupedByRelay", "policyId", "payloadLogging", "closed", "sourceAccountId", "sharedBy"},
+			"AccountShare":           {"sharedAccount", "receiver", "usage"},
+			"ShareUsage":             {"requests", "costNanos", "unpriced"},
+			"AccountShareParty":      {"kind", "id", "name"},
+			"AccountReceiver":        {"kind", "id"},
+			"PoolSpec":               {"hostId", "accountIds", "credentialIds", "selection"},
+			"BudgetSpec":             {"amountUsd", "period", "mode"},
+			"Event":                  {"lane_account_id", "via_account_id"},
+			"conflictBody":           {"blockers"},
+			"deletePlanConflictBody": {"error", "plan"},
+			"DeletePlan":             {"target", "deletes", "deletesHidden", "changes", "changesHidden", "blocks", "blocksHidden", "implicit", "fingerprint"},
+			"DeletePlanDelete":       {"kind", "id", "name", "via", "otherScope"},
+			"DeletePlanChange":       {"kind", "id", "name", "field", "change"},
+			"DeletePlanBlock":        {"kind", "id", "name", "field", "reason", "target"},
+			"Policy":                 {"editable", "editBlockedBy"},
+			"PolicyEditBlockers":     {"accounts", "hidden"},
+			"policyInUseBody":        {"error", "blockedBy"},
 		} {
 			props := schemaProps(t, doc, schema)
 			for _, f := range fields {
@@ -127,12 +128,14 @@ func TestControlOpenAPI(t *testing.T) {
 		}
 	})
 
-	// Deletes answer 200 with what they detached or the plan they applied, or 409 with what blocks them; the account pages read named schemas.
+	// Deletes answer 200 with what they detached, or 409 with what blocks them; the account pages read named schemas.
 	t.Run("answers are named schemas", func(t *testing.T) {
 		for _, tc := range []struct{ path, method, code, schema string }{
-			{"/pools/by-id/{id}", "delete", "200", "deleteDetachedBody | #/components/schemas/DeletePlan"},
+			{"/pools/by-id/{id}", "delete", "200", "deleteDetachedBody"},
 			{"/pools/by-id/{id}", "delete", "409", "conflictBody"},
 			{"/projects/by-id/{id}/delete-plan", "get", "200", "DeletePlan"},
+			{"/projects/by-id/{id}/delete-plan", "post", "200", "DeletePlan"},
+			{"/projects/by-id/{id}/delete-plan", "post", "409", "deletePlanConflictBody"},
 			{"/keys/by-id/{id}/delete-plan", "get", "200", "DeletePlan"},
 			{"/accounts/{ref}/shares", "post", "201", "Account"},
 			{"/accounts/{ref}/shares", "get", "200", "AccountShares"},
@@ -250,20 +253,11 @@ func bodyRef(op map[string]any) string {
 	return ref
 }
 
-// responseRef is the schema ref a response answers, or the refs of its oneOf joined by " | ".
 func responseRef(op map[string]any, code string) string {
 	r, _ := op["responses"].(map[string]any)[code].(map[string]any)
 	c, _ := r["content"].(map[string]any)
 	j, _ := c["application/json"].(map[string]any)
 	s, _ := j["schema"].(map[string]any)
-	if alts, ok := s["oneOf"].([]any); ok {
-		refs := make([]string, 0, len(alts))
-		for _, a := range alts {
-			ref, _ := a.(map[string]any)["$ref"].(string)
-			refs = append(refs, ref)
-		}
-		return strings.Join(refs, " | ")
-	}
 	ref, _ := s["$ref"].(string)
 	return ref
 }
