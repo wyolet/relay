@@ -74,7 +74,6 @@ func (t Target) client(apiKey string, opts ...Option) *Client {
 		c.path = *t.hostPath
 		c.pathFn = nil
 	}
-	c.wireRules = chatCompletionsWireRules(c.translator, t.host, t.baseURL)
 	for _, o := range t.clientOpts {
 		o(c)
 	}

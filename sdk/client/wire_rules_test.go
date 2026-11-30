@@ -219,3 +219,26 @@ func assertSentWithoutRules(t *testing.T, c *Client, sent *bodyCapture) {
 		t.Errorf("%d requests sent, want 1", len(sent.bodies))
 	}
 }
+
+// The table row is picked per request by its model: at the same address a Qwen model takes a later system message as a wrapped user turn, another model as a system message.
+func TestOpenAI_WireRulesByModel(t *testing.T) {
+	for model, want := range map[string]map[string]any{
+		"qwen3.6:27b": {"role": "user", "content": v1.WrapSystemMarker("the build finished")},
+		"kimi-k3":     {"role": "system", "content": "the build finished"},
+	} {
+		t.Run(model, func(t *testing.T) {
+			sent := &bodyCapture{}
+			c := OpenAI("https://ollama.com", "sk", WithHTTPClient(&http.Client{Transport: sent}))
+			req := thinkingHistory()
+			req.Model = v1.ModelRefs{model}
+			var wire struct{ Messages []map[string]any }
+			if err := json.Unmarshal([]byte(generateOn(t, c, sent, req)), &wire); err != nil {
+				t.Fatal(err)
+			}
+			last := wire.Messages[len(wire.Messages)-1]
+			if last["role"] != want["role"] || last["content"] != want["content"] {
+				t.Errorf("last message %v, want %v", last, want)
+			}
+		})
+	}
+}

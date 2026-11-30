@@ -38,6 +38,10 @@ type WireRules struct {
 	ReasoningField string
 	// EmptyReasoning sends ReasoningField with an empty value on an assistant message that has no reasoning. Ignored when ReasoningField is empty.
 	EmptyReasoning bool
+	// SystemAsUser sends every system or developer message other than the request's first message as a user turn holding its text in the WrapSystemMarker form, for an upstream that rejects or ignores a system message past the start of the conversation. Whether a message is wrapped depends only on what precedes it, so it renders the same in every later request.
+	SystemAsUser bool
+	// UserTurnRequired ends a request made of system messages only with a user turn repeating the last one in the WrapSystemMarker form, for an upstream that answers such a request with nothing. The system messages keep their form; the added turn is dropped once the conversation has a turn of its own, so the prefix before it still matches.
+	UserTurnRequired bool
 }
 
 // WireRulesSerializer is an optional companion to Translator for shapes whose request rendering depends on WireRules. A rule the shape cannot apply is an error, never ignored. SerializeRequestWithRules with zero rules equals SerializeRequest.
