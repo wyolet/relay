@@ -3,6 +3,7 @@ package wirerules
 import (
 	"testing"
 
+	"github.com/wyolet/relay/sdk/adapters/anthropic"
 	"github.com/wyolet/relay/sdk/adapters/openai"
 	v1 "github.com/wyolet/relay/sdk/v1"
 )
@@ -91,6 +92,78 @@ func TestChatCompletions_NoAllocs(t *testing.T) {
 	} {
 		if n := testing.AllocsPerRun(100, func() { ChatCompletions(args[0], args[1], args[2]) }); n != 0 {
 			t.Errorf("%v: %v allocations per lookup, want 0", args, n)
+		}
+	}
+}
+
+// The Messages row is picked by upstream model: the models Anthropic lists take a system message in place, every other Claude model, dated or not, and every other Anthropic-shape upstream get none.
+func TestMessages_ByModel(t *testing.T) {
+	inPlace := v1.WireRules{SystemInPlace: true}
+	for _, tc := range []struct {
+		host, baseURL, model string
+		want                 v1.WireRules
+	}{
+		{"anthropic", "", "claude-fable-5", inPlace},
+		{"anthropic", "", "claude-fable-5-1", inPlace},
+		{"anthropic", "", "claude-fable-5-2", inPlace},
+		{"anthropic", "", "claude-mythos-5", inPlace},
+		{"anthropic", "", "claude-mythos-5-2", inPlace},
+		{"anthropic", "", "claude-opus-4-8", inPlace},
+		{"anthropic", "", "claude-opus-5", inPlace},
+		{"anthropic", "", "claude-opus-5-5", inPlace},
+		{"anthropic", "", "claude-sonnet-5-5", inPlace},
+		{"anthropic", "", "claude-haiku-5-5", inPlace},
+		{"anthropic", "", "Claude-Opus-4-8-20260115", inPlace},
+		{"anthropic", "", "claude-opus-5[1m]", inPlace},
+		{"anthropic", "", "claude-opus-4-5", v1.WireRules{}},
+		{"anthropic", "", "claude-opus-4-6", v1.WireRules{}},
+		{"anthropic", "", "claude-opus-4-7", v1.WireRules{}},
+		{"anthropic", "", "claude-sonnet-4-6", v1.WireRules{}},
+		{"anthropic", "", "claude-sonnet-5", v1.WireRules{}},
+		{"anthropic", "", "claude-haiku-4-5", v1.WireRules{}},
+		{"anthropic", "", "", v1.WireRules{}},
+		{"", "https://api.anthropic.com", "claude-sonnet-5-5", inPlace},
+		{"my-gateway", "https://API.anthropic.com/v1", "claude-haiku-5-5", inPlace},
+		{"", "https://api.anthropic.com", "claude-sonnet-5", v1.WireRules{}},
+		{"minimax", "https://api.minimax.io/anthropic", "MiniMax-M3", v1.WireRules{}},
+		{"deepseek", "https://api.deepseek.com/anthropic", "deepseek-flash", v1.WireRules{}},
+		{"google-vertex", "https://aiplatform.googleapis.com", "claude-opus-4-8", v1.WireRules{}},
+	} {
+		if got := Messages(tc.host, tc.baseURL, tc.model); got != tc.want {
+			t.Errorf("%q %q %q: rules = %+v, want %+v", tc.host, tc.baseURL, tc.model, got, tc.want)
+		}
+	}
+}
+
+// The Messages table is separate from the Chat Completions one: a host listed in one reads the other shape as defined.
+func TestMessages_ShapesDoNotMix(t *testing.T) {
+	if got := Messages("deepseek", "https://api.deepseek.com", "m"); got != (v1.WireRules{}) {
+		t.Errorf("deepseek on Messages: rules = %+v, want none", got)
+	}
+	if got := ChatCompletions("anthropic", "https://api.anthropic.com", "claude-opus-5"); got != (v1.WireRules{}) {
+		t.Errorf("anthropic on Chat Completions: rules = %+v, want none", got)
+	}
+}
+
+func TestMessages_NoAllocs(t *testing.T) {
+	for _, args := range [][3]string{
+		{"anthropic", "https://api.anthropic.com", "claude-opus-5"},
+		{"anthropic", "https://api.anthropic.com", "claude-sonnet-5"},
+		{"minimax", "https://api.minimax.io/anthropic", "MiniMax-M3"},
+	} {
+		if n := testing.AllocsPerRun(100, func() { Messages(args[0], args[1], args[2]) }); n != 0 {
+			t.Errorf("%v: %v allocations per lookup, want 0", args, n)
+		}
+	}
+}
+
+func TestMessagesRowsSerialize(t *testing.T) {
+	req := &v1.Request{Model: v1.ModelRefs{"m"}, Input: []v1.Item{
+		&v1.Message{Role: v1.RoleUser, Content: []v1.Part{&v1.TextPart{Text: "hi"}}},
+	}}
+	for _, u := range messages {
+		if _, err := (anthropic.AnthropicTranslator{}).SerializeRequestWithRules(req, u.rules); err != nil {
+			t.Errorf("%v: %v", u.hostNames, err)
 		}
 	}
 }

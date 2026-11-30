@@ -155,9 +155,89 @@ func TestNew_WireRules(t *testing.T) {
 	sent = &bodyCapture{}
 	assertSentWithoutRules(t, Anthropic("https://api.deepseek.com/anthropic", "sk", WithHTTPClient(&http.Client{Transport: sent})), sent)
 
-	c = Anthropic("https://example.com", "sk", WithHTTPClient(&http.Client{Transport: &bodyCapture{}}), WithWireRules(v1.WireRules{ReasoningField: "reasoning"}))
+	c = Gemini("https://example.com", "sk", WithHTTPClient(&http.Client{Transport: &bodyCapture{}}), WithWireRules(v1.WireRules{ReasoningField: "reasoning"}))
 	if _, err := c.Generate(context.Background(), thinkingHistory()); err == nil || !strings.Contains(err.Error(), "does not apply wire rules") {
 		t.Errorf("rules on a translator that cannot apply them: err = %v", err)
+	}
+
+	c = Anthropic("https://example.com", "sk", WithHTTPClient(&http.Client{Transport: &bodyCapture{}}), WithWireRules(v1.WireRules{ReasoningField: "reasoning"}))
+	if _, err := c.Generate(context.Background(), thinkingHistory()); err == nil || !strings.Contains(err.Error(), "do not apply to Messages") {
+		t.Errorf("a rule the Messages shape cannot apply: err = %v", err)
+	}
+}
+
+// laterSystem is a Messages conversation for model whose last item is a system message after a user turn.
+func laterSystem(model string) *v1.Request {
+	return &v1.Request{Model: v1.ModelRefs{model}, Instructions: "Be brief.", Input: []v1.Item{
+		&v1.Message{Role: v1.RoleUser, Content: []v1.Part{&v1.TextPart{Text: "hi"}}},
+		&v1.Message{Role: v1.RoleAssistant, Content: []v1.Part{&v1.OutputTextPart{Text: "Hello."}}},
+		&v1.Message{Role: v1.RoleUser, Content: []v1.Part{&v1.TextPart{Text: "again"}}},
+		&v1.Message{Role: v1.RoleSystem, Content: []v1.Part{&v1.TextPart{Text: "now in French"}}},
+	}}
+}
+
+// lastSentMessage sends req through c and returns the last message of the recorded Messages body; the Chat Completions reply bodyCapture answers with need not parse.
+func lastSentMessage(t *testing.T, c *Client, sent *bodyCapture, req *v1.Request) map[string]any {
+	t.Helper()
+	if _, err := c.Generate(context.Background(), req); err != nil && strings.Contains(err.Error(), "serialize") {
+		t.Fatalf("Generate: %v", err)
+	}
+	var wire struct{ Messages []map[string]any }
+	if err := json.Unmarshal([]byte(sent.only(t)), &wire); err != nil {
+		t.Fatal(err)
+	}
+	return wire.Messages[len(wire.Messages)-1]
+}
+
+// An Anthropic client picks the Messages row per request by its model: a model Anthropic lists takes a later system message in place, another takes it as a wrapped user turn.
+func TestAnthropic_WireRulesByModel(t *testing.T) {
+	inPlace := map[string]any{"role": "system", "content": "now in French"}
+	wrapped := map[string]any{"role": "user", "content": v1.WrapSystemMarker("now in French")}
+	for _, tc := range []struct {
+		name, baseURL, model string
+		opts                 []Option
+		want                 map[string]any
+	}{
+		{name: "listed model", baseURL: "https://api.anthropic.com", model: "claude-opus-5", want: inPlace},
+		{name: "unlisted model", baseURL: "https://api.anthropic.com", model: "claude-opus-4-7", want: wrapped},
+		{name: "another Messages upstream", baseURL: "https://api.minimax.io/anthropic", model: "claude-opus-5", want: wrapped},
+		{name: "WithWireRules for a gateway the table cannot know", baseURL: "https://gateway.example", model: "claude-opus-5",
+			opts: []Option{WithWireRules(v1.WireRules{SystemInPlace: true})}, want: inPlace},
+		{name: "zero WithWireRules on a listed model", baseURL: "https://api.anthropic.com", model: "claude-opus-5",
+			opts: []Option{WithWireRules(v1.WireRules{})}, want: wrapped},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sent := &bodyCapture{}
+			c := Anthropic(tc.baseURL, "sk", append([]Option{WithHTTPClient(&http.Client{Transport: sent})}, tc.opts...)...)
+			if got := lastSentMessage(t, c, sent, laterSystem(tc.model)); got["role"] != tc.want["role"] || got["content"] != tc.want["content"] {
+				t.Errorf("last message %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+// A client built by For takes the Messages row of its catalog host, whatever base URL it is sent to.
+func TestForFrom_MessagesWireRules(t *testing.T) {
+	cat, err := catalog.Index(&catalog.Catalog{Hosts: []catalog.Host{
+		{Name: "anthropic", BaseURL: "https://api.anthropic.com", Models: []catalog.Binding{
+			{MetadataName: "claude-sonnet-5-5", Adapter: "anthropic", Name: "claude-sonnet-5-5"},
+			{MetadataName: "claude-sonnet-5", Adapter: "anthropic", Name: "claude-sonnet-5"},
+		}},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for ref, wantRole := range map[string]string{"claude-sonnet-5-5": "system", "claude-sonnet-5": "user"} {
+		t.Run(ref, func(t *testing.T) {
+			sent := &bodyCapture{}
+			c, err := ForFrom(cat, ref, "sk", WithBaseURL("https://proxy.example"), WithClient(WithHTTPClient(&http.Client{Transport: sent})))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := lastSentMessage(t, c, sent, laterSystem(ref)); got["role"] != wantRole {
+				t.Errorf("last message %v, want role %s", got, wantRole)
+			}
+		})
 	}
 }
 

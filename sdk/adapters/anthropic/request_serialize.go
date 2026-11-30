@@ -10,7 +10,18 @@ import (
 // ---- SerializeRequest ----
 
 // SerializeRequest encodes a canonical *v1.Request to an Anthropic /v1/messages request body.
-func (AnthropicTranslator) SerializeRequest(req *v1.Request) ([]byte, error) {
+func (t AnthropicTranslator) SerializeRequest(req *v1.Request) ([]byte, error) {
+	return t.SerializeRequestWithRules(req, v1.WireRules{})
+}
+
+// SerializeRequestWithRules is SerializeRequest for an upstream model that reads Messages under rules. Only rules.SystemInPlace changes the body; rules.SystemAsUser is the form without it, and the reasoning and user-turn rules are errors, since Messages carries thinking back in its own blocks.
+func (AnthropicTranslator) SerializeRequestWithRules(req *v1.Request, rules v1.WireRules) ([]byte, error) {
+	if rules.ReasoningField != "" || rules.EmptyReasoning || rules.UserTurnRequired {
+		return nil, fmt.Errorf("anthropic serialize_request: wire rules %+v do not apply to Messages", rules)
+	}
+	if rules.SystemInPlace && rules.SystemAsUser {
+		return nil, fmt.Errorf("anthropic serialize_request: wire rules SystemInPlace and SystemAsUser contradict")
+	}
 	if len(req.Model) == 0 {
 		return nil, fmt.Errorf("anthropic serialize_request: model is required")
 	}
@@ -179,7 +190,7 @@ func (AnthropicTranslator) SerializeRequest(req *v1.Request) ([]byte, error) {
 	// merges, in order: Instructions, leading system/developer items, then
 	// hoist-flagged items; non-hoisted positional system items ride in msgs.
 	input, hoistedSys := v1.SplitHoistedSystem(req.Input)
-	msgs, sysFromItems, err := canonicalItemsToAnthropic(input, cacheTTL)
+	msgs, sysFromItems, err := canonicalItemsToAnthropic(input, cacheTTL, rules.SystemInPlace)
 	if err != nil {
 		return nil, fmt.Errorf("anthropic serialize_request: %w", err)
 	}

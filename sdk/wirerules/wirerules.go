@@ -1,6 +1,6 @@
-// Package wirerules is the table of upstreams that read the Chat Completions shape differently from OpenAI's definition, and the v1.WireRules each one needs, looked up by catalog host name or by the host part of a base URL, optionally narrowed to upstream model names. Relay's server and the SDK client both read it, so a call made through relay and one made straight to the upstream send the same bytes.
+// Package wirerules is the table of upstreams that read the Chat Completions or Anthropic Messages shape differently from the shape's definition, and the v1.WireRules each one needs, looked up by catalog host name or by the host part of a base URL, optionally narrowed to upstream model names. Relay's server and the SDK client both read it, so a call made through relay and one made straight to the upstream send the same bytes.
 //
-// An upstream not listed gets zero rules: no prior reasoning is sent back, since some Chat Completions upstreams reject the field (Mistral answers 422), and a system message past the start of the conversation goes out as a system message where it stands, as OpenAI defines it. Out of scope: other wire shapes and applying the rules (a v1.WireRulesSerializer does that).
+// An upstream not listed gets zero rules. On Chat Completions no prior reasoning is sent back, since some upstreams reject the field (Mistral answers 422), and a system message past the start of the conversation goes out as a system message where it stands, as OpenAI defines it. On Messages such a system message goes out as a wrapped user turn, which every model accepts, while Anthropic takes a system message in place only on the models it lists. Out of scope: other wire shapes and applying the rules (a v1.WireRulesSerializer does that).
 package wirerules
 
 import (
@@ -38,17 +38,31 @@ var chatCompletions = []upstream{
 	{hostNames: []string{"google"}, urlHosts: []string{"generativelanguage.googleapis.com"}, rules: v1.WireRules{SystemAsUser: true}},
 }
 
+var messages = []upstream{
+	// A role "system" message in messages is honoured in place on these models only, and is a 400 on the others: https://platform.claude.com/docs/en/build-with-claude/mid-conversation-system-messages
+	{hostNames: []string{"anthropic"}, urlHosts: []string{"api.anthropic.com"}, modelPrefixes: []string{"claude-fable-5", "claude-mythos-5", "claude-opus-4-8", "claude-opus-5", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"}, rules: v1.WireRules{SystemInPlace: true}},
+}
+
 // ChatCompletions returns the Chat Completions wire rules for upstreamModel at the catalog host with metadata.name hostName, else at the host baseURL names (case-insensitive, any scheme, port or path), so an operator-created host pointing at a listed upstream reads it the same way; zero when the table has no row for either.
 func ChatCompletions(hostName, baseURL, upstreamModel string) v1.WireRules {
+	return lookup(chatCompletions, hostName, baseURL, upstreamModel)
+}
+
+// Messages is ChatCompletions for the Anthropic Messages shape.
+func Messages(hostName, baseURL, upstreamModel string) v1.WireRules {
+	return lookup(messages, hostName, baseURL, upstreamModel)
+}
+
+func lookup(table []upstream, hostName, baseURL, upstreamModel string) v1.WireRules {
 	if hostName != "" {
-		for _, u := range chatCompletions {
+		for _, u := range table {
 			if containsExact(u.hostNames, hostName) && matchesModel(u.modelPrefixes, upstreamModel) {
 				return u.rules
 			}
 		}
 	}
 	if h := urlHost(baseURL); h != "" {
-		for _, u := range chatCompletions {
+		for _, u := range table {
 			if containsFold(u.urlHosts, h) && matchesModel(u.modelPrefixes, upstreamModel) {
 				return u.rules
 			}

@@ -45,6 +45,13 @@ func TestCCSerializeRequestWithRules_SystemPlacement(t *testing.T) {
 			want:         `[{"role":"system","content":"sys"},` + wrappedUser("more") + `,{"role":"user","content":"a"},{"role":"assistant","content":"b"},` + wrappedUser("now in French") + `]`,
 		},
 		{
+			name:         "SystemInPlace keeps the shape's own form",
+			instructions: "sys",
+			input:        []v1.Item{ccUser("a"), ccAssistant("b"), ccDeveloper("now in French")},
+			rules:        v1.WireRules{SystemInPlace: true},
+			want:         `[{"role":"system","content":"sys"},{"role":"user","content":"a"},{"role":"assistant","content":"b"},{"role":"system","content":"now in French"}]`,
+		},
+		{
 			name:  "a first system item without instructions stays a system message",
 			input: []v1.Item{ccSystem("sys"), ccUser("a"), ccSystem("later")},
 			rules: asUser,
