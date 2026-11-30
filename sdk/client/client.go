@@ -40,6 +40,7 @@ type Auth struct {
 // Client sends canonical requests to one target (relay or a vendor).
 type Client struct {
 	translator  v1.Translator
+	wireRules   v1.WireRules // applied by serializeRequest; zero sends the shape as defined
 	baseURL     string
 	path        string
 	apiKey      string
@@ -103,6 +104,7 @@ func New(translator v1.Translator, baseURL, path, apiKey string, opts ...Option)
 		http:       http.DefaultClient,
 		transport:  httpTransport{},
 	}
+	c.wireRules = chatCompletionsWireRules(c.translator, "", c.baseURL)
 	for _, o := range opts {
 		o(c)
 	}
@@ -232,6 +234,7 @@ func newFromAdapter(a Adapter, baseURL, apiKey string, opts ...Option) *Client {
 		transport: httpTransport{},
 	}
 	a.apply(c)
+	c.wireRules = chatCompletionsWireRules(c.translator, "", c.baseURL)
 	for _, o := range opts {
 		o(c)
 	}

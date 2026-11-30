@@ -11,17 +11,24 @@ import (
 )
 
 func TestWireRulesFor(t *testing.T) {
-	for name, want := range map[string]relayv1.WireRules{
-		"deepseek":     {ReasoningField: "reasoning_content", EmptyReasoning: true},
-		"moonshotai":   {ReasoningField: "reasoning_content"},
-		"ollama-cloud": {ReasoningField: "reasoning"},
-		"ollama-self":  {ReasoningField: "reasoning"},
-		"mistral":      {},
-		"openai":       {},
-		"my-deepseek":  {},
+	deepseek := relayv1.WireRules{ReasoningField: "reasoning_content", EmptyReasoning: true}
+	for _, tc := range []struct {
+		name, baseURL string
+		want          relayv1.WireRules
+	}{
+		{"deepseek", "", deepseek},
+		{"moonshotai", "https://api.moonshot.ai", relayv1.WireRules{ReasoningField: "reasoning_content"}},
+		{"ollama-cloud", "https://ollama.com", relayv1.WireRules{ReasoningField: "reasoning"}},
+		{"ollama-self", "http://localhost:11434", relayv1.WireRules{ReasoningField: "reasoning"}},
+		{"mistral", "https://api.mistral.ai", relayv1.WireRules{}},
+		{"openai", "https://api.openai.com", relayv1.WireRules{}},
+		{"my-deepseek", "", relayv1.WireRules{}},
+		{"my-deepseek", "https://api.deepseek.com/v1", deepseek},
+		{"deepseek", "https://proxy.example", deepseek},
 	} {
-		if got := WireRulesFor(&host.Host{Meta: meta.Metadata{Name: name}}, "m"); got != want {
-			t.Errorf("%s: rules = %+v, want %+v", name, got, want)
+		h := &host.Host{Meta: meta.Metadata{Name: tc.name}, Spec: host.Spec{BaseURL: tc.baseURL}}
+		if got := WireRulesFor(h, "m"); got != tc.want {
+			t.Errorf("%s at %q: rules = %+v, want %+v", tc.name, tc.baseURL, got, tc.want)
 		}
 	}
 	if got := WireRulesFor(nil, "m"); got != (relayv1.WireRules{}) {
@@ -29,7 +36,7 @@ func TestWireRulesFor(t *testing.T) {
 	}
 }
 
-// Every row is one the Chat Completions translator applies, so a re-serialization for a failover hop cannot fail on its rules.
+// The openai spec's translator applies the rules its WireRules returns, so a re-serialization for a failover hop cannot fail on them.
 func TestCCWireRulesSerialize(t *testing.T) {
 	s := adapter.NewRegistry(Specs()...).Spec(adapters.OpenAI)
 	if s.WireRules == nil {
@@ -42,8 +49,8 @@ func TestCCWireRulesSerialize(t *testing.T) {
 	req := &relayv1.Request{Model: relayv1.ModelRefs{"m"}, Input: []relayv1.Item{
 		&relayv1.Message{Role: relayv1.RoleUser, Content: []relayv1.Part{&relayv1.TextPart{Text: "hi"}}},
 	}}
-	for name, rules := range ccWireRules {
-		if _, err := rs.SerializeRequestWithRules(req, rules); err != nil {
+	for _, name := range []string{"deepseek", "moonshotai", "ollama-cloud", "ollama-self"} {
+		if _, err := rs.SerializeRequestWithRules(req, s.WireRules(&host.Host{Meta: meta.Metadata{Name: name}}, "m")); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
