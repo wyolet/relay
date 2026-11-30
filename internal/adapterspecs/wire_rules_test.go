@@ -12,23 +12,25 @@ import (
 
 func TestWireRulesFor(t *testing.T) {
 	deepseek := relayv1.WireRules{ReasoningField: "reasoning_content", EmptyReasoning: true}
+	ollama := relayv1.WireRules{ReasoningField: "reasoning", UserTurnRequired: true}
 	for _, tc := range []struct {
-		name, baseURL string
-		want          relayv1.WireRules
+		name, baseURL, model string
+		want                 relayv1.WireRules
 	}{
-		{"deepseek", "", deepseek},
-		{"moonshotai", "https://api.moonshot.ai", relayv1.WireRules{ReasoningField: "reasoning_content"}},
-		{"ollama-cloud", "https://ollama.com", relayv1.WireRules{ReasoningField: "reasoning"}},
-		{"ollama-self", "http://localhost:11434", relayv1.WireRules{ReasoningField: "reasoning"}},
-		{"mistral", "https://api.mistral.ai", relayv1.WireRules{}},
-		{"openai", "https://api.openai.com", relayv1.WireRules{}},
-		{"my-deepseek", "", relayv1.WireRules{}},
-		{"my-deepseek", "https://api.deepseek.com/v1", deepseek},
-		{"deepseek", "https://proxy.example", deepseek},
+		{"deepseek", "", "m", deepseek},
+		{"moonshotai", "https://api.moonshot.ai", "m", relayv1.WireRules{ReasoningField: "reasoning_content"}},
+		{"ollama-cloud", "https://ollama.com", "m", ollama},
+		{"ollama-self", "http://localhost:11434", "m", ollama},
+		{"ollama-self", "http://localhost:11434", "qwen3.6:27b", relayv1.WireRules{ReasoningField: "reasoning", SystemAsUser: true, UserTurnRequired: true}},
+		{"mistral", "https://api.mistral.ai", "m", relayv1.WireRules{SystemAsUser: true}},
+		{"openai", "https://api.openai.com", "m", relayv1.WireRules{}},
+		{"my-deepseek", "", "m", relayv1.WireRules{}},
+		{"my-deepseek", "https://api.deepseek.com/v1", "m", deepseek},
+		{"deepseek", "https://proxy.example", "m", deepseek},
 	} {
 		h := &host.Host{Meta: meta.Metadata{Name: tc.name}, Spec: host.Spec{BaseURL: tc.baseURL}}
-		if got := WireRulesFor(h, "m"); got != tc.want {
-			t.Errorf("%s at %q: rules = %+v, want %+v", tc.name, tc.baseURL, got, tc.want)
+		if got := WireRulesFor(h, tc.model); got != tc.want {
+			t.Errorf("%s at %q for %q: rules = %+v, want %+v", tc.name, tc.baseURL, tc.model, got, tc.want)
 		}
 	}
 	if got := WireRulesFor(nil, "m"); got != (relayv1.WireRules{}) {
@@ -49,7 +51,7 @@ func TestCCWireRulesSerialize(t *testing.T) {
 	req := &relayv1.Request{Model: relayv1.ModelRefs{"m"}, Input: []relayv1.Item{
 		&relayv1.Message{Role: relayv1.RoleUser, Content: []relayv1.Part{&relayv1.TextPart{Text: "hi"}}},
 	}}
-	for _, name := range []string{"deepseek", "moonshotai", "ollama-cloud", "ollama-self"} {
+	for _, name := range []string{"deepseek", "moonshotai", "ollama-cloud", "ollama-self", "alibaba", "mistral", "xiaomi", "minimax", "google"} {
 		if _, err := rs.SerializeRequestWithRules(req, s.WireRules(&host.Host{Meta: meta.Metadata{Name: name}}, "m")); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}

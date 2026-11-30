@@ -135,6 +135,10 @@ func responsesInputItemFromCanonical(item v1.Item, custom *responsesCustomLoweri
 		if !strings.HasPrefix(v.ID, "msg_") {
 			v.ID = ""
 		}
+		// OpenAI's form for instructions that change mid-conversation is a developer message where they apply: https://developers.openai.com/api/docs/guides/keep-prefix-unchanged
+		if v.Role == ResponsesRoleSystem {
+			v.Role = ResponsesRoleDeveloper
+		}
 	case *ResponsesFunctionCall:
 		v.Status = ""
 		if !strings.HasPrefix(v.ID, "fc_") {
