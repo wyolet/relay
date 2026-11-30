@@ -152,13 +152,7 @@ func (CCTranslator) SerializeResponse(resp *v1.Response, _ *v1.Request) ([]byte,
 		case *v1.Reasoning:
 			// Echo reasoning under its original wire field, preserved in
 			// provider_data (Ollama "reasoning" / o-series "reasoning_content").
-			rt := v.Content
-			if rt == "" {
-				for _, st := range v.Summary {
-					rt += st.Text
-				}
-			}
-			if rt != "" {
+			if rt := ccReasoningText(v); rt != "" {
 				if ccReasoningField(v.ProviderData) == ccReasoningFieldOllama {
 					msg.Reasoning = rt
 				} else {

@@ -58,6 +58,9 @@ type ChatMessage struct {
 	Refusal    string          `json:"refusal,omitempty"`
 	// FunctionCall is the deprecated single-call form a "function" role message answers; read on parse, never written.
 	FunctionCall *ToolCallFunction `json:"function_call,omitempty"`
+	// ReasoningContent and Reasoning carry prior reasoning back on an assistant message, written only under v1.WireRules.ReasoningField; never read on parse.
+	ReasoningContent *string `json:"reasoning_content,omitempty"`
+	Reasoning        *string `json:"reasoning,omitempty"`
 }
 
 // ContentPart is one element of a multimodal content array.

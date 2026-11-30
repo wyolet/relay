@@ -32,6 +32,19 @@ type Translator interface {
 	NewFromCanonicalStream() func(chunk []byte) ([]byte, error)
 }
 
+// WireRules are how one upstream reads a wire shape differently from the shape's own definition, for the parts a Translator renders into a request. The zero value renders the shape as defined.
+type WireRules struct {
+	// ReasoningField is the assistant-message field, spelled as the shape names it, that carries prior reasoning back to the upstream. Empty sends no reasoning.
+	ReasoningField string
+	// EmptyReasoning sends ReasoningField with an empty value on an assistant message that has no reasoning. Ignored when ReasoningField is empty.
+	EmptyReasoning bool
+}
+
+// WireRulesSerializer is an optional companion to Translator for shapes whose request rendering depends on WireRules. A rule the shape cannot apply is an error, never ignored. SerializeRequestWithRules with zero rules equals SerializeRequest.
+type WireRulesSerializer interface {
+	SerializeRequestWithRules(req *Request, rules WireRules) ([]byte, error)
+}
+
 // RequestAwareStream is an optional companion to Translator for wire shapes whose outbound stream cannot be rendered from the canonical events alone — the shape of an item can depend on how the matching tool was DEFINED on the request. Callers holding the canonical request should prefer it; the seed becomes per-stream closure state, so the Translator value stays stateless.
 type RequestAwareStream interface {
 	NewFromCanonicalStreamFor(req *Request) func(chunk []byte) ([]byte, error)

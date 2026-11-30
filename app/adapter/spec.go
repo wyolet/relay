@@ -162,6 +162,9 @@ type Spec struct {
 	// Embeddings), this field is nil — the standard Name-equality check handles it.
 	IsNativePath func(b *binding.Binding, h *host.Host) bool
 
+	// WireRules returns how host h reads this shape for upstreamModel, applied when a request is serialized from canonical for that host (v1.WireRulesSerializer); its Translator must implement v1.WireRulesSerializer. Nil applies none to any host.
+	WireRules func(h *host.Host, upstreamModel string) v1.WireRules
+
 	// Overloaded is how this shape's callers expect to be told the server is overloaded, sent when relay refuses a request for its own lack of capacity (the in-flight cap, an unreachable state store). Nil means 503 in relay's error envelope.
 	Overloaded *ErrorResponse
 

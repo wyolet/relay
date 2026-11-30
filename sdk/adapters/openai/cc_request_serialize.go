@@ -8,8 +8,17 @@ import (
 )
 
 // SerializeRequest encodes a canonical *v1.Request to a CC /v1/chat/completions body.
-// SerializeRequest encodes a canonical *v1.Request to a CC /v1/chat/completions body.
-func (CCTranslator) SerializeRequest(req *v1.Request) ([]byte, error) {
+func (t CCTranslator) SerializeRequest(req *v1.Request) ([]byte, error) {
+	return t.SerializeRequestWithRules(req, v1.WireRules{})
+}
+
+// SerializeRequestWithRules is SerializeRequest for an upstream that reads CC under rules. rules.ReasoningField is "reasoning_content" or "reasoning".
+func (CCTranslator) SerializeRequestWithRules(req *v1.Request, rules v1.WireRules) ([]byte, error) {
+	switch rules.ReasoningField {
+	case "", ccReasoningFieldStd, ccReasoningFieldOllama:
+	default:
+		return nil, fmt.Errorf("cc serialize_request: unsupported reasoning field %q", rules.ReasoningField)
+	}
 	if len(req.Model) == 0 {
 		return nil, fmt.Errorf("cc serialize_request: model is required")
 	}
@@ -123,7 +132,7 @@ func (CCTranslator) SerializeRequest(req *v1.Request) ([]byte, error) {
 			instructions = hoistedSys
 		}
 	}
-	msgs, err := canonicalItemsToCC(instructions, input)
+	msgs, err := canonicalItemsToCC(instructions, input, rules)
 	if err != nil {
 		return nil, fmt.Errorf("cc serialize_request: %w", err)
 	}
@@ -141,8 +150,12 @@ func hasOpts(opts *v1.ModelOpts) bool {
 }
 
 // canonicalItemsToCC converts canonical items and instructions to CC messages.
-func canonicalItemsToCC(instructions string, items []v1.Item) ([]ChatMessage, error) {
+//
+// Under rules.ReasoningField every assistant message carries the reasoning items before it, never only the latest turn's: a message must render the same in every later request, or the upstream's prefix cache stops matching.
+func canonicalItemsToCC(instructions string, items []v1.Item, rules v1.WireRules) ([]ChatMessage, error) {
 	var msgs []ChatMessage
+	// reasoning holds the text of the reasoning items since the last message, for the assistant message they precede.
+	var reasoning []string
 
 	if instructions != "" {
 		content, _ := json.Marshal(instructions)
@@ -156,6 +169,10 @@ func canonicalItemsToCC(instructions string, items []v1.Item) ([]ChatMessage, er
 			if err != nil {
 				return nil, err
 			}
+			if v.Role == v1.RoleAssistant {
+				ccAttachReasoning(&msg, rules.ReasoningField, reasoning)
+			}
+			reasoning = reasoning[:0]
 			msgs = append(msgs, msg)
 
 		case *v1.FunctionCall:
@@ -180,10 +197,13 @@ func canonicalItemsToCC(instructions string, items []v1.Item) ([]ChatMessage, er
 					ToolCalls: []ToolCall{tc},
 				})
 			}
+			ccAttachReasoning(&msgs[len(msgs)-1], rules.ReasoningField, reasoning)
+			reasoning = reasoning[:0]
 
 		case *v1.FunctionCallOutput:
 			// canonical: ItemCacheConfig.Anchor dropped — OpenAI caches prefixes automatically; a per-item breakpoint has no wire form.
 			content := ccSerializeFunctionCallOutput(v)
+			reasoning = reasoning[:0]
 			msgs = append(msgs, ChatMessage{
 				Role:       "tool",
 				ToolCallID: v.CallID,
@@ -191,12 +211,67 @@ func canonicalItemsToCC(instructions string, items []v1.Item) ([]ChatMessage, er
 			})
 
 		case *v1.Reasoning:
-			// canonical: reasoning items dropped — CC input has no reasoning
-			// message form, and reasoning_content upstreams reject it on input.
+			// canonical: reasoning dropped without rules.ReasoningField — CC defines no reasoning input field, and some upstreams reject one.
+			// canonical: Reasoning.ProviderData dropped — a CC upstream takes reasoning back as text only.
+			// canonical: reasoning not followed by an assistant message dropped — CC carries reasoning only on an assistant message.
+			if rules.ReasoningField != "" {
+				reasoning = append(reasoning, ccReasoningText(v))
+			}
+		}
+	}
+
+	if rules.ReasoningField != "" && rules.EmptyReasoning {
+		empty := ""
+		for i := range msgs {
+			if slot := ccReasoningSlot(&msgs[i], rules.ReasoningField); msgs[i].Role == "assistant" && *slot == nil {
+				*slot = &empty
+			}
 		}
 	}
 
 	return msgs, nil
+}
+
+// ccAttachReasoning adds the reasoning texts to msg under field, after any it already carries, joined in order by newlines. A text-less reasoning item still sets the field, to "". No-op when field is empty or there is no reasoning.
+func ccAttachReasoning(msg *ChatMessage, field string, texts []string) {
+	if field == "" || len(texts) == 0 {
+		return
+	}
+	slot := ccReasoningSlot(msg, field)
+	var joined string
+	if *slot != nil {
+		joined = **slot
+	}
+	for _, t := range texts {
+		if t == "" {
+			continue
+		}
+		if joined != "" {
+			joined += "\n"
+		}
+		joined += t
+	}
+	*slot = &joined
+}
+
+// ccReasoningSlot returns msg's field for the reasoning field name, reasoning_content unless it is the "reasoning" field.
+func ccReasoningSlot(msg *ChatMessage, field string) **string {
+	if field == ccReasoningFieldOllama {
+		return &msg.Reasoning
+	}
+	return &msg.ReasoningContent
+}
+
+// ccReasoningText is a reasoning item's text: its raw content, else its summaries concatenated; "" for an item with neither (encrypted only).
+func ccReasoningText(r *v1.Reasoning) string {
+	if r.Content != "" {
+		return r.Content
+	}
+	var text string
+	for _, s := range r.Summary {
+		text += s.Text
+	}
+	return text
 }
 
 // ccToolChoice is the CC forced-function form; it nests the name under
