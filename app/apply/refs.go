@@ -6,7 +6,6 @@ import (
 	"github.com/wyolet/relay/app/account"
 	"github.com/wyolet/relay/app/budget"
 	"github.com/wyolet/relay/app/hostkey"
-	"github.com/wyolet/relay/app/policybinding"
 	apppool "github.com/wyolet/relay/app/pool"
 	"github.com/wyolet/relay/app/project"
 	"github.com/wyolet/relay/app/refcheck"
@@ -51,11 +50,11 @@ func (b *builder) refs() refcheck.Checker {
 				}
 				return out, nil
 			},
-			PolicyBindingsFor: func(_ context.Context, policyID string) ([]*policybinding.PolicyBinding, error) {
-				var out []*policybinding.PolicyBinding
-				for _, pb := range afterRun(b, b.rows.PolicyBindings, func(x *policybinding.PolicyBinding) *meta.Metadata { return &x.Meta }) {
-					if pb.Spec.PolicyID == policyID {
-						out = append(out, pb)
+			AccountsWithPolicy: func(_ context.Context, policyID string) ([]*account.Account, error) {
+				var out []*account.Account
+				for _, a := range afterRun(b, b.rows.Accounts, func(x *account.Account) *meta.Metadata { return &x.Meta }) {
+					if a.Spec.PolicyID == policyID {
+						out = append(out, a)
 					}
 				}
 				return out, nil

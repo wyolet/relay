@@ -19,7 +19,6 @@ import (
 	"github.com/wyolet/relay/app/hostkey"
 	"github.com/wyolet/relay/app/key"
 	"github.com/wyolet/relay/app/overlay"
-	"github.com/wyolet/relay/app/policybinding"
 	"github.com/wyolet/relay/app/project"
 	"github.com/wyolet/relay/app/role"
 	"github.com/wyolet/relay/app/rolebinding"
@@ -52,7 +51,7 @@ type Snapshot struct {
 	policiesByName map[string]*policy.Policy
 	// disabledPoliciesByID holds the rows an operator switched off. They are
 	// deliberately out of every index above — nothing routes through them —
-	// but a key, service account or policy binding that names one is KEPT,
+	// but an account that names one is KEPT,
 	// and resolution hands the row back so the request answers 403
 	// policy_disabled instead of falling through to a broader grant.
 	disabledPoliciesByID map[string]*policy.Policy
@@ -204,11 +203,6 @@ type Snapshot struct {
 	// roleBindingsBySubject keys on the subject string ("user:<id>",
 	// "group:<name>", "serviceaccount:<id>"), sorted by binding name.
 	roleBindingsBySubject map[string][]*rolebinding.RoleBinding
-
-	policyBindingsByID map[string]*policybinding.PolicyBinding
-	// policyBindingsByProject holds a project's bindings, sorted by
-	// effective priority then name — the order resolution reads them in.
-	policyBindingsByProject map[string][]*policybinding.PolicyBinding
 
 	// now is the clock the time-dependent indices (a rotated key's grace
 	// window) read. Nil means wall clock; a test installs its own so a

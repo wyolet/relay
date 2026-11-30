@@ -10,7 +10,6 @@ import (
 	"github.com/wyolet/relay/app/hostkey"
 	"github.com/wyolet/relay/app/key"
 	"github.com/wyolet/relay/app/overlay"
-	"github.com/wyolet/relay/app/policybinding"
 	"github.com/wyolet/relay/app/project"
 	"github.com/wyolet/relay/app/role"
 	"github.com/wyolet/relay/app/rolebinding"
@@ -53,7 +52,6 @@ type Catalog struct {
 	groups          GroupLister
 	roles           RoleLister
 	roleBindings    RoleBindingLister
-	policyBindings  PolicyBindingLister
 
 	// tokenVersions is optional (nil = every token version reads as
 	// absent, which rejects tokens): set via UseTokenVersions.
@@ -126,9 +124,6 @@ type RoleLister interface {
 type RoleBindingLister interface {
 	List(ctx context.Context) ([]*rolebinding.RoleBinding, error)
 }
-type PolicyBindingLister interface {
-	List(ctx context.Context) ([]*policybinding.PolicyBinding, error)
-}
 
 // TokenVersionLister reads, in one pass over the users table, every enabled user's token version and the ids of disabled users. Satisfied by *app/user.Store.
 type TokenVersionLister interface {
@@ -171,13 +166,13 @@ func (c *Catalog) UseClock(now func() time.Time) { c.now = now }
 // time before the first Reload; nil (the default) keeps overlays dormant.
 func (c *Catalog) UseOverlays(l OverlayLister) { c.overlays = l }
 
-// UseTenancy attaches the Team, Project, ServiceAccount, Group, Role,
-// RoleBinding and PolicyBinding sources. Called once at composition time
-// before the first Reload; nil (the default) keeps tenancy dormant.
+// UseTenancy attaches the Team, Project, ServiceAccount, Group, Role and
+// RoleBinding sources. Called once at composition time before the first
+// Reload; nil (the default) keeps tenancy dormant.
 func (c *Catalog) UseTenancy(t TeamLister, p ProjectLister, sa ServiceAccountLister, g GroupLister,
-	r RoleLister, rb RoleBindingLister, pb PolicyBindingLister) {
+	r RoleLister, rb RoleBindingLister) {
 	c.teams, c.projects, c.serviceAccounts, c.groups = t, p, sa, g
-	c.roles, c.roleBindings, c.policyBindings = r, rb, pb
+	c.roles, c.roleBindings = r, rb
 }
 
 // UseTokenVersions attaches the per-user token-version source. Called once

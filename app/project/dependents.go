@@ -8,7 +8,6 @@ import (
 	"github.com/wyolet/relay/app/budget"
 	"github.com/wyolet/relay/app/hostkey"
 	"github.com/wyolet/relay/app/key"
-	"github.com/wyolet/relay/app/policybinding"
 	"github.com/wyolet/relay/app/pool"
 	"github.com/wyolet/relay/app/serviceaccount"
 	"github.com/wyolet/relay/pkg/catalogkind/policy"
@@ -18,7 +17,7 @@ import (
 
 // Rows are the rows that can live under a team or project. Deleting the
 // owner would cascade through the foreign keys to its projects, service
-// accounts, their keys and its policy bindings, and leave its policies, host
+// accounts and their keys, and leave its policies, host
 // keys, rate limits, accounts, pools and budgets owned by a team or project
 // that no longer exists — so apply's prune refuses while any remain, as the
 // control API's delete does. A caller account is the exception: the delete
@@ -29,7 +28,6 @@ type Rows struct {
 	Policies        []*policy.Policy
 	HostKeys        []*hostkey.HostKey
 	RateLimits      []*ratelimit.RateLimit
-	PolicyBindings  []*policybinding.PolicyBinding
 	Accounts        []*account.Account
 	Pools           []*pool.Pool
 	Budgets         []*budget.Budget
@@ -72,9 +70,6 @@ func (r Rows) Dependents(id string, gone Gone, visible Visible) (named []string,
 		d.add("Key", x.Meta, x.Meta.Owner == owner)
 	}
 	r.addOwned(d, owner)
-	for _, x := range r.PolicyBindings {
-		d.add("PolicyBinding", x.Meta, x.Meta.Owner == owner)
-	}
 	return d.named, d.hidden
 }
 
@@ -91,9 +86,6 @@ func (r Rows) TeamDependents(id string, projects []*Project, gone Gone, visible 
 		d.add("ServiceAccount", x.Meta, x.Meta.Owner == owner)
 	}
 	r.addOwned(d, owner)
-	for _, x := range r.PolicyBindings {
-		d.add("PolicyBinding", x.Meta, x.Meta.Owner == owner)
-	}
 	return d.named, d.hidden
 }
 

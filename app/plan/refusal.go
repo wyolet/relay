@@ -29,7 +29,6 @@ func (r *Refusal) Error() string {
 // Refusal codes. A refusal on a rung names that rung; model and binding refusals name none.
 const (
 	CodePolicyDisabled      = "policy_disabled"
-	CodeDuplicateBinding    = "duplicate_binding"
 	CodeSubjectDisabled     = "subject_disabled"
 	CodeModelNotFound       = "model_not_found"
 	CodeModelDisabled       = "model_disabled"
@@ -71,7 +70,7 @@ const (
 // KindOf is the class of a refusal code; "" for a code that is not a relay refusal, such as an upstream's own error.
 func KindOf(code string) RefusalKind {
 	switch code {
-	case CodePolicyDisabled, CodeModelNotAllowed, CodeUnpricedUnderBudget, CodeSubjectDisabled, CodeAccountClosed, CodeAccountNotHeld, CodeDuplicateBinding, CodePersonalAccountOff:
+	case CodePolicyDisabled, CodeModelNotAllowed, CodeUnpricedUnderBudget, CodeSubjectDisabled, CodeAccountClosed, CodeAccountNotHeld, CodePersonalAccountOff:
 		return RefusalModelNotAllowed
 	case CodeModelNotFound, CodeModelDisabled, CodeNoBinding, CodeNoCredentials, CodeUpstreamUnreachable, CodeHostMisconfigured:
 		return RefusalHostNotReachable
@@ -131,10 +130,11 @@ func LimitAnswer(r *limits.Refused) Answer {
 	}
 }
 
-// Issue codes the controllers attach besides duplicate_binding and unpriced_under_budget, which they share with refusals.
+// Issue codes the controllers attach besides unpriced_under_budget, which they share with refusals.
 const (
-	IssueRefMissing            = "ref_missing"
-	IssueSubjectOutOfScope     = "subject_out_of_scope"
+	IssueRefMissing = "ref_missing"
+	// IssuePolicyOutOfScope is an account naming a policy its owner's scope may not use: the account's policy is ignored.
+	IssuePolicyOutOfScope      = "policy_out_of_scope"
 	IssueLinkOutOfScope        = "link_out_of_scope"
 	IssueModelRefInvalid       = "model_ref_invalid"
 	IssueModelGroupUnsupported = "model_group_unsupported"
@@ -202,8 +202,6 @@ func parentMissing(src engine.Ref, field string, target engine.Ref) engine.Issue
 // kindNoun is a kind in words, for issue messages.
 func kindNoun(k engine.Kind) string {
 	switch k {
-	case KindPolicyBinding:
-		return "policy binding"
 	case KindRateLimit:
 		return "rate limit"
 	case KindCredential:

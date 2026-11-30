@@ -101,9 +101,6 @@ func (s *Snapshot) clone() *Snapshot {
 		roleBindingsByID:      shallowMap(s.roleBindingsByID),
 		roleBindingsBySubject: copySliceMap(s.roleBindingsBySubject),
 
-		policyBindingsByID:      shallowMap(s.policyBindingsByID),
-		policyBindingsByProject: copySliceMap(s.policyBindingsByProject),
-
 		now: s.now,
 	}
 	return c

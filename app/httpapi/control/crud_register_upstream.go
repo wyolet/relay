@@ -33,10 +33,7 @@ func registerUpstreamCRUD(api huma.API, d Deps, protect huma.Middlewares, rows k
 		false,
 		protect,
 		&accountFilter,
-		&usableFilter[account.Account]{checker: c, purposes: []usablePurpose[account.Account]{
-			{name: "binding", linker: "a policy binding", kind: "policy-binding", check: refcheck.Checker.UsableAccount},
-			{name: "pool", linker: "a pool", kind: "pool", check: refcheck.Checker.UsablePoolAccount},
-		}},
+		usableFor(c, "pool", refcheck.Checker.UsablePoolAccount),
 	))
 
 	plc := poolChecks(d)

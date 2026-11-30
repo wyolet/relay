@@ -61,8 +61,8 @@ type Attribution struct {
 
 // Caller is the identity a batch request arrives with, resolved by the
 // transport. app/batch never reads an HTTP context itself: the inference
-// layer owns bearer classification and the Key → ServiceAccount →
-// PolicyBinding resolution order, and hands the result down.
+// layer owns bearer classification and the Key → account → policy
+// resolution order, and hands the result down.
 type Caller struct {
 	Attribution
 	// KeyHash is the presented key's hash; empty for a token.

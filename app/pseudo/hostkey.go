@@ -7,7 +7,6 @@ import (
 
 	"github.com/wyolet/relay/app/account"
 	"github.com/wyolet/relay/app/hostkey"
-	"github.com/wyolet/relay/app/policybinding"
 	"github.com/wyolet/relay/pkg/catalogkind/policy"
 	"github.com/wyolet/relay/pkg/ids"
 	"github.com/wyolet/relay/pkg/meta"
@@ -36,7 +35,7 @@ type HostKeyFormSpec struct {
 	PricingStrategy string              `json:"pricingStrategy,omitempty" enum:"api,sub" doc:"How the key's spend is accounted, as POST /host-keys takes it. Omitted means api."`
 	AccountID       string              `json:"accountId,omitempty"       doc:"Id (metadata.id) of an existing provider account of the owner at the host to add the key to; a slug answers 400. Exactly one of accountId and account."`
 	Account         *HostKeyFormAccount `json:"account,omitempty"         doc:"A new provider account of the owner at the host, made for the key. Exactly one of accountId and account."`
-	TierPolicyID    string              `json:"tierPolicyId,omitempty"    doc:"Id (metadata.id) of one of the host's tier presets (GET /hosts/{ref}/policies) to bind the account to alone, as PUT /accounts/{ref}/policy binds it; a slug answers 400. Omitted leaves the account's binding as it is."`
+	TierPolicyID    string              `json:"tierPolicyId,omitempty"    doc:"Id (metadata.id) of one of the host's tier presets (GET /hosts/{ref}/policies) for the account to name, as PUT /accounts/{ref}/policy sets it; a slug answers 400. Omitted leaves the account's policy as it is."`
 	ShareWith       []account.Receiver  `json:"shareWith,omitempty"       doc:"Who the account is shared with, as POST /accounts/{ref}/shares takes a receiver, by id; a slug answers 400. A receiver that already has a share of the account, or reaches it by ownership, gets none and is answered with existing: true."`
 }
 
@@ -54,14 +53,12 @@ type Organization struct {
 type HostKeyReads struct {
 	// Account is the account accountId names; nil for a new one.
 	Account *account.Account
-	// Holding is the binding holding Account; nil when none does.
-	Holding *policybinding.PolicyBinding
 	// OwnerAccounts are the owner's provider accounts at the host that the caller sees.
 	OwnerAccounts []*account.Account
 	HostName      string
 	// Keyless reports whether the host takes no key (host.Spec.NoAuth).
 	Keyless bool
-	// Tier is the policy tierPolicyId names; nil when it is missing or the caller may not see it, which the binding's own checks answer.
+	// Tier is the policy tierPolicyId names; nil when it is missing or the caller may not see it, which the account's own checks answer.
 	Tier *policy.Policy
 	// Detected is the organization the host named for the value; nil when it named none.
 	Detected *Organization
@@ -93,7 +90,7 @@ type OrganizationError struct {
 
 func (e *OrganizationError) Error() string { return e.Message }
 
-// ExpandHostKey returns the rows a host key body stands for, in write order: the new account, the account's tier binding, the host key, and a share with each receiver that neither holds one nor reaches the account.
+// ExpandHostKey returns the rows a host key body stands for, in write order: the new account naming its tier (or the existing account's tier set), the host key, and a share with each receiver that neither holds one nor reaches the account.
 func ExpandHostKey(body HostKeyForm, in HostKeyReads) ([]Row, error) {
 	s := body.Spec
 	if err := CheckHostKey(body); err != nil {
@@ -230,25 +227,16 @@ func (x *hostKeyExpansion) account(s HostKeyFormSpec) *account.Account {
 	return a
 }
 
-// tier binds acc alone to policyID: a new account in a binding of its own, an existing one through the PUT /accounts/{ref}/policy write unless an enabled binding of policyID holds it already.
+// tier sets acc's policy to policyID: a new account is made naming it, an existing one gets it through the PUT /accounts/{ref}/policy write unless it names it already.
 func (x *hostKeyExpansion) tier(acc *account.Account, policyID string) {
 	if acc != x.in.Account {
-		name := "policy"
-		if t := x.in.Tier; t != nil {
-			name = t.Meta.Name
-		}
-		b := &policybinding.PolicyBinding{
-			Meta: meta.Metadata{ID: x.in.NewID(), Name: x.in.Names.Mint("policy-binding", name+"-"+acc.Meta.Name, "policy-binding"), Owner: acc.Meta.Owner},
-			Spec: policybinding.Spec{PolicyID: policyID, AccountIDs: []string{acc.Meta.ID}},
-		}
-		x.add("policy-binding", "/spec/tierPolicyId", &b.Meta, b)
+		acc.Spec.PolicyID = policyID
 		return
 	}
-	if h := x.in.Holding; h != nil && h.Spec.PolicyID == policyID && h.IsEnabled() {
+	if acc.Spec.PolicyID == policyID {
 		return
 	}
-	rb := &AccountRebinding{Account: acc, PolicyID: policyID}
-	x.add("policy-binding", "/spec/tierPolicyId", &rb.Binding.Meta, rb)
+	x.rows = append(x.rows, setPolicy(acc, policyID, "/spec/tierPolicyId"))
 }
 
 func (x *hostKeyExpansion) hostKey(md HostKeyFormMetadata, s HostKeyFormSpec, acc *account.Account) {

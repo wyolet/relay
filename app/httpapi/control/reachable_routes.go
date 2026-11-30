@@ -10,7 +10,6 @@ import (
 
 	"github.com/wyolet/relay/app/account"
 	"github.com/wyolet/relay/app/plan"
-	"github.com/wyolet/relay/app/policybinding"
 	"github.com/wyolet/relay/app/pool"
 	"github.com/wyolet/relay/pkg/catalogkind/policy"
 	"github.com/wyolet/relay/pkg/engine"
@@ -143,18 +142,16 @@ func reachIn(ctx context.Context, d Deps, v *engine.View, accountID string, p *p
 	return &reachableOut{Body: reachView{ctx, d.Authz, v}.project(r)}, nil
 }
 
-// boundAccounts lists the accounts enabled bindings of the policy name, those the caller may read.
+// boundAccounts lists the accounts naming the policy, those the caller may read.
 func boundAccounts(ctx context.Context, d Deps, v *engine.View, policyID string) []ReachRef {
 	out := []ReachRef{}
 	rv := reachView{ctx, d.Authz, v}
-	for b := range engine.All[policybinding.PolicyBinding](v) {
-		if b.Spec.PolicyID != policyID || !b.IsEnabled() {
+	for a := range engine.All[account.Account](v) {
+		if a.Spec.PolicyID != policyID {
 			continue
 		}
-		for _, id := range b.Spec.AccountIDs {
-			if ref := rv.accountRef(engine.Get[account.Account](v, id)); ref != nil {
-				out = append(out, *ref)
-			}
+		if ref := rv.accountRef(a); ref != nil {
+			out = append(out, *ref)
 		}
 	}
 	return out

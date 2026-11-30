@@ -9,7 +9,6 @@ import (
 	"github.com/wyolet/relay/app/account"
 	"github.com/wyolet/relay/app/audit"
 	"github.com/wyolet/relay/app/key"
-	"github.com/wyolet/relay/app/policybinding"
 	"github.com/wyolet/relay/app/pseudo"
 	"github.com/wyolet/relay/app/serviceaccount"
 	"github.com/wyolet/relay/app/share"
@@ -68,7 +67,7 @@ func deleteStep[T any](ctx context.Context, d Deps, store entityStore[T], checks
 	return deletedRows(d, checks.plural, r.Kind, m, dropped), nil
 }
 
-// revokeShareStep revokes the share s as DELETE /accounts/by-id/{id} does, and fills rm.Along with what the revoke changed: each binding it deleted as read before, each binding, key and pool it changed as it left them.
+// revokeShareStep revokes the share s as DELETE /accounts/by-id/{id} does, and fills rm.Along with each key and pool the revoke changed, as it left them.
 func (d Deps) revokeShareStep(ctx context.Context, rm *pseudo.Removal, s *account.Account, r pseudo.Row) ([]audit.Row, error) {
 	stored, err := storedRow(ctx, d.Stores.Account, func(a *account.Account) *meta.Metadata { return &a.Meta }, r)
 	if err != nil {
@@ -77,16 +76,8 @@ func (d Deps) revokeShareStep(ctx context.Context, rm *pseudo.Removal, s *accoun
 	if !stored.IsShared() {
 		return nil, fmt.Errorf("account %q is not a share", s.Meta.Name)
 	}
-	if _, err := checkDelete(ctx, providerAccountChecks(d), nil, &stored.Meta, stored); err != nil {
+	if _, err := checkDelete(ctx, accountChecks(d), nil, &stored.Meta, stored); err != nil {
 		return nil, err
-	}
-	before, err := d.Stores.PolicyBinding.List(ctx)
-	if err != nil {
-		return nil, err
-	}
-	held := map[string]*policybinding.PolicyBinding{}
-	for _, b := range before {
-		held[b.Meta.ID] = b
 	}
 	changes, err := share.Revoke(ctx, d.shareStores(), stored.Meta.ID)
 	if err != nil {
@@ -94,7 +85,7 @@ func (d Deps) revokeShareStep(ctx context.Context, rm *pseudo.Removal, s *accoun
 	}
 	rm.Along = nil
 	for _, c := range changes {
-		row, err := d.changedByRevoke(ctx, c, held[c.ID])
+		row, err := d.changedByRevoke(ctx, c)
 		if err != nil {
 			return nil, err
 		}
@@ -104,27 +95,11 @@ func (d Deps) revokeShareStep(ctx context.Context, rm *pseudo.Removal, s *accoun
 	return deletedRows(d, "accounts", "account", &stored.Meta, d.revokedLinks(ctx, changes)), nil
 }
 
-// changedByRevoke is the row c names as the revoke left it: a deleted binding as it was before, wasHeld; anything else read again.
-func (d Deps) changedByRevoke(ctx context.Context, c share.Change, wasHeld *policybinding.PolicyBinding) (pseudo.Row, error) {
-	if c.Deleted {
-		if wasHeld == nil {
-			return pseudo.Row{}, fmt.Errorf("the revoke deleted policy binding %q, which was not read before it", c.Name)
-		}
-		pseudo.Record(ctx, wasHeld.Meta.ID, wasHeld)
-		return pseudo.Row{Kind: c.Kind, Meta: &wasHeld.Meta, Value: wasHeld, Op: pseudo.OpDelete}, nil
-	}
+// changedByRevoke is the row c names, read again as the revoke left it.
+func (d Deps) changedByRevoke(ctx context.Context, c share.Change) (pseudo.Row, error) {
 	var v any
 	var m *meta.Metadata
 	switch c.Kind {
-	case "policy-binding":
-		if wasHeld != nil {
-			pseudo.Record(ctx, wasHeld.Meta.ID, wasHeld)
-		}
-		b, err := d.Stores.PolicyBinding.Get(ctx, c.ID)
-		if err != nil || b == nil {
-			return pseudo.Row{}, fmt.Errorf("policy binding %q after the revoke: %v", c.Name, err)
-		}
-		v, m = b, &b.Meta
 	case "key":
 		k, err := d.Stores.Key.Get(ctx, c.ID)
 		if err != nil || k == nil {

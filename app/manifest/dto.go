@@ -197,7 +197,7 @@ type RoleSpec struct {
 
 // RoleRuleDTO mirrors role.Rule using plain types.
 type RoleRuleDTO struct {
-	Kinds []string `json:"kinds" yaml:"kinds" minItems:"1" enum:"*,accounts,audit,budgets,debug,groups,host-bindings,host-keys,hosts,keys,license,logs,master-key,models,policies,policy-bindings,pools,pricings,projects,providers,rate-limits,role-bindings,roles,scim-clients,secret-keys,service-accounts,settings,system,teams,tokens,usage,users"`
+	Kinds []string `json:"kinds" yaml:"kinds" minItems:"1" enum:"*,accounts,audit,budgets,debug,groups,host-bindings,host-keys,hosts,keys,license,logs,master-key,models,policies,pools,pricings,projects,providers,rate-limits,role-bindings,roles,scim-clients,secret-keys,service-accounts,settings,system,teams,tokens,usage,users"`
 	Verbs []string `json:"verbs" yaml:"verbs" minItems:"1" enum:"*,apply,attach,create,delete,destroy,detach,generate,get,health,list,mint,read,reload,revoke,rewrap,rotate,snapshot,update"`
 }
 
@@ -225,20 +225,4 @@ type RoleBindingSpec struct {
 	Scope    WireOwner    `json:"scope"             yaml:"scope"`
 	Subjects []SubjectDTO `json:"subjects"          yaml:"subjects" minItems:"1"`
 	Enabled  *bool        `json:"enabled,omitempty" yaml:"enabled,omitempty"`
-}
-
-// PolicyBindingDTO is the wire form of a PolicyBinding. Spec.Policy and
-// Spec.Accounts are *names*; metadata.owner names the system, team, project
-// or user owning it.
-type PolicyBindingDTO struct {
-	APIVersion string            `json:"apiVersion" yaml:"apiVersion"`
-	Kind       string            `json:"kind"       yaml:"kind"`
-	Metadata   WireMeta          `json:"metadata"   yaml:"metadata"`
-	Spec       PolicyBindingSpec `json:"spec"       yaml:"spec"`
-}
-
-type PolicyBindingSpec struct {
-	Policy   string   `json:"policy"            yaml:"policy"`
-	Accounts []string `json:"accounts"          yaml:"accounts" minItems:"1"`
-	Enabled  *bool    `json:"enabled,omitempty" yaml:"enabled,omitempty"`
 }

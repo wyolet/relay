@@ -6,7 +6,6 @@ import (
 	"github.com/wyolet/relay/app/group"
 	"github.com/wyolet/relay/app/hostkey"
 	"github.com/wyolet/relay/app/key"
-	"github.com/wyolet/relay/app/policybinding"
 	"github.com/wyolet/relay/app/pool"
 	"github.com/wyolet/relay/app/project"
 	"github.com/wyolet/relay/app/role"
@@ -40,8 +39,6 @@ func NameOf(v *engine.View, ref engine.Ref) string {
 		return metaName(engine.Get[pricing.Pricing](v, ref.ID), func(r *pricing.Pricing) string { return r.Meta.Name })
 	case KindPolicy:
 		return metaName(engine.Get[policy.Policy](v, ref.ID), func(r *policy.Policy) string { return r.Meta.Name })
-	case KindPolicyBinding:
-		return metaName(engine.Get[policybinding.PolicyBinding](v, ref.ID), func(r *policybinding.PolicyBinding) string { return r.Meta.Name })
 	case KindRateLimit:
 		return metaName(engine.Get[ratelimit.RateLimit](v, ref.ID), func(r *ratelimit.RateLimit) string { return r.Meta.Name })
 	case KindBudget:
@@ -88,8 +85,6 @@ func OwnerOf(v *engine.View, ref engine.Ref) meta.Owner {
 		return metaOwner(engine.Get[pricing.Pricing](v, ref.ID), func(r *pricing.Pricing) meta.Owner { return r.Meta.Owner }, sys)
 	case KindPolicy:
 		return metaOwner(engine.Get[policy.Policy](v, ref.ID), func(r *policy.Policy) meta.Owner { return r.Meta.Owner }, sys)
-	case KindPolicyBinding:
-		return metaOwner(engine.Get[policybinding.PolicyBinding](v, ref.ID), func(r *policybinding.PolicyBinding) meta.Owner { return r.Meta.Owner }, sys)
 	case KindRateLimit:
 		return metaOwner(engine.Get[ratelimit.RateLimit](v, ref.ID), func(r *ratelimit.RateLimit) meta.Owner { return r.Meta.Owner }, sys)
 	case KindBudget:
@@ -136,8 +131,6 @@ func KindSingular(kind engine.Kind) string {
 		return "pricing"
 	case KindPolicy:
 		return "policy"
-	case KindPolicyBinding:
-		return "policy-binding"
 	case KindRateLimit:
 		return "rate-limit"
 	case KindBudget:

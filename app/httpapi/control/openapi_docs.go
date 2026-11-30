@@ -13,8 +13,8 @@ import (
 
 // The 409 answers of the generic CRUD operations, by operation.
 const (
-	createConflicts = "A conflict with stored rows: duplicate_binding (an account another policy binding already holds), managed_by_source (a provisioning source owns the row), or account_shared (a host key naming a shared account, which holds no keys: add it to the real account)."
-	updateConflicts = "stale_resource_version (metadata.resourceVersion no longer matches; reload and reapply), resource_in_use (an owner move would strand referencing rows; blockers lists them), managed_by_source, duplicate_binding, or account_shared."
+	createConflicts = "A conflict with stored rows: managed_by_source (a provisioning source owns the row), or account_shared (a host key naming a shared account, which holds no keys: add it to the real account)."
+	updateConflicts = "stale_resource_version (metadata.resourceVersion no longer matches; reload and reapply), resource_in_use (an owner move would strand referencing rows; blockers lists them), managed_by_source, or account_shared."
 	deleteConflicts = "resource_in_use: other rows still reference the target; blockers lists them, and groups marked detachable can be released with POST …/detach (for a provider account, the accounts shared from it, which detach deletes). Also managed_by_source for a row a provisioning source owns, and account_managed for a team, project, personal, service or open member account, which goes with its own row."
 )
 
@@ -26,15 +26,14 @@ var controlTags = []*huma.Tag{
 	{Name: "budgets", Description: "Budgets: recurring USD spend caps over a calendar period. A policy links budgets; every request under it must fit each one."},
 	{Name: "catalog", Description: "Read views over the model catalog for pickers and model-reference resolution."},
 	{Name: "debug", Description: "Operator diagnostics."},
-	{Name: "groups", Description: "Groups of users, local or provisioned by SCIM. Role bindings can name a group; policy bindings cannot."},
+	{Name: "groups", Description: "Groups of users, local or provisioned by SCIM. Role bindings can name a group; a group holds no account, so it takes no policy."},
 	{Name: "host-bindings", Description: "Host bindings: which host serves which model, over which wire shape, at what price. One per (model, host) pair."},
 	{Name: "host-keys", Description: "Host keys: credentials relay uses to call a host. Each belongs to an account at its host; pools and policies link keys by id."},
 	{Name: "hosts", Description: "Hosts: serving endpoints (a provider's API, a cloud, a self-hosted server). Host-owned policies are the host's tier presets."},
 	{Name: "keys", Description: "Relay keys: bearer credentials callers send to the inference API. A key acts as its principal (a service account or a user) and runs in one of the principal's accounts, its default lane: the policies bound to that account and to the project and team accounts above it govern it."},
 	{Name: "logs", Description: "Per-request log records with captured bodies."},
 	{Name: "models", Description: "Models in the catalog, with their snapshots, capabilities and aliases."},
-	{Name: "policies", Description: "Policies: reusable rule sets. A policy names the models it allows and links pools, rate limits and budgets, each counted once for the bound account (shared) or once per account under it; a policy binding applies it to accounts. Every account a request climbs (team, project, the lane, and each candidate key's provider account) may have one policy, and each only narrows. An update reaches every account the policy is applied to, so it needs the right to set each one's policy; POST /policies/{ref}/duplicate copies a policy to edit instead."},
-	{Name: "policy-bindings", Description: "Policy bindings: apply one policy to accounts inside the binding owner's scope (system, team, project or user). An account is held by at most one binding."},
+	{Name: "policies", Description: "Policies: reusable rule sets. A policy names the models it allows and links pools, rate limits and budgets, each counted once for the account naming it (shared) or once per account under it; an account names it in spec.policyId. Every account a request climbs (team, project, the lane, and each candidate key's provider account) may have one policy, and each only narrows. An update reaches every account the policy is applied to, so it needs the right to set each one's policy; POST /policies/{ref}/duplicate copies a policy to edit instead."},
 	{Name: "pools", Description: "Pools: ordered sets of host keys at one host, with a selection algorithm. Policies draw keys from pools, tried in order; nothing in a pool is reserved for one policy."},
 	{Name: "pricings", Description: "Pricing sheets: a host's rates for a set of models."},
 	{Name: "projects", Description: "Projects inside a team; the service accounts a project owns and their keys live here."},
@@ -104,7 +103,7 @@ func describeErrors(api huma.API) {
 // describePolicyInUse documents the edit guard on the updates it runs on: their description says when it refuses, and their 403 carries the blocking accounts.
 func describePolicyInUse(api huma.API) {
 	for path, what := range map[string]string{
-		"/policies/by-id/{id}":    "The update is refused with 403 policy_in_use while the policy is applied, through an enabled policy binding, to an account whose policy the caller may not set (the check PUT /accounts/{ref}/policy runs on the binding holding it); blockedBy lists those accounts. An admin is never refused. A policy bound nowhere is not checked. POST /policies/{ref}/duplicate makes a copy to edit instead.",
+		"/policies/by-id/{id}":    "The update is refused with 403 policy_in_use while an account whose policy the caller may not set names the policy (the check PUT /accounts/{ref}/policy runs: update on the account); blockedBy lists those accounts. An admin is never refused. A policy no account names is not checked. POST /policies/{ref}/duplicate makes a copy to edit instead.",
 		"/rate-limits/by-id/{id}": "The update is refused with 403 policy_in_use while a policy linking the rate limit is applied to an account whose policy the caller may not set, as an update of that policy would be; blockedBy lists those accounts.",
 		"/budgets/by-id/{id}":     "The update is refused with 403 policy_in_use while a policy linking the budget is applied to an account whose policy the caller may not set, as an update of that policy would be; blockedBy lists those accounts.",
 	} {

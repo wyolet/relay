@@ -16,7 +16,7 @@ import (
 // codeOthersChanged refuses rows that would change what an account other than the target may use.
 const codeOthersChanged = "other_accounts_changed"
 
-// checkPolicyStep returns the checks of what the plan check found that it does not make itself: the target's lane is not refused as a whole where it was not, also when its policy changed in place with no binding written (laneServed), and no other account's reach changed (othersUnchanged). Both compare the result with the baseline built from the same rows, never with the live view, which may lag. No rows written, nothing is compared.
+// checkPolicyStep returns the checks of what the plan check found that it does not make itself: the target's lane is not refused as a whole where it was not, also when its policy changed in place with no account written (laneServed), and no other account's reach changed (othersUnchanged). Both compare the result with the baseline built from the same rows, never with the live view, which may lag. No rows written, nothing is compared.
 func checkPolicyStep(targetID string, rows []pseudo.Row) func(plan.Findings) error {
 	return func(f plan.Findings) error {
 		if len(rows) == 0 {

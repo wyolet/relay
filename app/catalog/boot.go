@@ -15,7 +15,6 @@ import (
 	"github.com/wyolet/relay/app/hostkey"
 	"github.com/wyolet/relay/app/key"
 	"github.com/wyolet/relay/app/overlay"
-	"github.com/wyolet/relay/app/policybinding"
 	"github.com/wyolet/relay/app/pool"
 	"github.com/wyolet/relay/app/project"
 	"github.com/wyolet/relay/app/role"
@@ -132,7 +131,6 @@ type Stores struct {
 	Group          *group.Store
 	Role           *role.Store
 	RoleBinding    *rolebinding.Store
-	PolicyBinding  *policybinding.Store
 
 	// Users is the account store, here so a cross-row edit (see InTx) can
 	// write account rows in the same transaction as catalog rows.
@@ -188,7 +186,7 @@ func BootstrapStores(ctx context.Context, opts BootstrapOptions) (*Catalog, *Sto
 	)
 	cat.UseOverlays(stores.Overlay)
 	cat.UseTenancy(stores.Team, stores.Project, stores.ServiceAccount, stores.Group,
-		stores.Role, stores.RoleBinding, stores.PolicyBinding)
+		stores.Role, stores.RoleBinding)
 	cat.settings.store = stores.Settings
 	cat.OnSettingsChange(settings.SectionCatalogSource, cat.publishSeededVersion)
 
@@ -274,7 +272,6 @@ func (c *Catalog) Hydrate(ctx context.Context, stores *Stores, opts BootstrapOpt
 		group:          stores.Group,
 		role:           stores.Role,
 		roleBinding:    stores.RoleBinding,
-		policyBinding:  stores.PolicyBinding,
 	}
 	if stores.Stored != nil {
 		ls.secretKeys = stores.Stored

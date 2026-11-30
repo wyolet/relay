@@ -21,7 +21,6 @@ import (
 	"github.com/wyolet/relay/app/hostkey"
 	"github.com/wyolet/relay/app/httpapi"
 	"github.com/wyolet/relay/app/key"
-	"github.com/wyolet/relay/app/policybinding"
 	"github.com/wyolet/relay/app/pool"
 	"github.com/wyolet/relay/app/pseudo"
 	"github.com/wyolet/relay/app/refcheck"
@@ -56,8 +55,6 @@ func (d Deps) namesTaken(kind string) func(string) bool {
 		return slugTakenFn(s.Pool, func(r *pool.Pool) *meta.Metadata { return &r.Meta })
 	case "policy":
 		return slugTakenFn(s.Policy, func(r *policy.Policy) *meta.Metadata { return &r.Meta })
-	case "policy-binding":
-		return slugTakenFn(s.PolicyBinding, func(r *policybinding.PolicyBinding) *meta.Metadata { return &r.Meta })
 	case "key":
 		return slugTakenFn(s.Key, func(r *key.Key) *meta.Metadata { return &r.Meta })
 	case "host-key":
@@ -177,8 +174,6 @@ func (w *pseudoWrite) create(ctx context.Context, tx *appcatalog.Stores, r pseud
 		if err = checkCreate(ctx, policyChecksCopying(d, refcheck.PolicyLinks(v.Source)), "", &v.Policy.Meta, v.Policy); err == nil {
 			err = insertRow(ctx, d.Stores.Policy, v.Policy)
 		}
-	case *policybinding.PolicyBinding:
-		_, _, err = d.createBinding(ctx, v)
 	case *budget.Budget:
 		if err = checkCreate(ctx, budgetChecks(d), "", &v.Meta, v); err == nil {
 			err = insertRow(ctx, d.Stores.Budget, v)
@@ -193,8 +188,6 @@ func (w *pseudoWrite) create(ctx context.Context, tx *appcatalog.Stores, r pseud
 		w.plaintexts[v.Meta.ID] = plaintext
 	case *hostkey.HostKey:
 		err = d.createPseudoHostKey(ctx, v)
-	case *pseudo.AccountRebinding:
-		return w.rebindAccount(ctx, d, v)
 	default:
 		err = fmt.Errorf("no create for a %T row", r.Value)
 	}

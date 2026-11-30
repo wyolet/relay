@@ -22,7 +22,7 @@ import (
 
 type controllers struct {
 	cells *cell.Registry
-	rbac  bool // re-check personal policies bound by a team or project (personal_policy.go)
+	rbac  bool // re-check personal policies on a team's or project's accounts (personal_policy.go)
 }
 
 // singleton is the Watch key of a kind with one output, id "".
@@ -59,7 +59,7 @@ func (c *controllers) all() []*engine.Controller {
 	engine.Watch(expanded, func(p *policy.Policy) []string { return []string{p.Meta.ID} })
 
 	rung := engine.NewController("rung-policy", KindRungPolicy, c.rungPolicy)
-	engine.Watch(rung, bindingSubjects)
+	engine.Watch(rung, accountPolicySubject)
 
 	acct := engine.NewController("account-plan", KindAccountPlan, c.accountPlan)
 	engine.Watch(acct, func(a *account.Account) []string { return []string{a.Meta.ID} })

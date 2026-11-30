@@ -3,7 +3,6 @@ package catalog
 import (
 	"github.com/wyolet/relay/app/hostkey"
 	"github.com/wyolet/relay/app/key"
-	"github.com/wyolet/relay/app/policybinding"
 	"github.com/wyolet/relay/app/project"
 	"github.com/wyolet/relay/app/rolebinding"
 	"github.com/wyolet/relay/app/serviceaccount"
@@ -37,7 +36,6 @@ const (
 	refServiceAccount refKind = "serviceaccount"
 	refRole           refKind = "role"
 	refRoleBinding    refKind = "rolebinding"
-	refPolicyBinding  refKind = "policybinding"
 )
 
 // refKey identifies one row by (kind, id). Used as the value type in
@@ -161,19 +159,6 @@ func outboundRoleBindingRefs(b *rolebinding.RoleBinding) []refKey {
 		refs = append(refs, refKey{Kind: refTeam, ID: b.Spec.Scope.ID})
 	case meta.OwnerProject:
 		refs = append(refs, refKey{Kind: refProject, ID: b.Spec.Scope.ID})
-	}
-	return refs
-}
-
-// outboundPolicyBindingRefs returns the Policy the binding points at and
-// the Project or Team owning it. All hard.
-func outboundPolicyBindingRefs(b *policybinding.PolicyBinding) []refKey {
-	refs := []refKey{{Kind: refPolicy, ID: b.Spec.PolicyID}}
-	switch b.Meta.Owner.Kind {
-	case meta.OwnerProject:
-		refs = append(refs, refKey{Kind: refProject, ID: b.Meta.Owner.ID})
-	case meta.OwnerTeam:
-		refs = append(refs, refKey{Kind: refTeam, ID: b.Meta.Owner.ID})
 	}
 	return refs
 }

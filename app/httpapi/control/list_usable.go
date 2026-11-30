@@ -25,11 +25,11 @@ const (
 
 // usablePurpose is one linking row's rule: check answers whether a row of linker kind owned by by may link t.
 type usablePurpose[T any] struct {
-	// name is the usable_for value, such as "binding".
+	// name is the usable_for value, such as "pool".
 	name string
-	// linker names the linking row in descriptions, such as "a policy binding".
+	// linker names the linking row in descriptions, such as "a pool".
 	linker string
-	// kind is the linking row's singular kind, such as "policy-binding": the caller must be allowed to create or update one in the usable_by scope.
+	// kind is the linking row's singular kind, such as "pool": the caller must be allowed to create or update one in the usable_by scope.
 	kind string
 	// check is a refcheck.Checker method, such as refcheck.Checker.UsablePool, run on the request's checker.
 	check func(c refcheck.Checker, ctx context.Context, t *T, by meta.Owner) error

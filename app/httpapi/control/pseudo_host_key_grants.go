@@ -41,7 +41,7 @@ func (d Deps) mayCreateHostKeyForm(ctx context.Context, body pseudo.HostKeyForm)
 		}
 	}
 	if s.Account != nil {
-		if err := providerAccountChecks(d).mayCreate(ctx, &owner); err != nil {
+		if err := accountChecks(d).mayCreate(ctx, &owner); err != nil {
 			return refusal(err, "/spec/account")
 		}
 	}

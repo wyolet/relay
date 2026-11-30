@@ -15,7 +15,7 @@ import (
 
 // BuildCatalog assembles a Snapshot of the catalog kinds alone (providers, hosts, models, pricings, bindings, with overlays merged), for callers that resolve model refs without the tenancy, key or policy rows.
 func BuildCatalog(provs []*provider.Provider, hosts []*host.Host, models []*model.Model, pricings []*pricing.Pricing, bindings []*binding.Binding, ovls []*overlay.Overlay) *Snapshot {
-	return build(nil, provs, hosts, nil, nil, models, nil, nil, pricings, bindings, ovls, nil, nil, nil, nil, nil, nil, nil)
+	return build(nil, provs, hosts, nil, nil, models, nil, nil, pricings, bindings, ovls, nil, nil, nil, nil, nil, nil)
 }
 
 // ResolvedRef is a caller's model ref resolved against the snapshot's name and alias indices.

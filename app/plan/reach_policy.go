@@ -5,35 +5,28 @@ import (
 	"strings"
 
 	"github.com/wyolet/relay/app/account"
-	"github.com/wyolet/relay/app/policybinding"
 	"github.com/wyolet/relay/pkg/catalogkind/host"
 	"github.com/wyolet/relay/pkg/catalogkind/policy"
 	"github.com/wyolet/relay/pkg/engine"
 )
 
-// PolicyReach reads saved policy p where it applies. Bound, it is read in each account its enabled bindings name, once per distinct ladder, and merged: a model any of them reaches is reached, with the accounts that reach it; one none reaches is excluded, with one ladder's refusal and the accounts it holds for. Unbound, it is read in its owner's own account as a draft is. nil when neither can be read.
+// PolicyReach reads saved policy p where it applies. In use, it is read in each account naming it, once per distinct ladder, and merged: a model any of them reaches is reached, with the accounts that reach it; one none reaches is excluded, with one ladder's refusal and the accounts it holds for. Unused, it is read in its owner's own account as a draft is. nil when neither can be read.
 func PolicyReach(v *engine.View, p *policy.Policy) *Reach {
 	type ladder struct {
 		accounts []*account.Account
 	}
 	var order []ladderKey
 	ladders := map[ladderKey]*ladder{}
-	for b := range engine.All[policybinding.PolicyBinding](v) {
-		if b.Spec.PolicyID != p.Meta.ID || !b.IsEnabled() {
+	for acc := range engine.All[account.Account](v) {
+		if acc.Spec.PolicyID != p.Meta.ID {
 			continue
 		}
-		for _, id := range b.Spec.AccountIDs {
-			acc := engine.Get[account.Account](v, id)
-			if acc == nil {
-				continue
-			}
-			k := ladderKeyOf(v, acc)
-			if ladders[k] == nil {
-				ladders[k] = &ladder{}
-				order = append(order, k)
-			}
-			ladders[k].accounts = append(ladders[k].accounts, acc)
+		k := ladderKeyOf(v, acc)
+		if ladders[k] == nil {
+			ladders[k] = &ladder{}
+			order = append(order, k)
 		}
+		ladders[k].accounts = append(ladders[k].accounts, acc)
 	}
 	if len(order) == 0 {
 		acc, ok := OwnerAccount(v, p.Meta.Owner)

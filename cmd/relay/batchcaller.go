@@ -10,7 +10,7 @@ import (
 
 // batchCaller projects the Principal the inference auth chain resolved onto
 // the identity app/batch consumes. Bearer classification and the
-// Key → ServiceAccount → PolicyBinding resolution order belong to the HTTP
+// Key → ServiceAccount → account resolution order belong to the HTTP
 // layer; the batch subsystem takes the answer, which is why a token
 // authenticates a submission exactly as a key does.
 func batchCaller(ctx context.Context) *batch.Caller {

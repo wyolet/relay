@@ -12,7 +12,7 @@ import (
 // Account / Pool / Budget
 // ---------------------------------------------------------------------------
 
-// ToAccount resolves the host name. A document with no host names a caller account, whose holder and kind the loader takes from the stored row. A provider account with no owner, or one owned by system, is the organization's, as such a host key is, so the two documents pair up as written.
+// ToAccount resolves the host and policy names. A document with no host names a caller account, whose holder and kind the loader takes from the stored row. A provider account with no owner, or one owned by system, is the organization's, as such a host key is, so the two documents pair up as written.
 func ToAccount(d AccountDTO, idx Resolver) (*account.Account, error) {
 	var hostID string
 	if d.Spec.Host != "" {
@@ -39,6 +39,13 @@ func ToAccount(d AccountDTO, idx Resolver) (*account.Account, error) {
 		}
 		a.Spec.SourceAccountID = id
 	}
+	if d.Spec.Policy != "" {
+		id, ok := idx.PolicyID(d.Spec.Policy)
+		if !ok {
+			return nil, refNotFound("account %q: policy %q not found", d.Metadata.Name, d.Spec.Policy)
+		}
+		a.Spec.PolicyID = id
+	}
 	if d.Spec.ServiceAccount != "" {
 		id, ok := idx.ServiceAccountID(d.Spec.ServiceAccount)
 		if !ok {
@@ -53,6 +60,9 @@ func FromAccount(a *account.Account, rev ReverseResolver) AccountDTO {
 	spec := AccountSpec{OrgID: a.Spec.OrgID, PayloadLogging: string(a.Spec.PayloadLogging)}
 	if a.Spec.HostID != "" {
 		spec.Host = nameOr(rev.HostName, a.Spec.HostID)
+	}
+	if a.Spec.PolicyID != "" {
+		spec.Policy = nameOr(rev.PolicyName, a.Spec.PolicyID)
 	}
 	if a.IsShared() {
 		spec.SourceAccount = nameOr(rev.AccountName, a.Spec.SourceAccountID)

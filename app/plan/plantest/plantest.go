@@ -17,7 +17,6 @@ import (
 	"github.com/wyolet/relay/app/hostkey"
 	"github.com/wyolet/relay/app/key"
 	"github.com/wyolet/relay/app/plan"
-	"github.com/wyolet/relay/app/policybinding"
 	"github.com/wyolet/relay/app/pool"
 	"github.com/wyolet/relay/app/project"
 	"github.com/wyolet/relay/app/rolebinding"
@@ -47,7 +46,6 @@ type World struct {
 	Bindings        []*binding.Binding
 	Pricings        []*pricing.Pricing
 	Policies        []*policy.Policy
-	PolicyBindings  []*policybinding.PolicyBinding
 	RateLimits      []*ratelimit.RateLimit
 	Budgets         []*budget.Budget
 	Pools           []*pool.Pool
@@ -179,14 +177,11 @@ func (w *World) Policy(name string, spec policy.Spec) *policy.Policy {
 	return p
 }
 
-// BindPolicy binds p to accounts, in a system-owned binding.
-func (w *World) BindPolicy(p *policy.Policy, accounts ...*account.Account) *policybinding.PolicyBinding {
-	b := &policybinding.PolicyBinding{Meta: md("pb-"+seq(), System), Spec: policybinding.Spec{PolicyID: p.Meta.ID}}
+// BindPolicy makes p the policy of each of accounts.
+func (w *World) BindPolicy(p *policy.Policy, accounts ...*account.Account) {
 	for _, a := range accounts {
-		b.Spec.AccountIDs = append(b.Spec.AccountIDs, a.Meta.ID)
+		a.Spec.PolicyID = p.Meta.ID
 	}
-	w.PolicyBindings = append(w.PolicyBindings, b)
-	return b
 }
 
 // Team adds a team and its account.

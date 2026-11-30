@@ -28,7 +28,7 @@ const (
 
 // Row is one step of a pseudo object: a real row to create, update or delete.
 type Row struct {
-	// Kind is the API singular of the row's kind, such as service-account or policy-binding.
+	// Kind is the API singular of the row's kind, such as service-account or account.
 	Kind string
 	// Pointer is the JSON pointer of the part of the pseudo body the row came from.
 	Pointer string
@@ -142,9 +142,6 @@ func (w Writer) RunWithWarnings(ctx context.Context, expand ExpandFunc, create C
 			} else {
 				changed[r.Meta.ID] = true
 			}
-			if rb, ok := r.Value.(*AccountRebinding); ok && rb.Held != nil {
-				changed[rb.Held.Meta.ID] = true
-			}
 			if rm, ok := r.Value.(*Removal); ok {
 				for _, a := range rm.Along {
 					changed[a.Meta.ID] = true
@@ -182,14 +179,14 @@ func (w Writer) RunWithWarnings(ctx context.Context, expand ExpandFunc, create C
 	return rows, warnings, nil
 }
 
-// Values is the rows' values as the plans see them, in order: an AccountRebinding is the binding it made, a PolicyCopy the copy, a Removal the row it deletes.
+// Values is the rows' values as the plans see them, in order: an AccountPolicy is the account as it set it, a PolicyCopy the copy, a Removal the row it deletes.
 func Values(rows []Row) []any {
 	out := make([]any, len(rows))
 	for i, r := range rows {
 		out[i] = r.Value
 		switch v := r.Value.(type) {
-		case *AccountRebinding:
-			out[i] = &v.Binding
+		case *AccountPolicy:
+			out[i] = &v.Set
 		case *PolicyCopy:
 			out[i] = v.Policy
 		case *Removal:
@@ -199,28 +196,18 @@ func Values(rows []Row) []any {
 	return out
 }
 
-// proposal is what the steps propose to the plan check: each created or updated row, each deleted one as a plan.Deleted, for a rebinding also the binding it took the account out of, as left, and for a removal the rows it took along.
+// proposal is what the steps propose to the plan check: each created or updated row, each deleted one as a plan.Deleted, and for a removal the rows it took along.
 func proposal(rows []Row) []any {
 	values := Values(rows)
 	out := make([]any, 0, len(rows))
 	for i, r := range rows {
-		switch rb, _ := r.Value.(*AccountRebinding); {
-		case rb != nil && rb.Unbinds():
-		case r.Op == OpDelete:
+		if r.Op == OpDelete {
 			out = append(out, plan.Deleted{Row: values[i]})
-		default:
+		} else {
 			out = append(out, values[i])
 		}
 	}
 	for _, r := range rows {
-		if rb, ok := r.Value.(*AccountRebinding); ok {
-			switch held, op := rb.heldRow(); op {
-			case OpUpdate:
-				out = append(out, held)
-			case OpDelete:
-				out = append(out, plan.Deleted{Row: held})
-			}
-		}
 		if rm, ok := r.Value.(*Removal); ok {
 			for _, a := range rm.Along {
 				if a.Op == OpDelete {
@@ -234,18 +221,12 @@ func proposal(rows []Row) []any {
 	return out
 }
 
-// Changed lists the rows the steps that do op write, in write order, each as its kind and metadata: a rebinding's binding is made (none when it only unbinds), and the binding it took the account out of is updated or deleted; a removal's rows taken along follow it.
+// Changed lists the rows the steps that do op write, in write order, each as its kind and metadata; a removal's rows taken along follow it.
 func Changed(rows []Row, op Op) []Row {
 	var out []Row
 	for _, r := range rows {
-		rb, _ := r.Value.(*AccountRebinding)
-		if r.Op == op && (rb == nil || !rb.Unbinds()) {
+		if r.Op == op {
 			out = append(out, r)
-		}
-		if rb != nil {
-			if held, hop := rb.heldRow(); held != nil && hop == op {
-				out = append(out, Row{Kind: r.Kind, Pointer: r.Pointer, Meta: &held.Meta, Value: held, Op: op})
-			}
 		}
 		if rm, ok := r.Value.(*Removal); ok {
 			for _, a := range rm.Along {

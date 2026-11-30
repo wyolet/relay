@@ -26,7 +26,7 @@ type PseudoAgentCreated struct {
 	Created        []CreatedRow    `json:"created"          doc:"Every row made, in write order."`
 	ServiceAccount RowRef          `json:"serviceAccount"   doc:"The service account."`
 	Account        RowRef          `json:"account"          doc:"The service account's account, its keys' default lane."`
-	Policy         *RowRef         `json:"policy,omitempty" doc:"The policy the account is bound to: the one policyId names, or the one made from access. Absent when access made none."`
+	Policy         *RowRef         `json:"policy,omitempty" doc:"The policy the account names: the one policyId names, or the one made from access. Absent when access made none."`
 	Pools          []RowRef        `json:"pools"            doc:"The pools made, one per host of access.accountIds."`
 	Shares         []RowRef        `json:"shares"           doc:"The shares made of accounts the owner did not reach."`
 	Key            *PseudoAgentKey `json:"key,omitempty"    doc:"The key; absent when spec.key was omitted."`
@@ -51,14 +51,14 @@ func registerPseudoAgent(api huma.API, d Deps, protect huma.Middlewares) {
 		Method:      http.MethodPost,
 		Path:        "/pseudo-agents",
 		Summary:     "Create a service account with what it may use and its first key",
-		Description: "In one transaction, makes the service account, its account (its keys' default lane, answered in account), and either a policy binding of that account to policyId, or from access: a share with the owner of each listed provider account the owner neither reaches nor holds a share of, one pool per host of accountIds (its accounts in the order given), a policy linking poolIds in the order given and then the pools made in the order each host first appears in accountIds, with models, and its binding; then the key when spec.key is given. With everyCredential and no models nothing more is made: the account's default reach is the access. An account at a host that takes no key answers 400: name that host's pool in poolIds. The pools and policy made are owned by the service account's owner and labelled agent-id=<service account id>. " +
+		Description: "In one transaction, makes the service account, its account (its keys' default lane, answered in account), and either sets that account's policy to policyId, or from access: a share with the owner of each listed provider account the owner neither reaches nor holds a share of, one pool per host of accountIds (its accounts in the order given), a policy linking poolIds in the order given and then the pools made in the order each host first appears in accountIds, with models, which the account then names; then the key when spec.key is given. With everyCredential and no models nothing more is made: the account's default reach is the access. An account at a host that takes no key answers 400: name that host's pool in poolIds. The pools and policy made are owned by the service account's owner and labelled agent-id=<service account id>. " +
 			"Each row passes exactly what its own create call passes (POST /service-accounts, /accounts/{ref}/shares, /pools, /policies, PUT /accounts/{ref}/policy, POST /keys), with the same answers; a refusal names the row by pointer, the JSON pointer of the part of the body it came from, and nothing is written. Once every row passed, the rows are checked against the plans as a whole: errors they would raise that the plans do not have now refuse the request with 422 plan_issue. " +
 			"dryRun=true does everything but the commit and answers 200 with the same body, ids included and the key's plaintext left out. Each row made is audited as its own create. A repeated request makes a second set, its names suffixed.",
 		Tags:          []string{"service-accounts"},
 		Middlewares:   protect,
 		DefaultStatus: http.StatusCreated,
 		Errors:        []int{400, 401, 403, 404, 500},
-		Responses:     pseudoResponses(api, "conflict: another change touched the same rows at the same time, retry; share_exists, already_reachable or reshare_refused from a share; duplicate_binding from the binding; managed_by_source. pointer names the row."),
+		Responses:     pseudoResponses(api, "conflict: another change touched the same rows at the same time, retry; share_exists, already_reachable or reshare_refused from a share; managed_by_source. pointer names the row."),
 	}, func(ctx context.Context, in *pseudoAgentInput) (*pseudoAgentOutput, error) {
 		var reads pseudo.AgentReads
 		expand := func(ctx context.Context, tx *appcatalog.Stores) ([]pseudo.Row, error) {
@@ -96,7 +96,7 @@ func registerPseudoAgent(api huma.API, d Deps, protect huma.Middlewares) {
 	documentPlanIssue(api, "/pseudo-agents")
 }
 
-// agentReads reads what expanding body needs, refusing a listed pool a policy of the owner may not link, or an account the caller may not see, with its pointer: the listed accounts, their hosts' names and which take no key, the owner's shares, the owner's name, the bound policy's name, and the names taken. It records for the plan check what the agent will draw on: those accounts and hosts, the listed or bound policy's pools, and their accounts and host keys.
+// agentReads reads what expanding body needs, refusing a listed pool a policy of the owner may not link, or an account the caller may not see, with its pointer: the listed accounts, their hosts' names and which take no key, the owner's shares, the owner's name, the named policy's name, and the names taken. It records for the plan check what the agent will draw on: those accounts and hosts, the listed or named policy's pools, and their accounts and host keys.
 func (d Deps) agentReads(ctx context.Context, body pseudo.Agent) (pseudo.AgentReads, error) {
 	owner := body.Metadata.Owner.Owner()
 	c := refs(d)
@@ -155,6 +155,9 @@ func agentCreated(rows []pseudo.Row, policyID, policyName string) PseudoAgentCre
 		out.Policy = &RowRef{ID: policyID, Name: policyName}
 	}
 	for _, r := range rows {
+		if r.Op != pseudo.OpCreate {
+			continue
+		}
 		ref := rowRef(r.Meta)
 		switch {
 		case r.Kind == "service-account":

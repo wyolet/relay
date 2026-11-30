@@ -18,7 +18,6 @@ import (
 	"github.com/wyolet/relay/app/hostkey"
 	"github.com/wyolet/relay/app/key"
 	"github.com/wyolet/relay/app/overlay"
-	"github.com/wyolet/relay/app/policybinding"
 	"github.com/wyolet/relay/app/project"
 	"github.com/wyolet/relay/app/role"
 	"github.com/wyolet/relay/app/rolebinding"
@@ -48,7 +47,7 @@ func Build(
 	pricings []*pricing.Pricing,
 	bindings []*binding.Binding,
 ) *Snapshot {
-	return build(nil, provs, hosts, pols, rks, models, keys, rls, pricings, bindings, nil, nil, nil, nil, nil, nil, nil, nil)
+	return build(nil, provs, hosts, pols, rks, models, keys, rls, pricings, bindings, nil, nil, nil, nil, nil, nil, nil)
 }
 
 func build(
@@ -69,9 +68,8 @@ func build(
 	groups []*group.Group,
 	roles []*role.Role,
 	roleBindings []*rolebinding.RoleBinding,
-	policyBindings []*policybinding.PolicyBinding,
 ) *Snapshot {
-	s := newEmptySnapshot(len(provs), len(hosts), len(pols), len(rks), len(models), len(keys), len(rls), len(pricings), len(bindings), len(teams), len(projects), len(sas), len(groups), len(roles), len(roleBindings), len(policyBindings))
+	s := newEmptySnapshot(len(provs), len(hosts), len(pols), len(rks), len(models), len(keys), len(rls), len(pricings), len(bindings), len(teams), len(projects), len(sas), len(groups), len(roles), len(roleBindings))
 	s.now = now
 
 	providerIDs := setFromIDs(provs, func(p *provider.Provider) string { return p.Meta.ID })
@@ -107,15 +105,14 @@ func build(
 	for _, m := range s.modelsByID {
 		s.indexModelSnapshots(m)
 	}
-	// Bindings last: they sanitize against the roles, tenancy rows and
-	// policies already indexed above.
+	// Role bindings last: they sanitize against the roles and tenancy rows
+	// already indexed above.
 	s.addRoleBindings(roleBindings, snapIDs(s.rolesByID), snapIDs(s.teamsByID), snapIDs(s.projectsByID))
-	s.addPolicyBindings(policyBindings, s.ownerScopeExists, s.policyResolvable)
 
 	return s
 }
 
-func newEmptySnapshot(nProvs, nHosts, nPols, nRks, nModels, nKeys, nRLs, nPricings, nBindings, nTeams, nProjects, nSAs, nGroups, nRoles, nRoleBindings, nPolicyBindings int) *Snapshot {
+func newEmptySnapshot(nProvs, nHosts, nPols, nRks, nModels, nKeys, nRLs, nPricings, nBindings, nTeams, nProjects, nSAs, nGroups, nRoles, nRoleBindings int) *Snapshot {
 	return &Snapshot{
 		gen:                  nextSnapshotGen(),
 		providersByID:        make(map[string]*provider.Provider, nProvs),
@@ -177,8 +174,5 @@ func newEmptySnapshot(nProvs, nHosts, nPols, nRks, nModels, nKeys, nRLs, nPricin
 
 		roleBindingsByID:      make(map[string]*rolebinding.RoleBinding, nRoleBindings),
 		roleBindingsBySubject: map[string][]*rolebinding.RoleBinding{},
-
-		policyBindingsByID:      make(map[string]*policybinding.PolicyBinding, nPolicyBindings),
-		policyBindingsByProject: map[string][]*policybinding.PolicyBinding{},
 	}
 }

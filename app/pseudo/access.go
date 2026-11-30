@@ -49,7 +49,7 @@ type AccessReads struct {
 // AccessChange is what an access body expands to.
 type AccessChange struct {
 	PolicyChange
-	// Unchanged is set when nothing needed writing: an account in no binding already uses every credential and every model.
+	// Unchanged is set when nothing needed writing: an account naming no policy already uses every credential and every model.
 	Unchanged bool
 	// HiddenPoolsKept counts the pool links the caller may not see that the policy keeps.
 	HiddenPoolsKept int

@@ -8,7 +8,6 @@ import (
 	"github.com/wyolet/relay/app/account"
 	"github.com/wyolet/relay/app/budget"
 	"github.com/wyolet/relay/app/hostkey"
-	"github.com/wyolet/relay/app/policybinding"
 	"github.com/wyolet/relay/app/pool"
 	"github.com/wyolet/relay/pkg/catalogkind/policy"
 	"github.com/wyolet/relay/pkg/catalogkind/ratelimit"
@@ -46,14 +45,12 @@ func (c Checker) UsableHostKey(ctx context.Context, k *hostkey.HostKey, by meta.
 	return c.credentialRefs(ctx, "pool", []string{k.Meta.ID}, by, k.Spec.HostID)
 }
 
-// UsablePolicy checks the policy, and the pools and keys it links, for a new policy binding owned by by.
+// UsablePolicy checks the policy, and the pools and keys it links, for an account owned by by.
 func (c Checker) UsablePolicy(ctx context.Context, p *policy.Policy, by meta.Owner) error {
-	return c.PolicyBinding(ctx, &policybinding.PolicyBinding{Meta: meta.Metadata{Owner: by}, Spec: policybinding.Spec{PolicyID: p.Meta.ID}})
-}
-
-// UsableAccount checks the account for a new policy binding owned by by: in its scope and held by no other binding. A host key joins only an account of its own owner, which the list's owner filters already express.
-func (c Checker) UsableAccount(ctx context.Context, a *account.Account, by meta.Owner) error {
-	return c.PolicyBinding(ctx, &policybinding.PolicyBinding{Meta: meta.Metadata{Owner: by}, Spec: policybinding.Spec{AccountIDs: []string{a.Meta.ID}}})
+	if err := c.ownerScopeRef(ctx, by); err != nil {
+		return err
+	}
+	return c.BindablePolicy(ctx, p.Meta.ID, by.AsGlobalScope())
 }
 
 // UsablePoolAccount checks the account for a pool owned by by at the account's own host: its own and reachable provider accounts and the shares made with by; the pool's host is the list's host_id filter.

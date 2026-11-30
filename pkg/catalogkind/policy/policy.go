@@ -1,8 +1,8 @@
-// Package policy is the domain layer for the Policy entity: a reusable rule set a policy binding applies to accounts. A policy holds nothing of its own, only references: the models it allows, the pools it draws keys from, and the rate limits and budgets every request under it must fit, each counted once for the bound account (shared) or once per account under it. One kind serves every rung of the ladder; a host-owned policy is a tier preset and links no pools.
+// Package policy is the domain layer for the Policy entity: a reusable rule set an account names. A policy holds nothing of its own, only references: the models it allows, the pools it draws keys from, and the rate limits and budgets every request under it must fit, each counted once for the account naming it (shared) or once per account under it. One kind serves every rung of the ladder; a host-owned policy is a tier preset and links no pools.
 //
 // Wire format: Policy YAML/JSON carries entity *names*; the admin and seed boundaries resolve names to ids. PG storage: Spec.Models sits in a column, the links in junction tables (see store.go).
 //
-// Out of scope: which accounts a policy governs (app/policybinding), and resolving the ladder per request (app/plan).
+// Out of scope: which accounts a policy governs (app/account), and resolving the ladder per request (app/plan).
 package policy
 
 import (

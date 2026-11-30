@@ -25,7 +25,6 @@ type index struct {
 	Groups          map[string]string
 	Roles           map[string]string
 	RoleBindings    map[string]string
-	PolicyBindings  map[string]string
 	Users           map[string]string
 	Accounts        map[string]string
 	Pools           map[string]string
@@ -50,7 +49,6 @@ func newIndex(r *Rows) *index {
 		Groups:          map[string]string{},
 		Roles:           map[string]string{},
 		RoleBindings:    map[string]string{},
-		PolicyBindings:  map[string]string{},
 		Users:           map[string]string{},
 		Accounts:        map[string]string{},
 		Pools:           map[string]string{},
@@ -109,9 +107,6 @@ func newIndex(r *Rows) *index {
 	}
 	for _, b := range r.RoleBindings {
 		i.RoleBindings[b.Meta.Name] = b.Meta.ID
-	}
-	for _, b := range r.PolicyBindings {
-		i.PolicyBindings[b.Meta.Name] = b.Meta.ID
 	}
 	for _, u := range r.Users {
 		i.Users[u.Username] = u.ID

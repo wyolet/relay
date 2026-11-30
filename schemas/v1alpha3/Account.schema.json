@@ -16,6 +16,9 @@
           ],
           "type": "string"
         },
+        "policy": {
+          "type": "string"
+        },
         "serviceAccount": {
           "type": "string"
         },

@@ -19,7 +19,6 @@ import (
 	"github.com/wyolet/relay/app/hostkey"
 	"github.com/wyolet/relay/app/key"
 	"github.com/wyolet/relay/app/overlay"
-	"github.com/wyolet/relay/app/policybinding"
 	"github.com/wyolet/relay/app/pool"
 	"github.com/wyolet/relay/app/project"
 	"github.com/wyolet/relay/app/role"
@@ -262,23 +261,14 @@ func refusedBy(before, after *engine.View, beforeIssues, afterIssues []engine.Is
 	return append(newIssues(beforeIssues, afterIssues), refusedLanes(before, after, proposed)...)
 }
 
-// refusedLanes files an error for each lane the proposed rows make (a caller account) or bind (an account of a proposed policy binding) whose caller plan in after refuses every request (CallerPlan.Refused: policy_disabled, duplicate_binding, subject_disabled, account_closed, personal_account_off), unless before refuses it with the same code. No plan files these: a lane refused as a whole is a state, not an error of one row. The issue sits on the binding that binds the lane when one is proposed, else on the lane.
+// refusedLanes files an error for each lane the proposed rows make (a caller account) or govern (an account naming a policy) whose caller plan in after refuses every request (CallerPlan.Refused: policy_disabled, subject_disabled, account_closed, personal_account_off), unless before refuses it with the same code. No plan files these: a lane refused as a whole is a state, not an error of one row. The issue sits on the lane, at its policy when it names one.
 func refusedLanes(before, after *engine.View, proposed []any) []engine.Issue {
 	var lanes []string
-	bound := map[string]string{}
+	bound := map[string]bool{}
 	for _, p := range proposed {
-		switch r := p.(type) {
-		case *account.Account:
-			if r.ManagedKey() != "" {
-				lanes = append(lanes, r.Meta.ID)
-			}
-		case *policybinding.PolicyBinding:
-			for _, id := range r.Spec.AccountIDs {
-				if _, ok := bound[id]; !ok {
-					lanes = append(lanes, id)
-				}
-				bound[id] = r.Meta.ID
-			}
+		if r, ok := p.(*account.Account); ok && (r.ManagedKey() != "" || r.Spec.PolicyID != "") {
+			lanes = append(lanes, r.Meta.ID)
+			bound[r.Meta.ID] = r.Spec.PolicyID != ""
 		}
 	}
 	var out []engine.Issue
@@ -296,8 +286,8 @@ func refusedLanes(before, after *engine.View, proposed []any) []engine.Issue {
 			continue
 		}
 		i := engine.Issue{Severity: engine.SeverityError, Code: cp.Refused.Code, Source: engine.Ref{Kind: KindAccount, ID: id}, Message: "requests in this account would all be refused: " + cp.Refused.Message}
-		if b, ok := bound[id]; ok {
-			i.Source, i.Field = engine.Ref{Kind: KindPolicyBinding, ID: b}, "spec.policyId"
+		if bound[id] {
+			i.Field = "spec.policyId"
 		}
 		if cp.Refused.PolicyID != "" {
 			i.Target = engine.Ref{Kind: KindPolicy, ID: cp.Refused.PolicyID}
@@ -395,7 +385,6 @@ func layered(live *engine.View, read, proposed []any) (Sources, bool, error) {
 		Pricings:        layer(l, func(r *pricing.Pricing) string { return byMeta(r.Meta) }),
 		Overlays:        layer(l, func(r *overlay.Overlay) string { return OverlayID(r.Kind, r.ResourceID) }),
 		Policies:        layer(l, func(r *policy.Policy) string { return byMeta(r.Meta) }),
-		PolicyBindings:  layer(l, func(r *policybinding.PolicyBinding) string { return byMeta(r.Meta) }),
 		RateLimits:      layer(l, func(r *ratelimit.RateLimit) string { return byMeta(r.Meta) }),
 		Budgets:         layer(l, func(r *budget.Budget) string { return byMeta(r.Meta) }),
 		Pools:           layer(l, func(r *pool.Pool) string { return byMeta(r.Meta) }),

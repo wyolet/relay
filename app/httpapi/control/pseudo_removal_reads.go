@@ -1,4 +1,4 @@
-// What expanding an agent removal reads, in the caller's view: the service account (404 when the caller may not see it), its account and the binding holding it, its keys and the shares it holds, every binding and policy (what still uses a labelled row, those the caller may not see included), and the policies and pools labelled for it with what the caller may do to each.
+// What expanding an agent removal reads, in the caller's view: the service account (404 when the caller may not see it), its account, its keys and the shares it holds, every account and policy (what still uses a labelled row, those the caller may not see included), and the policies and pools labelled for it with what the caller may do to each.
 
 package control
 
@@ -29,14 +29,6 @@ func (d Deps) removalReads(ctx context.Context, body pseudo.AgentRemoval) (pseud
 	if in.Lane, err = d.managedAccount(ctx, account.ForServiceAccount(sa.Meta.ID, sa.Meta.Name, sa.Meta.DisplayName, sa.Meta.Owner)); err != nil {
 		return in, err
 	}
-	if in.Lane != nil {
-		if in.Held, err = d.Stores.PolicyBinding.Holding(ctx, in.Lane.Meta.ID); err != nil {
-			return in, err
-		}
-		if in.Held != nil {
-			pseudo.Record(ctx, in.Held.Meta.ID, in.Held)
-		}
-	}
 	keys, err := d.Stores.Key.List(ctx)
 	if err != nil {
 		return in, err
@@ -47,18 +39,14 @@ func (d Deps) removalReads(ctx context.Context, body pseudo.AgentRemoval) (pseud
 			in.Keys = append(in.Keys, k)
 		}
 	}
-	accounts, err := d.Stores.Account.List(ctx)
-	if err != nil {
+	if in.Accounts, err = d.Stores.Account.List(ctx); err != nil {
 		return in, err
 	}
-	for _, a := range accounts {
+	for _, a := range in.Accounts {
 		if h := a.Spec.Holder; a.IsShared() && h != nil && h.Kind == account.HolderServiceAccount && h.ID == sa.Meta.ID {
 			pseudo.Record(ctx, a.Meta.ID, a)
 			in.Shares = append(in.Shares, a)
 		}
-	}
-	if in.Bindings, err = d.Stores.PolicyBinding.List(ctx); err != nil {
-		return in, err
 	}
 	if in.Policies, err = d.Stores.Policy.List(ctx); err != nil {
 		return in, err

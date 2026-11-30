@@ -128,7 +128,7 @@ func ValidateGraph(docs []manifest.Document) []Issue {
 	issues = append(issues, checkBindingRefs(g)...)
 	issues = append(issues, checkServiceAccountRefs(g)...)
 	issues = append(issues, checkRoleBindingRefs(g)...)
-	issues = append(issues, checkPolicyBindingRefs(g)...)
+	issues = append(issues, checkAccountPolicies(g)...)
 	issues = append(issues, checkKeyRefs(g)...)
 	// RateLimit has no other cross-refs, so its owning Project is checked
 	// here rather than in a check of its own.

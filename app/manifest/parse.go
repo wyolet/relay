@@ -39,7 +39,6 @@ type Document struct {
 	Group          *GroupDTO
 	Role           *RoleDTO
 	RoleBinding    *RoleBindingDTO
-	PolicyBinding  *PolicyBindingDTO
 	Overlay        *OverlayDTO
 }
 
@@ -84,8 +83,6 @@ func (d Document) Kind() string {
 		return "Role"
 	case d.RoleBinding != nil:
 		return "RoleBinding"
-	case d.PolicyBinding != nil:
-		return "PolicyBinding"
 	case d.Overlay != nil:
 		return "Overlay"
 	case d.User != nil:

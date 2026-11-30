@@ -4,7 +4,6 @@ package control
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/danielgtaylor/huma/v2"
 
@@ -17,7 +16,7 @@ import (
 	"github.com/wyolet/relay/pkg/meta"
 )
 
-// mayRemove refuses rows a step of which the caller could not take: the service account's delete first, then each other step's in order, the binding the lane leaves as PUT /accounts/{ref}/policy takes it. A row the caller may not see answers 404 without naming it. Every refusal points at /spec/serviceAccountId.
+// mayRemove refuses rows a step of which the caller could not take: the service account's delete first, then each other step's in order. A row the caller may not see answers 404 without naming it. Every refusal points at /spec/serviceAccountId.
 func (d Deps) mayRemove(ctx context.Context, rows []pseudo.Row) error {
 	for _, r := range rows {
 		if rm, ok := r.Value.(*pseudo.Removal); ok {
@@ -37,11 +36,9 @@ func (d Deps) mayRemove(ctx context.Context, rows []pseudo.Row) error {
 			err = mayDeleteSeen(ctx, policyChecks(d), &v.Meta, v)
 		case *pool.Pool:
 			err = mayDeleteSeen(ctx, poolChecks(d), &v.Meta, v)
-		case *pseudo.AccountRebinding:
-			err = d.mayUnbind(ctx, v)
 		case *pseudo.Removal:
 			if a, ok := v.Row.(*account.Account); ok {
-				err = mayDeleteSeen(ctx, providerAccountChecks(d), &a.Meta, a)
+				err = mayDeleteSeen(ctx, accountChecks(d), &a.Meta, a)
 			}
 		}
 		if err != nil {
@@ -57,30 +54,6 @@ func mayDeleteSeen[T any](ctx context.Context, checks kindChecks[T], m *meta.Met
 		return hiddenStep()
 	}
 	if err := mayDeleteRow(ctx, checks, m, row); err != nil {
-		return refusal(err, "/spec/serviceAccountId")
-	}
-	return nil
-}
-
-// mayUnbind asks what PUT /accounts/{ref}/policy with a null policyId asks of the binding the lane leaves: to see it, then its delete, or its update to the accounts it keeps.
-func (d Deps) mayUnbind(ctx context.Context, rb *pseudo.AccountRebinding) error {
-	held := rb.Held
-	if held == nil {
-		return nil
-	}
-	if !visibleTo(ctx, d.Authz, "policy-binding", held.Meta.ID, held.Meta.Owner) {
-		return refusal(huma.Error403Forbidden(fmt.Sprintf("account %q is held by a policy binding you may not see", rb.Account.Meta.Name)), "/spec/serviceAccountId")
-	}
-	checks := policyBindingChecks(d)
-	var err error
-	if rb.Left == nil {
-		if err = checks.mayDelete(ctx, held.Meta.ID, &held.Meta); err == nil {
-			err = checks.guarded(ctx, "delete", held, nil)
-		}
-	} else if err = checks.mayUpdate(ctx, held.Meta.ID, &held.Meta); err == nil {
-		err = checks.guarded(ctx, "update", held, rb.Left)
-	}
-	if err != nil {
 		return refusal(err, "/spec/serviceAccountId")
 	}
 	return nil

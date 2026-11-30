@@ -10,7 +10,6 @@ import (
 	"github.com/wyolet/relay/app/group"
 	"github.com/wyolet/relay/app/key"
 	"github.com/wyolet/relay/app/overlay"
-	"github.com/wyolet/relay/app/policybinding"
 	"github.com/wyolet/relay/app/pool"
 	"github.com/wyolet/relay/app/project"
 	"github.com/wyolet/relay/app/role"
@@ -49,7 +48,6 @@ func rowStores(db storage.DB) *Stores {
 		Group:          group.NewStore(db),
 		Role:           role.NewStore(db),
 		RoleBinding:    rolebinding.NewStore(db),
-		PolicyBinding:  policybinding.NewStore(db),
 		Users:          user.NewStore(db),
 		Directory:      authpg.New(db),
 		SCIMClients:    authpg.NewSCIMTokens(db),

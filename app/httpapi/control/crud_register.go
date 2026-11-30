@@ -6,7 +6,6 @@ import (
 	"github.com/wyolet/relay/app/group"
 	"github.com/wyolet/relay/app/hostkey"
 	"github.com/wyolet/relay/app/key"
-	"github.com/wyolet/relay/app/policybinding"
 	"github.com/wyolet/relay/app/project"
 	"github.com/wyolet/relay/app/refcheck"
 	"github.com/wyolet/relay/app/role"
@@ -41,7 +40,6 @@ func registerCRUD(api huma.API, d Deps, protect huma.Middlewares) kindIndex {
 	gmeta := func(g *group.Group) *meta.Metadata { return &g.Meta }
 	rolemeta := func(r *role.Role) *meta.Metadata { return &r.Meta }
 	rbmeta := func(b *rolebinding.RoleBinding) *meta.Metadata { return &b.Meta }
-	pbmeta := func(b *policybinding.PolicyBinding) *meta.Metadata { return &b.Meta }
 	dk := newDirectoryKinds(d, newDirectoryOps(d))
 	c := refs(d)
 
@@ -150,25 +148,6 @@ func registerCRUD(api huma.API, d Deps, protect huma.Middlewares) kindIndex {
 		nil,
 	))
 
-	pbc := policyBindingChecks(d)
-	rows.add(registerKind[policybinding.PolicyBinding](
-		api, pbc.plural, pbc.singular, d.Stores.PolicyBinding, d.Authz, pbmeta,
-		pbc.validate,
-		// As for policies: an omitted owner is the caller's own, or system for the admin token.
-		meta.OwnerUser,
-		listScanResolver(d.Stores.PolicyBinding, pbmeta),
-		pbc.guard,
-		nil,
-		nil,
-		d.refuseInUse,
-		nil,
-		d.Catalog,
-		false,
-		protect,
-		&policyBindingFilter,
-		nil,
-	))
-
 	rows.add(registerKind[provider.Provider](
 		api, "providers", "provider", d.Stores.Provider, d.Authz, pmeta,
 		func(p *provider.Provider) error { return p.Validate() },
@@ -270,7 +249,9 @@ func registerCRUD(api huma.API, d Deps, protect huma.Middlewares) kindIndex {
 		false,
 		protect,
 		&policyFilter,
-		usableFor(c, "policy-binding", refcheck.Checker.UsablePolicy),
+		&usableFilter[policy.Policy]{checker: c, purposes: []usablePurpose[policy.Policy]{
+			{linker: "an account", kind: "account", check: refcheck.Checker.UsablePolicy},
+		}},
 	))
 
 	rows.add(registerKind[pricing.Pricing](

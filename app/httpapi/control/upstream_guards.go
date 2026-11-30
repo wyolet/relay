@@ -24,8 +24,9 @@ func accountManaged(msg string) error {
 	}
 }
 
-// guardAccount checks the account's host and refuses an owner move that
-// would leave a host key naming an account it may not use. Caller accounts
+// guardAccount checks the account's host and the policy it names, and
+// refuses an owner move that would leave a host key naming an account it
+// may not use. Caller accounts
 // are relay's: none is created through the API, and only a closed member
 // account is deleted; the others go with their team, project, user or
 // service account.
@@ -45,6 +46,9 @@ func guardAccount(d Deps) mutationGuard[account.Account] {
 			return huma.Error400BadRequest("spec.sourceAccountId is set by sharing: POST /accounts/{ref}/shares shares the real account")
 		}
 		if err := refs(d).Account(ctx, incoming); err != nil {
+			return refErr(err)
+		}
+		if err := refs(d).AccountPolicyChange(ctx, existing, incoming); err != nil {
 			return refErr(err)
 		}
 		if action == "create" || existing.Meta.Owner != incoming.Meta.Owner {

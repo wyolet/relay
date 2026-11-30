@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"github.com/wyolet/relay/app/account"
-	"github.com/wyolet/relay/app/policybinding"
 	"github.com/wyolet/relay/pkg/catalogkind/policy"
 	"github.com/wyolet/relay/pkg/ids"
 	"github.com/wyolet/relay/pkg/meta"
@@ -39,13 +38,13 @@ func CheckTarget(t Target) error {
 type PolicyCase string
 
 const (
-	// CaseNone: the account is in no binding; a policy is made for it and bound to it alone.
+	// CaseNone: the account names no policy; a policy is made for it and the account names it.
 	CaseNone PolicyCase = "none"
-	// CaseOwn: the account is bound alone to a policy of its own scope the caller may update; that policy is changed in place.
+	// CaseOwn: the account alone names a policy of its own scope the caller may update; that policy is changed in place.
 	CaseOwn PolicyCase = "own"
-	// CaseCopy: the account's policy is bound to other accounts too, is a preset, or is owned elsewhere; it is copied into the account's scope, the copy changed and bound to the account alone.
+	// CaseCopy: the account's policy is named by other accounts too, is a preset, or is owned elsewhere; it is copied into the account's scope, the copy changed, and the account names the copy.
 	CaseCopy PolicyCase = "copy"
-	// CaseAbove: a binding or policy the caller may not see or change holds the account; refused.
+	// CaseAbove: the account's policy is one the caller may not see, or the caller may not change the account's policy; refused.
 	CaseAbove PolicyCase = "above"
 )
 
@@ -72,15 +71,14 @@ type PolicyReads struct {
 	AccountNew bool
 	// TargetLabel is the target's display name, or its name.
 	TargetLabel string
-	// Above is the scope owning the binding or policy holding Account that the caller may not see.
+	// Above is the scope owning the policy Account names, when the caller may not see that policy.
 	Above *Scope
-	// Held is the binding holding Account, nil for none; Policy is its policy, nil when it names none that exists.
-	Held   *policybinding.PolicyBinding
-	Policy *policy.Policy
-	// HeldChangeable reports whether the caller may take Account out of Held as PUT /accounts/{ref}/policy would: Held's update to it without Account, or its delete when Account was its only one, passes; HeldScope is Held's owner.
-	HeldChangeable bool
-	HeldScope      Scope
-	// Alone reports whether Held holds only Account and no other binding uses Policy.
+	// Policy is the policy Account names, nil when it names none that exists; PolicyScope is its owner.
+	Policy      *policy.Policy
+	PolicyScope Scope
+	// AccountChangeable reports whether the caller may set Account's policy as PUT /accounts/{ref}/policy would: update on the account.
+	AccountChangeable bool
+	// Alone reports whether no other account names Policy.
 	Alone bool
 	// MayUpdate reports whether the caller may update Policy in place.
 	MayUpdate bool
@@ -98,21 +96,17 @@ func (in PolicyReads) Case() PolicyCase {
 	switch {
 	case in.Above != nil:
 		return CaseAbove
-	case in.Held == nil:
-		return CaseNone
-	case in.Policy == nil && !in.HeldChangeable:
-		return CaseAbove
 	case in.Policy == nil:
 		return CaseNone
-	case in.Held.IsEnabled() && in.Alone && in.Policy.Meta.Owner == in.owner() && in.MayUpdate:
+	case in.Alone && in.Policy.Meta.Owner == in.owner() && in.MayUpdate:
 		return CaseOwn
-	case !in.HeldChangeable:
+	case !in.AccountChangeable:
 		return CaseAbove
 	}
 	return CaseCopy
 }
 
-// AboveError refuses a change of an account a binding or policy above the caller holds; it names only the scope.
+// AboveError refuses a change of an account whose policy is set above the caller; it names only the scope.
 type AboveError struct{ Scope Scope }
 
 func (e *AboveError) Error() string {
@@ -152,7 +146,7 @@ type PolicyChange struct {
 	Policy *policy.Policy
 }
 
-// ChangePolicy returns the steps that put change over the policy of in.Account: none makes the account first when it is new, then a policy of change applied to an empty spec, owned by the account's scope, and binds it alone (an AccountRebinding, the write PUT /accounts/{ref}/policy makes, as every binding the step writes is); own updates the policy in place, or writes nothing when change leaves it as it is; copy makes a copy owned by the account's scope (models, links, description and labels), applies change, refuses with *UncarriedError links the copy would still carry that the scope may not link, then takes the account out of its binding and binds it to the copy alone, as PUT /accounts/{ref}/policy does. above is an *AboveError. pointer is the part of the body the steps come from.
+// ChangePolicy returns the steps that put change over the policy of in.Account: none makes the account first when it is new, then a policy of change applied to an empty spec, owned by the account's scope, and sets the account's policy to it (an AccountPolicy, the write PUT /accounts/{ref}/policy makes); own updates the policy in place, or writes nothing when change leaves it as it is; copy makes a copy owned by the account's scope (models, links, description and labels), applies change, refuses with *UncarriedError links the copy would still carry that the scope may not link, then sets the account's policy to the copy, as PUT /accounts/{ref}/policy does. above is an *AboveError. pointer is the part of the body the steps come from.
 func ChangePolicy(in PolicyReads, change func(*policy.Spec), pointer string) (PolicyChange, error) {
 	c := PolicyChange{Case: in.Case()}
 	add := func(kind string, op Op, m *meta.Metadata, v any) {
@@ -160,7 +154,7 @@ func ChangePolicy(in PolicyReads, change func(*policy.Spec), pointer string) (Po
 	}
 	switch c.Case {
 	case CaseAbove:
-		scope := in.HeldScope
+		scope := in.PolicyScope
 		if in.Above != nil {
 			scope = *in.Above
 		}
@@ -198,8 +192,7 @@ func ChangePolicy(in PolicyReads, change func(*policy.Spec), pointer string) (Po
 	} else {
 		add("policy", OpCreate, &p.Meta, p)
 	}
-	rb := &AccountRebinding{Account: in.Account, PolicyID: p.Meta.ID}
-	add("policy-binding", OpCreate, &rb.Binding.Meta, rb)
+	c.Rows = append(c.Rows, setPolicy(in.Account, p.Meta.ID, pointer))
 	c.Policy = p
 	return c, nil
 }

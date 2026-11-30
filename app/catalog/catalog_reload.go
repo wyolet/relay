@@ -9,7 +9,6 @@ import (
 	"github.com/wyolet/relay/app/hostkey"
 	"github.com/wyolet/relay/app/key"
 	"github.com/wyolet/relay/app/overlay"
-	"github.com/wyolet/relay/app/policybinding"
 	"github.com/wyolet/relay/app/project"
 	"github.com/wyolet/relay/app/role"
 	"github.com/wyolet/relay/app/rolebinding"
@@ -139,13 +138,6 @@ func (c *Catalog) reloadLocked(ctx context.Context) error {
 			return fmt.Errorf("catalog reload: role bindings: %w", err)
 		}
 	}
-	var policyBindings []*policybinding.PolicyBinding
-	if c.policyBindings != nil {
-		policyBindings, err = c.policyBindings.List(ctx)
-		if err != nil {
-			return fmt.Errorf("catalog reload: policy bindings: %w", err)
-		}
-	}
 	var tokenVersions map[string]int
 	var disabledUsers map[string]struct{}
 	if c.tokenVersions != nil {
@@ -176,7 +168,6 @@ func (c *Catalog) reloadLocked(ctx context.Context) error {
 	enabledGroups := filter(groups, (*group.Group).IsEnabled)
 	enabledRoles := filter(roles, (*role.Role).IsEnabled)
 	enabledRoleBindings := filter(roleBindings, (*rolebinding.RoleBinding).IsEnabled)
-	enabledPolicyBindings := filter(policyBindings, (*policybinding.PolicyBinding).IsEnabled)
 
 	providerIDs := make(map[string]struct{}, len(enabledProvs))
 	for _, p := range enabledProvs {
@@ -192,7 +183,7 @@ func (c *Catalog) reloadLocked(ctx context.Context) error {
 	}
 
 	snap := build(c.now, enabledProvs, enabledHosts, pols, enabledRKs, enabledModels, enabledKeys, enabledRLs, enabledPricings, enabledBindings, ovls, enabledTeams, enabledProjects, enabledSAs, enabledGroups,
-		enabledRoles, enabledRoleBindings, enabledPolicyBindings)
+		enabledRoles, enabledRoleBindings)
 	// The own-scope hash index covers disabled keys too, so it is built from
 	// the unfiltered rows rather than the ones the snapshot routes on.
 	for _, k := range rks {

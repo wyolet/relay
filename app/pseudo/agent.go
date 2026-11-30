@@ -11,7 +11,6 @@ import (
 
 	"github.com/wyolet/relay/app/account"
 	"github.com/wyolet/relay/app/key"
-	"github.com/wyolet/relay/app/policybinding"
 	"github.com/wyolet/relay/app/pool"
 	"github.com/wyolet/relay/app/serviceaccount"
 	"github.com/wyolet/relay/pkg/catalogkind/policy"
@@ -34,7 +33,7 @@ type AgentMetadata struct {
 	DisplayName string            `json:"displayName,omitempty" doc:"Free-text name shown in the UI."`
 	Description string            `json:"description,omitempty" doc:"Free-text description of the service account."`
 	Labels      map[string]string `json:"labels,omitempty"      doc:"Labels of the service account."`
-	Owner       AgentOwner        `json:"owner,omitempty"       doc:"The scope that owns the service account; required, with no default. The pools, policy and policy binding made for it are owned by the same scope."`
+	Owner       AgentOwner        `json:"owner,omitempty"       doc:"The scope that owns the service account; required, with no default. The pools and policy made for it are owned by the same scope."`
 }
 
 // AgentOwner is the scope a service account is owned by; its kinds are serviceaccount.OwnerKinds.
@@ -59,14 +58,14 @@ func (AgentOwner) TransformSchema(_ huma.Registry, s *huma.Schema) *huma.Schema 
 
 // AgentSpec is what the service account may use, through an existing policy or one made for it, and its first key.
 type AgentSpec struct {
-	PolicyID string       `json:"policyId,omitempty" doc:"Id (metadata.id) of an existing policy to bind the service account's account to; a slug answers 400. Exactly one of policyId and access."`
+	PolicyID string       `json:"policyId,omitempty" doc:"Id (metadata.id) of an existing policy the service account's account names; a slug answers 400. Exactly one of policyId and access."`
 	Access   *AgentAccess `json:"access,omitempty"   doc:"What the service account may use, made into a policy of its own. Exactly one of policyId and access."`
 	Key      *AgentKey    `json:"key,omitempty"      doc:"The service account's first key. Omitted makes no key."`
 }
 
 // AgentAccess is what the service account may use.
 type AgentAccess struct {
-	EveryCredential bool     `json:"everyCredential,omitempty" doc:"True uses every credential the service account's account reaches by default; accountIds and poolIds must then be empty. With models, a policy of those models linking no pool is bound; without, nothing is."`
+	EveryCredential bool     `json:"everyCredential,omitempty" doc:"True uses every credential the service account's account reaches by default; accountIds and poolIds must then be empty. With models, the account names a policy of those models linking no pool; without, it names none."`
 	PoolIDs         []string `json:"poolIds,omitempty"         doc:"Ids of existing pools the policy links first, in the order given, before the pools made from accountIds; each must be one a policy of the owner may link. Name a keyless host's pool here: its accounts are never pooled from accountIds. Unless everyCredential is true, poolIds or accountIds must not be empty."`
 	AccountIDs      []string `json:"accountIds,omitempty"      doc:"Ids of the provider accounts the service account draws on, in order of preference. Each host gets one pool listing its accounts in the order given; the made pools follow poolIds in the policy, in the order each host first appears here. An account the owner reaches, or a share owned by the owner, is pooled as it is; an account the owner does not reach (the caller's personal account, an account outside the owner's team) is pooled through the owner's share of it, made first when there is none. An account at a host that takes no key answers 400: name that host's pool in poolIds."`
 	Models          []string `json:"models,omitempty"          doc:"Models the service account may use, in the policy model grammar (provider or provider/model). Omitted allows every model the pools serve."`
@@ -94,13 +93,13 @@ type AgentReads struct {
 	Shares map[string]*account.Account
 	// OwnerName is the name of the owner scope; a share's name carries it.
 	OwnerName string
-	// PolicyName is the name of the policy policyId names; the binding's name carries it.
+	// PolicyName is the name of the policy policyId names, for the answer.
 	PolicyName string
 	Names      *Namer
 	NewID      func() string
 }
 
-// ExpandAgent returns the rows an agent body stands for, in write order: the service account, its lane account, then for policyId a binding of the lane to it; for access the shares and pools it needs, its policy (linking poolIds, then the pools made) and the binding; then the key.
+// ExpandAgent returns the rows an agent body stands for, in write order: the service account, its lane account, then for policyId the lane's policy set to it; for access the shares and pools it needs, its policy (linking poolIds, then the pools made) and the lane's policy set to that; then the key.
 func ExpandAgent(body Agent, in AgentReads) ([]Row, error) {
 	if err := CheckAgent(body); err != nil {
 		return nil, err
@@ -110,7 +109,7 @@ func ExpandAgent(body Agent, in AgentReads) ([]Row, error) {
 	lane := x.lane(sa)
 	switch a := body.Spec.Access; {
 	case a == nil:
-		x.binding(body.Spec.PolicyID, in.PolicyName, lane, "/spec/policyId")
+		x.govern(body.Spec.PolicyID, lane, "/spec/policyId")
 	case a.EveryCredential && len(a.Models) == 0:
 	default:
 		made, err := x.pools(sa, a.AccountIDs)
@@ -118,7 +117,7 @@ func ExpandAgent(body Agent, in AgentReads) ([]Row, error) {
 			return nil, err
 		}
 		p := x.policy(sa, append(slices.Clone(a.PoolIDs), made...), a.Models)
-		x.binding(p.Meta.ID, p.Meta.Name, lane, "/spec/access")
+		x.govern(p.Meta.ID, lane, "/spec/access")
 	}
 	if k := body.Spec.Key; k != nil {
 		x.key(sa, lane, k)
@@ -219,18 +218,9 @@ func (x *agentExpansion) policy(sa *serviceaccount.ServiceAccount, poolIDs, mode
 	return p
 }
 
-// binding binds the lane alone to the policy in the lane's scope, as PUT /accounts/{ref}/policy does.
-func (x *agentExpansion) binding(policyID, policyName string, lane *account.Account, pointer string) {
-	b := bindingAlone(x.in.Names, x.in.NewID, policyID, policyName, lane)
-	x.add("policy-binding", pointer, &b.Meta, b)
-}
-
-// bindingAlone is a binding of acc alone to policyID in acc's scope, named as PUT /accounts/{ref}/policy names it.
-func bindingAlone(names *Namer, newID func() string, policyID, policyName string, acc *account.Account) *policybinding.PolicyBinding {
-	return &policybinding.PolicyBinding{
-		Meta: meta.Metadata{ID: newID(), Name: names.Mint("policy-binding", policyName+"-"+acc.Meta.Name, "policy-binding"), Owner: acc.Meta.Owner},
-		Spec: policybinding.Spec{PolicyID: policyID, AccountIDs: []string{acc.Meta.ID}},
-	}
+// govern sets the lane's policy, as PUT /accounts/{ref}/policy does; the lane is made first, and the policy before this step.
+func (x *agentExpansion) govern(policyID string, lane *account.Account, pointer string) {
+	x.rows = append(x.rows, setPolicy(lane, policyID, pointer))
 }
 
 func (x *agentExpansion) key(sa *serviceaccount.ServiceAccount, lane *account.Account, k *AgentKey) {

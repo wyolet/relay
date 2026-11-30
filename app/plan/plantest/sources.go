@@ -9,7 +9,6 @@ import (
 	"github.com/wyolet/relay/app/hostkey"
 	"github.com/wyolet/relay/app/key"
 	"github.com/wyolet/relay/app/plan"
-	"github.com/wyolet/relay/app/policybinding"
 	"github.com/wyolet/relay/app/pool"
 	"github.com/wyolet/relay/app/project"
 	"github.com/wyolet/relay/app/rolebinding"
@@ -72,7 +71,6 @@ type sources struct {
 	bindings    *rows[binding.Binding]
 	pricings    *rows[pricing.Pricing]
 	policies    *rows[policy.Policy]
-	pbs         *rows[policybinding.PolicyBinding]
 	rls         *rows[ratelimit.RateLimit]
 	budgets     *rows[budget.Budget]
 	pools       *rows[pool.Pool]
@@ -94,7 +92,6 @@ func newSources(w *World) *sources {
 		bindings:    newRows(w.Bindings, func(r *binding.Binding) string { return r.Meta.ID }),
 		pricings:    newRows(w.Pricings, func(r *pricing.Pricing) string { return r.Meta.ID }),
 		policies:    newRows(w.Policies, func(r *policy.Policy) string { return r.Meta.ID }),
-		pbs:         newRows(w.PolicyBindings, func(r *policybinding.PolicyBinding) string { return r.Meta.ID }),
 		rls:         newRows(w.RateLimits, func(r *ratelimit.RateLimit) string { return r.Meta.ID }),
 		budgets:     newRows(w.Budgets, func(r *budget.Budget) string { return r.Meta.ID }),
 		pools:       newRows(w.Pools, func(r *pool.Pool) string { return r.Meta.ID }),
@@ -112,7 +109,7 @@ func newSources(w *World) *sources {
 func (s *sources) plan() plan.Sources {
 	return plan.Sources{
 		Providers: s.providers, Hosts: s.hosts, Models: s.models, Bindings: s.bindings, Pricings: s.pricings,
-		Policies: s.policies, PolicyBindings: s.pbs, RateLimits: s.rls, Budgets: s.budgets, Pools: s.pools,
+		Policies: s.policies, RateLimits: s.rls, Budgets: s.budgets, Pools: s.pools,
 		Accounts: s.accounts, Credentials: s.credentials, Teams: s.teams, Projects: s.projects,
 		ServiceAccounts: s.sas, Users: s.users, Keys: s.keys, RoleBindings: s.rbs,
 	}
@@ -133,8 +130,6 @@ func upsert(s *sources, row any) {
 		s.pricings.put(r)
 	case *policy.Policy:
 		s.policies.put(r)
-	case *policybinding.PolicyBinding:
-		s.pbs.put(r)
 	case *ratelimit.RateLimit:
 		s.rls.put(r)
 	case *budget.Budget:

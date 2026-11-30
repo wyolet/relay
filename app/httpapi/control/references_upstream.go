@@ -9,7 +9,7 @@ import (
 	"github.com/wyolet/relay/pkg/meta"
 )
 
-// scanAccountRefs lists the host keys that name the account, which would point at an organization that no longer exists, the accounts shared from it, which detach deletes, the relay keys whose lane it is, which would go with it, and the policy bindings holding it.
+// scanAccountRefs lists the host keys that name the account, which would point at an organization that no longer exists, the accounts shared from it, which detach deletes, and the relay keys whose lane it is, which would go with it. Its policy goes with it.
 func scanAccountRefs(ctx context.Context, d Deps, id string) ([]referenceItem, error) {
 	out := []referenceItem{}
 	keys, err := d.Stores.HostKey.List(ctx)
@@ -30,11 +30,7 @@ func scanAccountRefs(ctx context.Context, d Deps, id string) ([]referenceItem, e
 	if err != nil {
 		return nil, err
 	}
-	held, err := bindingsHolding(ctx, d, id)
-	if err != nil {
-		return nil, err
-	}
-	return append(append(out, lanes...), held...), nil
+	return append(out, lanes...), nil
 }
 
 // sharesFrom lists the accounts shared from the account id. Each lives in its receiver's scope, and is named to a caller who may share the real account.

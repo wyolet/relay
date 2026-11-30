@@ -107,7 +107,6 @@ func runSeed(args []string) error {
 		"groups", result.Groups,
 		"roles", result.Roles,
 		"role_bindings", result.RoleBindings,
-		"policy_bindings", result.PolicyBindings,
 		"keys", result.Keys,
 		"skipped_dirty", result.Skipped,
 		"clear_dirty", *clearDirty,

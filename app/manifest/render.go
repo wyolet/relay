@@ -102,8 +102,6 @@ func (d Document) Meta() *WireMeta {
 		return &v.Metadata
 	case *RoleBindingDTO:
 		return &v.Metadata
-	case *PolicyBindingDTO:
-		return &v.Metadata
 	case *OverlayDTO:
 		return &v.Metadata
 	}
@@ -151,8 +149,6 @@ func (d Document) Payload() any {
 		return d.Role
 	case d.RoleBinding != nil:
 		return d.RoleBinding
-	case d.PolicyBinding != nil:
-		return d.PolicyBinding
 	case d.Overlay != nil:
 		return d.Overlay
 	default:
