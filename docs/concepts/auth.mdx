@@ -19,7 +19,7 @@ Relay keys and host keys never meet on the wire: a caller presents a relay key, 
 Tenancy has three levels:
 
 - A **team** is the outer scope. It has no member list: a user belongs to a team through a role binding at team scope.
-- A **project** belongs to one team. Policies, policy bindings, rate limits, budgets, host keys, accounts, pools, service accounts and service-account keys can be owned by a project. A team can own the same kinds directly, with no project in between.
+- A **project** belongs to one team. Policies, rate limits, budgets, host keys, accounts, pools, service accounts and service-account keys can be owned by a project. A team can own the same kinds directly, with no project in between.
 - A **principal** is who a request acts as: a **user** (a person, from local config, [SSO](/concepts/sso) or [SCIM](/concepts/scim)) or a **service account** (a machine principal owned by one project, by one team directly, or by one user as their personal bot).
 
 Principals act and hold roles. What policies bind to and what usage is charged to is an [account](/concepts/accounts): each team and project has one, a service account has one, and a user has a personal account plus a member account for each team or project they belong to.
@@ -217,7 +217,7 @@ metadata:
   name: ml-developer
 spec:
   rules:
-    - kinds: [policies, keys, service-accounts, policy-bindings, host-keys, rate-limits]
+    - kinds: [policies, keys, service-accounts, accounts, host-keys, rate-limits]
       verbs: [get, list]
     - kinds: [keys, service-accounts]
       verbs: [get, list, create, update, delete, rotate]
@@ -227,11 +227,11 @@ spec:
       verbs: [read]
 ```
 
-`kinds` are `accounts audit budgets debug groups host-bindings host-keys hosts keys license logs master-key models policies policy-bindings pools pricings projects providers rate-limits role-bindings roles scim-clients secret-keys service-accounts settings system teams tokens usage users`, plus `*`. `verbs` are `apply attach create delete destroy detach generate get health list mint read reload revoke rewrap rotate snapshot update`, plus `*`.
+`kinds` are `accounts audit budgets debug groups host-bindings host-keys hosts keys license logs master-key models policies pools pricings projects providers rate-limits role-bindings roles scim-clients secret-keys service-accounts settings system teams tokens usage users`, plus `*`. `verbs` are `apply attach create delete destroy detach generate get health list mint read reload revoke rewrap rotate snapshot update`, plus `*`.
 
 ### Groups
 
-A binding names a group by name. The name is matched by a local `Group` row and by a group claim your identity provider asserts at sign-in; the two combine, so bindings keep working when you move from local groups to SSO. Four virtual groups always exist without a row: `system:authenticated`, `system:serviceaccounts`, `system:serviceaccounts:<project>` for the service accounts a project owns, and `system:serviceaccounts:team:<team>` for those a team owns directly. Changing a local group's `metadata.name` through the control API is refused with `409 resource_in_use` while a role or policy binding names the old name; remove the group from those bindings or point them at the new name first. Its `displayName` can change freely.
+A binding names a group by name. The name is matched by a local `Group` row and by a group claim your identity provider asserts at sign-in; the two combine, so bindings keep working when you move from local groups to SSO. Four virtual groups always exist without a row: `system:authenticated`, `system:serviceaccounts`, `system:serviceaccounts:<project>` for the service accounts a project owns, and `system:serviceaccounts:team:<team>` for those a team owns directly. Changing a local group's `metadata.name` through the control API is refused with `409 resource_in_use` while a role binding names the old name; remove the group from those bindings or point them at the new name first. Its `displayName` can change freely.
 
 ### Reads
 
