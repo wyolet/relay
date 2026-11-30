@@ -146,7 +146,7 @@ func refusePolicyEdit(ctx context.Context, d Deps, policyID string) error {
 	return policyInUse(by, fmt.Sprintf("you can't change this policy: it is applied to %s, whose policy you may not set; duplicate it and edit the copy", accountsText(by)))
 }
 
-// refuseLinkedEdit refuses an update of the rate limit or budget id while a policy linking it is applied to an account whose policy the caller may not set. The linking policies are the ones its delete takes the link from.
+// refuseLinkedEdit refuses an update of the rate limit or budget id while a policy linking it is applied to an account whose policy the caller may not set. The linking policies are the ones that block its delete.
 func refuseLinkedEdit(ctx context.Context, d Deps, kind, id string) error {
 	if d.Stores == nil || maySetEveryPolicy(ctx, d.Authz) {
 		return nil

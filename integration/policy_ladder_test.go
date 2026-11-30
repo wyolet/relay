@@ -232,6 +232,29 @@ func (ls *ladderStack) deleteReportsPolicy(t *testing.T, plural, id, policyName 
 	t.Fatalf("delete answer %s does not report policy %s", raw, policyName)
 }
 
+// deleteRefusedByPolicy deletes a row and checks the answer is a 409 naming the policy that links it.
+func (ls *ladderStack) deleteRefusedByPolicy(t *testing.T, plural, id, policyName string) {
+	t.Helper()
+	code, raw := ls.adminDo(http.MethodDelete, "/api/"+plural+"/by-id/"+id, "")
+	if code != http.StatusConflict {
+		t.Fatalf("DELETE /api/%s = %d: %s, want 409 resource_in_use", plural, code, raw)
+	}
+	var body struct {
+		Blockers []struct {
+			Kind  string `json:"kind"`
+			Items []struct {
+				Name string `json:"name"`
+			} `json:"items"`
+		} `json:"blockers"`
+	}
+	if err := json.Unmarshal(raw, &body); err != nil {
+		t.Fatalf("decode delete answer %s: %v", raw, err)
+	}
+	if len(body.Blockers) != 1 || body.Blockers[0].Kind != "policy" || len(body.Blockers[0].Items) != 1 || body.Blockers[0].Items[0].Name != policyName {
+		t.Fatalf("delete answer %s, want policy %s as the only blocker", raw, policyName)
+	}
+}
+
 func (ls *ladderStack) policySpec(t *testing.T, id string) map[string]any {
 	t.Helper()
 	code, raw := ls.adminDo(http.MethodGet, "/api/policies/"+id, "")
@@ -247,8 +270,8 @@ func (ls *ladderStack) policySpec(t *testing.T, id string) map[string]any {
 	return row.Spec
 }
 
-// A hard budget refuses with 429 once spent; deleting it is allowed, the answer reports the policy that loses the cap, and the policy then admits again.
-func TestIntegration_DeletingALinkedBudgetReportsAndLiftsTheCap(t *testing.T) {
+// A hard budget refuses with 429 once spent; deleting it while the policy links it is refused, naming the policy, and the cap keeps applying.
+func TestIntegration_DeletingALinkedBudgetIsRefusedAndKeepsTheCap(t *testing.T) {
 	t.Parallel()
 	ls := newLadderStack(t)
 	budgetID := ls.create(t, "budgets", `{"metadata":{"name":"ladder-budget"},"spec":{"amountUsd":"1"}}`)
@@ -264,23 +287,22 @@ func TestIntegration_DeletingALinkedBudgetReportsAndLiftsTheCap(t *testing.T) {
 		t.Fatalf("refusal %s, want budget_exceeded", raw)
 	}
 
-	ls.deleteReportsPolicy(t, "budgets", budgetID, "ladder-budgeted")
-	if ids, _ := ls.policySpec(t, policyID)["budgets"].([]any); len(ids) != 0 {
-		t.Fatalf("policy still links budgets %v after the delete", ids)
+	ls.deleteRefusedByPolicy(t, "budgets", budgetID, "ladder-budgeted")
+	if ids, _ := ls.policySpec(t, policyID)["budgets"].([]any); len(ids) != 1 {
+		t.Fatalf("policy budgets = %v after the refused delete, want the budget kept", ids)
 	}
 	ls.sync(t)
-	if code, _, raw := ls.chat(t); code != http.StatusOK {
-		t.Fatalf("after the budget delete = %d %s, want the policy to admit without the cap", code, raw)
+	if code, _, raw := ls.chat(t); code != http.StatusTooManyRequests || !strings.Contains(string(raw), "budget_exceeded") {
+		t.Fatalf("after the refused budget delete = %d %s, want the cap to keep refusing", code, raw)
 	}
 }
 
-// Deleting a rate limit a policy links is allowed and reported; the policy keeps its other links and stops counting that limit.
-func TestIntegration_DeletingALinkedRateLimitReportsAndLiftsTheCap(t *testing.T) {
+// Deleting a rate limit a policy links is refused, naming the policy; the policy keeps counting that limit.
+func TestIntegration_DeletingALinkedRateLimitIsRefusedAndKeepsTheCap(t *testing.T) {
 	t.Parallel()
 	ls := newLadderStack(t)
 	rlID := ls.create(t, "rate-limits", `{"metadata":{"name":"ladder-one-an-hour"},"spec":{"rules":[{"meter":"requests","amount":1,"window":3600,"strategy":"fixed-window"}]}}`)
-	budgetID := ls.create(t, "budgets", `{"metadata":{"name":"ladder-roomy"},"spec":{"amountUsd":"1000"}}`)
-	policyID := ls.create(t, "policies", `{"metadata":{"name":"ladder-limited"},"spec":{"rateLimits":[{"rateLimitId":"`+rlID+`"}],"budgets":[{"budgetId":"`+budgetID+`"}]}}`)
+	policyID := ls.create(t, "policies", `{"metadata":{"name":"ladder-limited"},"spec":{"rateLimits":[{"rateLimitId":"`+rlID+`"}]}}`)
 	ls.bindToUser(t, policyID)
 	ls.sync(t)
 
@@ -291,19 +313,13 @@ func TestIntegration_DeletingALinkedRateLimitReportsAndLiftsTheCap(t *testing.T)
 		t.Fatalf("second request = %d (Retry-After %q) %s, want 429 with Retry-After", code, hdr.Get("Retry-After"), raw)
 	}
 
-	ls.deleteReportsPolicy(t, "rate-limits", rlID, "ladder-limited")
-	spec := ls.policySpec(t, policyID)
-	if rls, _ := spec["rateLimits"].([]any); len(rls) != 0 {
-		t.Fatalf("policy still links rate limits %v after the delete", rls)
-	}
-	if bs, _ := spec["budgets"].([]any); len(bs) != 1 {
-		t.Fatalf("policy budgets = %v, want the budget kept", bs)
+	ls.deleteRefusedByPolicy(t, "rate-limits", rlID, "ladder-limited")
+	if rls, _ := ls.policySpec(t, policyID)["rateLimits"].([]any); len(rls) != 1 {
+		t.Fatalf("policy rate limits = %v after the refused delete, want the limit kept", rls)
 	}
 	ls.sync(t)
-	for range 2 {
-		if code, _, raw := ls.chat(t); code != http.StatusOK {
-			t.Fatalf("after the rate-limit delete = %d %s", code, raw)
-		}
+	if code, _, raw := ls.chat(t); code != http.StatusTooManyRequests {
+		t.Fatalf("after the refused rate-limit delete = %d %s, want the limit to keep refusing", code, raw)
 	}
 }
 

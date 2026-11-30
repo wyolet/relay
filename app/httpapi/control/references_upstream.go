@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/wyolet/relay/app/account"
+	"github.com/wyolet/relay/pkg/catalogkind/policy"
 	"github.com/wyolet/relay/pkg/meta"
 )
 
@@ -126,14 +127,16 @@ func keysInAccounts(ctx context.Context, d Deps, in func(accountID string) bool)
 	return out, nil
 }
 
-// scanPoolRefs and scanBudgetRefs find nothing that blocks a delete: the
-// policies linking the row lose the link (droppedLinkScans).
+// scanPoolRefs finds nothing that blocks a pool's delete: the policies linking
+// it keep its id and narrow (droppedLinkScans).
 func scanPoolRefs(context.Context, Deps, string) ([]referenceItem, error) {
 	return []referenceItem{}, nil
 }
 
-func scanBudgetRefs(context.Context, Deps, string) ([]referenceItem, error) {
-	return []referenceItem{}, nil
+// scanBudgetRefs lists the policies linking the budget. They block its delete:
+// a policy that lost the link would stop counting the cap, widening.
+func scanBudgetRefs(ctx context.Context, d Deps, id string) ([]referenceItem, error) {
+	return policiesLinking(ctx, d, "spec.budgets[].budgetId", func(p *policy.Policy) bool { return slices.Contains(p.BudgetIDs(), id) })
 }
 
 // scanUpstreamAtHost lists the accounts and pools held at a host; neither
