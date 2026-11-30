@@ -106,6 +106,38 @@ Available for `providers`, `hosts`, `models`, `pricings`, `policies`, `host-keys
 
 Each `references` item carries `blocks` and `detachable`. A delete answers `409` while any item has `blocks: true`; a link the delete would take has `blocks: false`. A blocking item with `detachable: true` can be released with `detach`; one with `detachable: false` has to be reassigned or deleted first.
 
+### Delete plans
+
+```
+GET    /api/{plural}/by-id/{id}/delete-plan          what the delete takes along, changes and is blocked by
+DELETE /api/{plural}/by-id/{id}?plan=<fingerprint>   apply that plan
+```
+
+Available for every kind above, and for `keys`, `host-bindings` and `role-bindings`. Read the plan, show it, then send its `fingerprint` back with the delete:
+
+```json
+{
+  "target":  {"kind": "project", "id": "…", "name": "scarlet"},
+  "deletes": [{"kind": "service-account", "id": "…", "name": "bot", "via": "spec.projectId", "otherScope": false}],
+  "deletesHidden": 0,
+  "changes": [{"kind": "role-binding", "id": "…", "name": "readers", "field": "spec.subjects", "change": "drops_entry"}],
+  "changesHidden": 0,
+  "blocks":  [{"kind": "account", "id": "…", "name": "ops", "field": "spec.policyId", "reason": "uses_policy", "target": {"kind": "policy", "id": "…", "name": "scarlet-tier"}}],
+  "blocksHidden": 0,
+  "implicit": 2,
+  "fingerprint": "sha256:…"
+}
+```
+
+- `deletes` are the rows that go with the target: what it owns, and what means nothing without it (a service account's relay keys, a host's host keys, bindings, pricings and accounts), recursively. `via` is the field on the row that points at the row it goes with. `otherScope: true` marks a share of a deleted account received by a scope the delete leaves; relay keys running in it move to their principal's own account.
+- `implicit` counts the rows relay keeps for a deleted team, project or service account (its own account, with that account's policy) and for its members; they go without being listed.
+- `changes` are rows that stay and lose the deleted rows: `drops_entry` (a role binding's subjects, a pool's accounts or host keys, a pricing's models), `clears_field` (a host binding's pricing), `moves_account` (a relay key in a revoked share).
+- `blocks` refuse the delete until fixed. `reason` is `uses_policy` (an account names a deleted policy), `links_budget`, `links_rate_limit` or `links_pool` (a policy links a deleted budget, rate limit or pool: remove the link from the policy), `names_secret` (a settings section names a deleted host key's stored secret), `required_reference` (the row means nothing without the deleted row), `last_entry` (the deleted row is the last entry of a list the row needs, such as a role binding's only subject) or `not_permitted` (you may not delete or update a row the delete would). `target` is the deleted row the block points at, which may be deep in what the delete takes.
+
+Every row in `deletes` passes your delete checks and every row in `changes` your update checks, as their own calls would; one that doesn't is a `not_permitted` block. Rows you may not see are counted in `deletesHidden`, `changesHidden` and `blocksHidden`, never named. A target you may not see answers `404`; one you may not delete, the answer its delete gives.
+
+`DELETE …?plan=<fingerprint>` computes the plan again in one transaction. When the fingerprint still matches and there are no blocks, it makes every change, deletes the target and every row in `deletes`, and answers `200` with the plan as applied; each row deleted or changed is audited as its own delete or update under the target's delete request. Otherwise nothing is written and it answers `409` with `plan` as it is now: `delete_plan_changed` when the fingerprint differs (rows were added, edited or removed since you read it; show the new plan and confirm again), `resource_in_use` when the plan has blocks. The fingerprint covers every row deleted or changed with its `resourceVersion`, and every block, hidden ones included. A `DELETE` without `plan` behaves as described above.
+
 ### Host keys
 
 ```
