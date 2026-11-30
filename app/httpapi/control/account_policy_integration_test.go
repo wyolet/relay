@@ -141,14 +141,37 @@ func TestAccountPolicy_Refusals(t *testing.T) {
 	}
 	unchanged(t)
 
-	// PUT /accounts runs the same check on spec.policyId.
-	stored, err := w.stores.Account.Get(t.Context(), acct)
-	must(t, "get account", err)
-	body, _ := json.Marshal(map[string]any{"metadata": stored.Meta, "spec": map[string]any{"hostId": stored.Spec.HostID, "policyId": w.farPol.Meta.ID}})
-	if rec := w.send("dave", http.MethodPut, "/accounts/by-id/"+acct, string(body)); rec.Code != http.StatusBadRequest {
-		t.Fatalf("PUT /accounts naming another team's policy: %d %s, want 400", rec.Code, rec.Body)
+}
+
+// POST and PUT /accounts never change the policy: an omitted or unchanged policyId keeps the stored one, any other value answers 422 naming PUT /accounts/{ref}/policy, a valid one included.
+func TestAccountPolicy_AccountRoutesKeepIt(t *testing.T) {
+	w := newPolicyWorld(t)
+	acct := w.teamAcct.Meta.ID
+	put := func(spec map[string]any) *httptest.ResponseRecorder {
+		stored, err := w.stores.Account.Get(t.Context(), acct)
+		must(t, "get account", err)
+		spec["hostId"] = stored.Spec.HostID
+		body, _ := json.Marshal(map[string]any{"metadata": map[string]any{"name": stored.Meta.Name, "displayName": "Renamed"}, "spec": spec})
+		return w.send("dave", http.MethodPut, "/accounts/by-id/"+acct, string(body))
 	}
-	unchanged(t)
+	for name, spec := range map[string]map[string]any{
+		"omitted":   {},
+		"unchanged": {"policyId": w.polA.Meta.ID},
+	} {
+		wantStatus(t, put(spec), http.StatusOK)
+		if got := w.policyOf(t, acct); got != w.polA.Meta.ID {
+			t.Fatalf("%s policyId: account policy = %q, want pol-a kept", name, got)
+		}
+	}
+	for name, id := range map[string]string{"another valid policy": w.polB.Meta.ID, "another team's": w.farPol.Meta.ID} {
+		rec := put(map[string]any{"policyId": id})
+		if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "PUT /accounts/{ref}/policy") || !strings.Contains(rec.Body.String(), "body.spec.policyId") {
+			t.Fatalf("%s through PUT /accounts: %d %s, want 422 pointing at the policy route", name, rec.Code, rec.Body)
+		}
+		if got := w.policyOf(t, acct); got != w.polA.Meta.ID {
+			t.Fatalf("%s: account policy = %q, want pol-a kept", name, got)
+		}
+	}
 }
 
 // The write is audited as the account's update.

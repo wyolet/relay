@@ -34,7 +34,7 @@ func registerAccountPolicy(api huma.API, d Deps, protect huma.Middlewares) {
 		Method:      http.MethodPut,
 		Path:        "/accounts/{ref}/policy",
 		Summary:     "Set the policy an account names",
-		Description: "Sets the account's spec.policyId, or clears it for a null policyId, and answers the account as written. It is an update of the account: it needs update on the account and runs the reference checks PUT /accounts/by-id/{id} runs on spec.policyId, with the same answers. When the account already names the policy, nothing is written and the account is answered. A concurrent change to the account answers 409 conflict; nothing was written.",
+		Description: "Sets the account's spec.policyId, or clears it for a null policyId, and answers the account as written. It is the only route that changes an account's policy (POST and PUT /accounts keep it as stored) and an update of the account: it needs update on the account and runs the account's checks, the policy's scope rules included. When the account already names the policy, nothing is written and the account is answered. A concurrent change to the account answers 409 conflict; nothing was written.",
 		Tags:        []string{"accounts"},
 		Middlewares: protect,
 		Errors:      []int{400, 401, 403, 404, 500},

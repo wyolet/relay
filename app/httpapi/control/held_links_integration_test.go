@@ -43,9 +43,9 @@ func TestSavesKeepLinksToUnseenOrganizationRows(t *testing.T) {
 		return `{"metadata":{"name":"` + w.teamAcct.Meta.Name + `","displayName":"Shared","owner":{"kind":"team","id":"` + teamOne.ID + `"}},"spec":` + string(spec) + `}`
 	}
 	wantStatus(t, w.send("dave", http.MethodPut, "/accounts/by-id/"+w.teamAcct.Meta.ID, acct(orgPol.Meta.ID)), http.StatusOK)
+	wantStatus(t, w.send("dave", http.MethodPut, "/accounts/"+w.teamAcct.Meta.ID+"/policy", `{"policyId":"`+orgPol.Meta.ID+`"}`), http.StatusOK)
 	other := &policy.Policy{Meta: meta.Metadata{ID: ids.New(), Name: "org-other", Owner: org}}
 	must(t, "another org policy", w.stores.Policy.Upsert(ctx, other))
 	must(t, "reload", w.cat.Reload(ctx))
-	wantStatus(t, w.send("dave", http.MethodPut, "/accounts/by-id/"+w.teamAcct.Meta.ID, acct(other.Meta.ID)), http.StatusNotFound)
 	wantStatus(t, w.send("dave", http.MethodPut, "/accounts/"+w.teamAcct.Meta.ID+"/policy", `{"policyId":"`+other.Meta.ID+`"}`), http.StatusNotFound)
 }

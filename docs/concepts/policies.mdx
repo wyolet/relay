@@ -126,7 +126,7 @@ curl -H "Authorization: Bearer $RELAY_ADMIN_TOKEN" \
 
 To govern a team, set the policy on its account (`team-<team>`); a project, `project-<project>`; a service account, `sa-<name>`; one person inside a team or project, their member account there; a provider organization, its provider account. See [Kinds of account](/concepts/accounts#kinds-of-account).
 
-Set it with `PUT /api/accounts/{ref}/policy` (`{"policyId": "…"}`, `null` to clear), or in `spec.policyId` of `PUT /api/accounts/by-id/{id}`. Both take update permission on the account and run the same checks. A plain `PUT` of the account that leaves `policyId` out clears it.
+Set it with `PUT /api/accounts/{ref}/policy` (`{"policyId": "…"}`, `null` to clear), which takes update permission on the account. It is the only route that changes it: `POST /api/accounts` and `PUT /api/accounts/by-id/{id}` keep the stored policy when `policyId` is left out or sent back unchanged, and answer `422` to any other value.
 
 The account's scope decides which policies it may name: a policy owned by that scope, an enclosing scope (a project's account may use its team's policies), the organization, or a host. A policy owned by a user goes on that user's own accounts, or on accounts of a team or project where its owner may update accounts. The policy's pools, and the host keys in them, must be usable from the account's scope. A policy or pool the account may not use is refused with `400`. If the account later leaves that scope, for example a project moved to another team, the policy stops applying to it, and so does a user's policy once that user may no longer update accounts in the team or project.
 

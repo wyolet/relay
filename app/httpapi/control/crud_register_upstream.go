@@ -24,7 +24,7 @@ func registerUpstreamCRUD(api huma.API, d Deps, protect huma.Middlewares, rows k
 		func(a *account.Account) error { return a.Validate() },
 		meta.OwnerUser,
 		listScanResolver(d.Stores.Account, ameta),
-		guardAccount(d),
+		guardAccountRoute(d),
 		d.enrichAccount,
 		d.enrichAccounts,
 		d.accountInUse,
@@ -33,7 +33,7 @@ func registerUpstreamCRUD(api huma.API, d Deps, protect huma.Middlewares, rows k
 		false,
 		protect,
 		&accountFilter,
-		usableFor(c, "pool", refcheck.Checker.UsablePoolAccount),
+		usableFor(c, "pool", refcheck.Checker.UsablePoolAccount).or("host-key", refcheck.Checker.UsableHostKeyAccount),
 	))
 
 	plc := poolChecks(d)
