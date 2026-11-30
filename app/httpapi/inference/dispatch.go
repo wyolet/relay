@@ -436,7 +436,8 @@ func dispatchCanonical(d Deps, w http.ResponseWriter, r *http.Request, in Dispat
 		surfaceDroppedParams(w, route.Model.Meta.Name, stripCanonicalParams(canonReq, u), metrics.DropUnsupportedByModel)
 	}
 
-	wireBody, err := upstreamV1.SerializeRequest(canonReq)
+	rules := hopWireRules(d.Specs, &hops[0])
+	wireBody, err := serializeWithRules(upstreamV1, canonReq, rules)
 	if err != nil {
 		d.fireUsageFailure(ctx, "marshal_request", err.Error())
 		if errors.Is(err, v1.ErrUnsupportedRequest) {
@@ -452,7 +453,9 @@ func dispatchCanonical(d Deps, w http.ResponseWriter, r *http.Request, in Dispat
 	if lc != nil {
 		lc.Translator = upstreamV1
 	}
-	result, pErr := d.Pipeline.Run(ctx, pipelineRequest(r, in, route, hops, upstreamAdapter, wireBody, hops[0].Binding.Spec.Adapter, lc, d.Specs, true))
+	preq := pipelineRequest(r, in, route, hops, upstreamAdapter, wireBody, hops[0].Binding.Spec.Adapter, lc, d.Specs, true)
+	preq.HopBody = hopBodyWithRules(preq.HopBody, d.Specs, hops, rules, upstreamV1, canonReq)
+	result, pErr := d.Pipeline.Run(ctx, preq)
 	if pErr != nil {
 		mapRunErr(w, d.Specs.Spec(in.Inbound), pErr)
 		return

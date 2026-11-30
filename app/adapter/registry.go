@@ -124,6 +124,7 @@ func (r *Registry) Specs() []*Spec {
 //     cross-shape route can always translate.
 //   - Every Family names a registered spec that has no Family of its own
 //     (FamilyName does not follow chains).
+//   - Every spec with WireRules has a Translator that applies them.
 func (r *Registry) AssertWired() error {
 	for _, n := range adapters.UpstreamBindingNames() {
 		s := r.byName[n]
@@ -137,6 +138,9 @@ func (r *Registry) AssertWired() error {
 	for _, s := range r.specs {
 		if len(s.InboundPaths) > 0 && !s.BytePass && s.Translator == nil {
 			return fmt.Errorf("adapter.Registry: inbound spec %q has no canonical translator", s.Name)
+		}
+		if _, ok := s.Translator.(v1.WireRulesSerializer); s.WireRules != nil && !ok {
+			return fmt.Errorf("adapter.Registry: spec %q has wire rules but its translator does not apply them", s.Name)
 		}
 		if s.Family != "" {
 			f := r.byName[s.Family]
