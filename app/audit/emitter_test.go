@@ -3,6 +3,7 @@ package audit
 import (
 	"context"
 	"errors"
+	"runtime"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -236,12 +237,15 @@ func TestEmitPruneAndCloseTogether(t *testing.T) {
 			}
 		}()
 	}
-	// A prune caller of its own, racing the ticker's.
+	// A prune caller of its own, racing the ticker's. It keeps going past 200
+	// until one prune lands: a scheduler can park the flipper below on 0 for
+	// the whole loop, and the 1ms ticker can be starved until Close.
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		for i := 0; i < 200; i++ {
+		for i := 0; i < 200 || sink.pruned.Load() == 0; i++ {
 			e.Prune()
+			runtime.Gosched()
 		}
 	}()
 	// Retention flipping under the prune loop, through the disabled value 0.
