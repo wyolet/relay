@@ -127,8 +127,9 @@ ENTRYPOINT ["/relay"]
 # against managed PG.
 FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS standalone
 LABEL org.opencontainers.image.source="https://github.com/wyolet/relay"
-# libxml2 floor: CVE-2026-86144. A cached layer otherwise keeps the version it was built with.
-RUN apk add --no-cache postgresql16 postgresql16-client tzdata 'libxml2>=2.13.9-r3' \
+# apk upgrade takes base-image fixes newer than the pinned digest. libxml2 floor: CVE-2026-11979; a cached layer otherwise keeps the version it was built with.
+RUN apk upgrade --no-cache \
+    && apk add --no-cache postgresql16 postgresql16-client tzdata 'libxml2>=2.13.9-r5' \
     && mkdir -p /var/lib/postgresql/data /run/postgresql \
     && chown -R postgres:postgres /var/lib/postgresql /run/postgresql
 COPY --from=builder /relay /relay
@@ -161,7 +162,8 @@ ENTRYPOINT ["/usr/local/bin/relay-standalone-entrypoint.sh"]
 # so `docker run <image> catalog-validate ...` runs either binary.
 FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS catalog-server
 LABEL org.opencontainers.image.source="https://github.com/wyolet/relay"
-RUN apk add --no-cache git \
+RUN apk upgrade --no-cache \
+    && apk add --no-cache git \
     && addgroup -S -g 65532 catalog \
     && adduser -S -D -H -u 65532 -G catalog catalog
 COPY --from=catalog-builder /out/catalog-server /out/catalog-validate /usr/local/bin/
