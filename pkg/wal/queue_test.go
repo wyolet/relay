@@ -404,6 +404,14 @@ func TestFlushOnRotate(t *testing.T) {
 	if n := <-flushed; n != -1 {
 		t.Fatalf("flush = %d, want the failing attempt", n)
 	}
+	// The pass marks the queue failing only after the flush function returns.
+	deadline := time.Now().Add(5 * time.Second)
+	for !q.failing.Load() {
+		if time.Now().After(deadline) {
+			t.Fatal("the failed pass never marked the queue failing")
+		}
+		time.Sleep(time.Millisecond)
+	}
 	if err := q.WriteBatch(testRecords(4)); err != nil {
 		t.Fatal(err)
 	}
