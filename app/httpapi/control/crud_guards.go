@@ -10,12 +10,11 @@ import (
 	"github.com/wyolet/relay/app/group"
 	"github.com/wyolet/relay/app/hostkey"
 	"github.com/wyolet/relay/app/license"
-	"github.com/wyolet/relay/app/policybinding"
 	"github.com/wyolet/relay/app/project"
-	"github.com/wyolet/relay/app/refcheck"
 	"github.com/wyolet/relay/app/role"
 	"github.com/wyolet/relay/app/rolebinding"
 	"github.com/wyolet/relay/app/serviceaccount"
+	"github.com/wyolet/relay/pkg/catalogkind/ratelimit"
 )
 
 // guardHostKey checks the key's host and account, which hostkey.Validate
@@ -41,12 +40,21 @@ func guardHostKey(d Deps) mutationGuard[hostkey.HostKey] {
 	}
 }
 
+// serviceAccountChecks are the checks the service-accounts routes run.
+func serviceAccountChecks(d Deps) kindChecks[serviceaccount.ServiceAccount] {
+	return kindChecks[serviceaccount.ServiceAccount]{
+		plural: "service-accounts", singular: "service-account", authz: d.Authz, gov: d.Catalog,
+		validate: func(sa *serviceaccount.ServiceAccount) error { return sa.Validate() },
+		guard:    guardServiceAccount(d),
+	}
+}
+
 func guardServiceAccount(d Deps) mutationGuard[serviceaccount.ServiceAccount] {
 	return func(ctx context.Context, action string, existing, incoming *serviceaccount.ServiceAccount) error {
 		if action == "delete" || incoming == nil {
 			return nil
 		}
-		if action == "update" && existing.Spec.ProjectID != incoming.Spec.ProjectID {
+		if action == "update" && existing.Meta.Owner != incoming.Meta.Owner {
 			return refuseServiceAccountMove(existing)
 		}
 		if err := refs(d).ServiceAccount(ctx, incoming); err != nil {
@@ -113,34 +121,11 @@ func guardRoleBinding(d Deps) mutationGuard[rolebinding.RoleBinding] {
 	}
 }
 
-// policyBindingChecks are the checks the policy-bindings routes run, shared with PUT /accounts/{ref}/policy and the policy edit guard.
-func policyBindingChecks(d Deps) kindChecks[policybinding.PolicyBinding] {
-	return policyBindingChecksWith(d, refs(d))
-}
-
-// policyBindingChecksWith is policyBindingChecks reading the rows its guard checks through c.
-func policyBindingChecksWith(d Deps, c refcheck.Checker) kindChecks[policybinding.PolicyBinding] {
-	return kindChecks[policybinding.PolicyBinding]{
-		plural: "policy-bindings", singular: "policy-binding", authz: d.Authz, gov: d.Catalog,
-		validate: func(b *policybinding.PolicyBinding) error { return b.Validate() },
-		guard:    guardPolicyBindingWith(c),
-	}
-}
-
-func guardPolicyBinding(d Deps) mutationGuard[policybinding.PolicyBinding] {
-	return guardPolicyBindingWith(refs(d))
-}
-
-func guardPolicyBindingWith(c refcheck.Checker) mutationGuard[policybinding.PolicyBinding] {
-	return func(ctx context.Context, action string, existing, incoming *policybinding.PolicyBinding) error {
-		if action == "delete" || incoming == nil {
-			return nil
-		}
-		c := c
-		// The policy the stored binding already uses, in the same scope, is kept rather than chosen.
-		if action == "update" && existing.Meta.Owner == incoming.Meta.Owner {
-			c.Held = map[string]bool{existing.Spec.PolicyID: true}
-		}
-		return refErr(c.PolicyBinding(ctx, incoming))
+// rateLimitChecks are the checks the rate-limits routes run.
+func rateLimitChecks(d Deps) kindChecks[ratelimit.RateLimit] {
+	return kindChecks[ratelimit.RateLimit]{
+		plural: "rate-limits", singular: "rate-limit", authz: d.Authz, gov: d.Catalog,
+		validate: func(r *ratelimit.RateLimit) error { return r.Validate() },
+		guard:    guardRateLimitUpdate(d),
 	}
 }

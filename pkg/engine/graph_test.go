@@ -7,7 +7,7 @@ import (
 	"github.com/wyolet/relay/pkg/engine"
 )
 
-// binding names a team by slug, like a policy binding naming a group.
+// binding names a team by slug, like a role binding naming a group.
 type binding struct{ ID, TeamName string }
 
 type bindingPlan struct{ Team *team }

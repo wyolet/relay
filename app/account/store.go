@@ -1,4 +1,4 @@
-// Spec.HostID lives in the host_id column so a host delete cascades; Spec.GroupedByRelay lives in grouped_by_relay, which no write sets and the query clears once the row names its org. A shared account's source_account_id keeps the real account until its shares are revoked, its team_id, project_id, holder_sa_id or share_user_id take it along with its receiver, and share_receiver keeps one share per receiver. A caller account's kind, holder, scope and managed key are columns too, so a deleted team, project, user or service account takes its accounts along and one place holds one row. The spec JSONB carries the rest.
+// Spec.HostID lives in the host_id column so a host delete cascades; Spec.PolicyID lives in policy_id, whose foreign key refuses deleting a policy an account names;Spec.GroupedByRelay lives in grouped_by_relay, which no write sets and the query clears once the row names its org. A shared account's source_account_id keeps the real account until its shares are revoked, its team_id, project_id, holder_sa_id or share_user_id take it along with its receiver, and share_receiver keeps one share per receiver. A caller account's kind, holder, scope and managed key are columns too, so a deleted team, project, user or service account takes its accounts along and one place holds one row. The spec JSONB carries the rest.
 
 package account
 
@@ -169,6 +169,14 @@ func (s *Store) SetMembership(ctx context.Context, a *Account, closed, followsRo
 	return nil
 }
 
+// SetPolicy sets the policy account id names, "" for none, whatever version the row is at.
+func (s *Store) SetPolicy(ctx context.Context, id, policyID string) error {
+	if err := s.q.SetAccountPolicy(ctx, gen.SetAccountPolicyParams{ID: id, PolicyID: text(policyID)}); err != nil {
+		return fmt.Errorf("account.SetPolicy: %w", err)
+	}
+	return nil
+}
+
 func (s *Store) uniqueName(ctx context.Context, base string) (string, error) {
 	var nameErr error
 	name := slug.Unique(base, func(c string) bool {
@@ -198,6 +206,7 @@ func fromRow(r gen.Account) (*Account, error) {
 		return nil, fmt.Errorf("spec: %w", err)
 	}
 	spec.HostID = r.HostID.String
+	spec.PolicyID = r.PolicyID.String
 	spec.SourceAccountID = r.SourceAccountID.String
 	spec.SharedBy = nil
 	spec.GroupedByRelay = r.GroupedByRelay
@@ -237,6 +246,7 @@ func toUpsertParams(a *Account) (gen.UpsertAccountParams, error) {
 		Name:                a.Meta.Name,
 		DisplayName:         a.Meta.DisplayName,
 		HostID:              text(a.Spec.HostID),
+		PolicyID:            text(a.Spec.PolicyID),
 		Metadata:            metaJSON,
 		Spec:                specJSON,
 		Kind:                string(kind),

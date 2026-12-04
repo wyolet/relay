@@ -57,9 +57,9 @@ func TestOwnerNameResolvesToID(t *testing.T) {
 // A field v1alpha3 dropped from one of relay's kinds is refused by name with what replaces it, under either apiVersion and the auth module's: ignoring it would drop a restriction the author meant.
 func TestRemovedFieldsAreRefused(t *testing.T) {
 	for _, tc := range []struct{ name, doc, want string }{
-		{"a key's policy", "apiVersion: " + APIVersion + "\nkind: Key\nmetadata: {name: ci-key}\nspec: {principal: {kind: serviceaccount, name: ci}, keyHash: x, policy: basic}\n", "wire: doc 0 kind=Key name=ci-key: Key no longer has spec.policy (use a PolicyBinding on the account the key runs in)"},
-		{"a team's budget", "apiVersion: " + APIVersion + "\nkind: Team\nmetadata: {name: platform}\nspec: {budget: {amount: \"100\"}}\n", "wire: doc 0 kind=Team name=platform: Team no longer has spec.budget (use a Budget linked by the policy bound to the team)"},
-		{"a project's budget, previous apiVersion", "apiVersion: " + PreviousAPIVersion + "\nkind: Project\nmetadata: {name: search}\nspec: {team: platform, budget: {amount: \"100\", period: week}}\n", "wire: doc 0 kind=Project name=search: Project no longer has spec.budget (use a Budget linked by the policy bound to the project)"},
+		{"a key's policy", "apiVersion: " + APIVersion + "\nkind: Key\nmetadata: {name: ci-key}\nspec: {principal: {kind: serviceaccount, name: ci}, keyHash: x, policy: basic}\n", "wire: doc 0 kind=Key name=ci-key: Key no longer has spec.policy (use spec.policy on the account the key runs in)"},
+		{"a team's budget", "apiVersion: " + APIVersion + "\nkind: Team\nmetadata: {name: platform}\nspec: {budget: {amount: \"100\"}}\n", "wire: doc 0 kind=Team name=platform: Team no longer has spec.budget (use a Budget linked by the policy the team's account names)"},
+		{"a project's budget, previous apiVersion", "apiVersion: " + PreviousAPIVersion + "\nkind: Project\nmetadata: {name: search}\nspec: {team: platform, budget: {amount: \"100\", period: week}}\n", "wire: doc 0 kind=Project name=search: Project no longer has spec.budget (use a Budget linked by the policy the project's account names)"},
 		{"a team's budget, the auth module's apiVersion", "apiVersion: " + authmanifest.APIVersion + "\nkind: Team\nmetadata: {name: platform}\nspec: {budget: {amount: \"100\"}}\n", `wire: doc 0 Team "platform": spec.budget: unknown field "budget"`},
 	} {
 		_, err := Parse(strings.NewReader(tc.doc))

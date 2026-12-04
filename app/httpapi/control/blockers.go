@@ -27,10 +27,10 @@ type blockerItem struct {
 // field. Count includes the Hidden rows the caller may not see; Items lists
 // only the visible ones.
 type blockerGroup struct {
-	Kind       string        `json:"kind"       doc:"Kind of the referencing rows, as an API singular (policy, host-key, policy-binding, …)."`
+	Kind       string        `json:"kind"       doc:"Kind of the referencing rows, as an API singular (policy, host-key, account, …)."`
 	Field      string        `json:"field"      doc:"Field path on those rows that names the target, such as spec.poolIds."`
 	Detachable bool          `json:"detachable" doc:"The rows can let go of the target (POST …/detach does it); otherwise reassign or delete them first."`
-	Deleted    bool          `json:"deleted,omitempty" doc:"In a delete's answer: the rows went with the target instead of letting go of it, such as a policy binding left with no account when a share is revoked."`
+	Deleted    bool          `json:"deleted,omitempty" doc:"In a delete's answer: the rows went with the target instead of letting go of it."`
 	Count      int           `json:"count"      doc:"Every referencing row, including the hidden ones."`
 	Hidden     int           `json:"hidden"     doc:"Referencing rows in scopes the caller may not see; they are counted but not listed."`
 	Items      []blockerItem `json:"items"      doc:"The referencing rows the caller may see."`
@@ -38,12 +38,12 @@ type blockerGroup struct {
 
 // deleteDetachedBody is the 200 a delete answers when it took links from rows that stay.
 type deleteDetachedBody struct {
-	Detached []blockerGroup `json:"detached" doc:"Links the delete took from rows that stay, grouped like blockers: a policy that lost a rate limit or budget, or narrowed to the pools and credentials it still links."`
+	Detached []blockerGroup `json:"detached" doc:"Links the delete took from rows that stay, grouped like blockers: a policy that narrowed to the pools it still links, a pool that lost a deleted host key or account."`
 }
 
 // conflictBody documents a 409: the error envelope, plus blockers when the code is resource_in_use.
 type conflictBody struct {
-	Err      httpapi.APIErrorBody `json:"error"              doc:"The error. code says which conflict: resource_in_use, stale_resource_version, managed_by_source, duplicate_binding, account_shared, share_exists, reshare_refused or already_reachable."`
+	Err      httpapi.APIErrorBody `json:"error"              doc:"The error. code says which conflict: resource_in_use, stale_resource_version, managed_by_source, account_shared, share_exists, reshare_refused or already_reachable."`
 	Blockers []blockerGroup       `json:"blockers,omitempty" doc:"With resource_in_use: the rows that still reference the target, grouped by kind and field."`
 }
 
@@ -80,12 +80,12 @@ func groupBlockers(ctx context.Context, a authz.Authorizer, items []referenceIte
 	groups := []blockerGroup{}
 	at := map[kindField]int{}
 	for _, it := range items {
-		k := kindField{it.Kind, it.Via, it.detachable, it.deleted}
+		k := kindField{it.Kind, it.Via, it.Detachable, it.Deleted}
 		i, ok := at[k]
 		if !ok {
 			i = len(groups)
 			at[k] = i
-			groups = append(groups, blockerGroup{Kind: it.Kind, Field: it.Via, Detachable: it.detachable, Deleted: it.deleted, Items: []blockerItem{}})
+			groups = append(groups, blockerGroup{Kind: it.Kind, Field: it.Via, Detachable: it.Detachable, Deleted: it.Deleted, Items: []blockerItem{}})
 		}
 		g := &groups[i]
 		g.Count++

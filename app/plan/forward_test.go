@@ -29,7 +29,7 @@ func TestNotifyRefMapsCatalogKinds(t *testing.T) {
 		}
 	}
 	// Every input kind the plans register must be reachable from some notification.
-	for _, k := range []engine.Kind{KindProvider, KindHost, KindModel, KindPricing, KindPolicy, KindPolicyBinding,
+	for _, k := range []engine.Kind{KindProvider, KindHost, KindModel, KindPricing, KindPolicy,
 		KindRateLimit, KindBudget, KindAccount, KindTeam, KindProject, KindServiceAccount, KindRole, KindRoleBinding, KindGroup} {
 		if got, ok := NotifyRef(string(k), "x"); !ok || got.Kind != k {
 			t.Errorf("kind %s is not forwarded", k)

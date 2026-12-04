@@ -24,7 +24,6 @@ import (
 	"github.com/wyolet/relay/app/keypool"
 	"github.com/wyolet/relay/app/overlay"
 	"github.com/wyolet/relay/app/payloadlog"
-	"github.com/wyolet/relay/app/policybinding"
 	"github.com/wyolet/relay/app/project"
 	"github.com/wyolet/relay/app/role"
 	"github.com/wyolet/relay/app/rolebinding"
@@ -93,7 +92,6 @@ func mountDeps(t *testing.T) Deps {
 		Group:          group.NewStore(pool),
 		Role:           role.NewStore(pool),
 		RoleBinding:    rolebinding.NewStore(pool),
-		PolicyBinding:  policybinding.NewStore(pool),
 		Secrets:        sec.Registry,
 		Stored:         sec.Stored,
 		SCIMClients:    authpg.NewSCIMTokens(pool),
@@ -101,7 +99,7 @@ func mountDeps(t *testing.T) Deps {
 	cat := appcatalog.New(stores.Provider, stores.Host, stores.Policy, stores.Model,
 		stores.HostKey, stores.RateLimit, stores.Key, stores.Pricing, stores.Binding)
 	cat.UseTenancy(stores.Team, stores.Project, stores.ServiceAccount, stores.Group,
-		stores.Role, stores.RoleBinding, stores.PolicyBinding)
+		stores.Role, stores.RoleBinding)
 	sink := &auditSink{}
 	return Deps{
 		Users:         user.NewStore(pool),

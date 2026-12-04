@@ -35,7 +35,7 @@ func (f Forwarder) Attached(ctx context.Context) {
 // NotifyRef maps a catalog notification to the engine row it names.
 func NotifyRef(kind, id string) (engine.Ref, bool) {
 	switch kind {
-	case "provider", "host", "model", "pricing", "policy", "policybinding", "ratelimit",
+	case "provider", "host", "model", "pricing", "policy", "ratelimit",
 		"budget", "pool", "account", "team", "project", "serviceaccount", "user", "role", "rolebinding", "group":
 		return engine.Ref{Kind: engine.Kind(kind), ID: id}, true
 	case "hostkey":

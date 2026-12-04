@@ -25,15 +25,14 @@ func (l Lookup) Memoized() Lookup {
 		Role:           memoByID(l.Role),
 		ServiceAccount: memoByID(l.ServiceAccount),
 
-		RoleBindingsFor:   memoListByID(l.RoleBindingsFor),
-		RoleBindings:      memoList(l.RoleBindings),
-		PolicyBindings:    memoList(l.PolicyBindings),
-		PolicyBindingsFor: memoListByID(l.PolicyBindingsFor),
-		MissingUsers:      memoMissing(l.MissingUsers),
-		UserVisible:       memoVisible(l.UserVisible),
-		DefaultAccount:    l.DefaultAccount,
-		UserMayBindIn:     memoMayBind(l.UserMayBindIn),
-		UserName:          memoName(l.UserName),
+		RoleBindingsFor:         memoListByID(l.RoleBindingsFor),
+		RoleBindings:            memoList(l.RoleBindings),
+		AccountsWithPolicy:      memoListByID(l.AccountsWithPolicy),
+		MissingUsers:            memoMissing(l.MissingUsers),
+		UserVisible:             memoVisible(l.UserVisible),
+		DefaultAccount:          l.DefaultAccount,
+		UserMayUpdateAccountsIn: memoMayUpdate(l.UserMayUpdateAccountsIn),
+		UserName:                memoName(l.UserName),
 
 		PersonalAccountOff: l.PersonalAccountOff,
 	}
@@ -107,7 +106,7 @@ func memoMissing(f func(context.Context, []string) ([]string, error)) func(conte
 	}
 }
 
-func memoMayBind(f func(context.Context, string, meta.Owner) (bool, error)) func(context.Context, string, meta.Owner) (bool, error) {
+func memoMayUpdate(f func(context.Context, string, meta.Owner) (bool, error)) func(context.Context, string, meta.Owner) (bool, error) {
 	if f == nil {
 		return nil
 	}

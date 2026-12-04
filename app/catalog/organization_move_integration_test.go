@@ -17,7 +17,6 @@ import (
 	"github.com/wyolet/relay/app/budget"
 	"github.com/wyolet/relay/app/catalogstore"
 	"github.com/wyolet/relay/app/hostkey"
-	"github.com/wyolet/relay/app/policybinding"
 	"github.com/wyolet/relay/app/pool"
 	"github.com/wyolet/relay/app/secret/stored"
 	"github.com/wyolet/relay/app/user"
@@ -101,17 +100,14 @@ func TestIntegration_Migration45RoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	acct := &account.Account{Meta: meta.Metadata{ID: meta.NewID(), Name: "acme-org", Owner: system}, Spec: account.Spec{HostID: hst.Meta.ID}}
-	if err := account.NewStore(q).Upsert(ctx, acct); err != nil {
-		t.Fatal(err)
-	}
+	exec(t, db, `INSERT INTO accounts (id, name, host_id, metadata, spec, kind) VALUES ($1, 'acme-org', $2, '{"owner": {"kind": "system"}}', '{}', 'provider')`, acct.Meta.ID, hst.Meta.ID)
 	pol := &policy.Policy{Meta: meta.Metadata{ID: meta.NewID(), Name: "ops-default", Owner: system}}
 	if err := catalogstore.NewPolicyStore(db).Upsert(ctx, pol); err != nil {
 		t.Fatal(err)
 	}
-	pb := &policybinding.PolicyBinding{Meta: meta.Metadata{ID: meta.NewID(), Name: "ops-default", Owner: system}, Spec: policybinding.Spec{PolicyID: pol.Meta.ID, AccountIDs: []string{acct.Meta.ID}}}
-	if err := policybinding.NewStore(db).Upsert(ctx, pb); err != nil {
-		t.Fatal(err)
-	}
+	bindingID := meta.NewID()
+	exec(t, db, `INSERT INTO policy_bindings (id, name, policy_id, metadata, spec) VALUES ($1, 'ops-default', $2, '{"owner": {"kind": "system"}}', '{}')`, bindingID, pol.Meta.ID)
+	exec(t, db, `INSERT INTO policy_binding_accounts (binding_id, account_id, position) VALUES ($1, $2, 0)`, bindingID, acct.Meta.ID)
 	ids := map[string]string{}
 	for _, name := range []string{"team", "personal-team", "group", "admin-role", "custom-role", "global-binding", "team-binding", "admin-user"} {
 		ids[name] = meta.NewID()
@@ -136,9 +132,7 @@ func TestIntegration_Migration45RoundTrip(t *testing.T) {
 	}
 	before44["role_bindings_scope"] = tableRows(t, db, "role_bindings", "scope_kind, scope_id")
 
-	if err := storage.MigrateUp(dsn); err != nil {
-		t.Fatalf("migrate up: %v", err)
-	}
+	storagetest.MigrateUpTo(t, dsn, 45)
 	for table, cols := range movedTables {
 		if diff := cmp.Diff(beforeMoved[table], tableRows(t, db, table, cols)); diff != "" {
 			t.Errorf("%s changed beside the owner (-44 +45):\n%s", table, diff)
@@ -152,7 +146,7 @@ func TestIntegration_Migration45RoundTrip(t *testing.T) {
 		{"roles", ids["custom-role"], "organization"},
 		{"role_bindings", ids["global-binding"], "organization"},
 		{"role_bindings", ids["team-binding"], "team"},
-		{"policy_bindings", pb.Meta.ID, "organization"},
+		{"policy_bindings", bindingID, "organization"},
 		{"accounts", acct.Meta.ID, "organization"},
 		{"policies", pol.Meta.ID, "system"}, // the boot moves it, next to the built-in rate limits it keeps
 	} {
@@ -162,6 +156,15 @@ func TestIntegration_Migration45RoundTrip(t *testing.T) {
 	}
 	if got := tableRows(t, db, "role_bindings", "scope_kind, scope_id")[ids["global-binding"]]; !strings.Contains(got, `"scope_kind":"organization"`) {
 		t.Errorf("global binding scope = %s, want organization", got)
+	}
+
+	// The boot runs on the current schema, where the account names the binding's policy.
+	if err := storage.MigrateUp(dsn); err != nil {
+		t.Fatalf("migrate up: %v", err)
+	}
+	var named string
+	if err := db.QueryRow(ctx, `SELECT COALESCE(policy_id, '') FROM accounts WHERE id = $1`, acct.Meta.ID).Scan(&named); err != nil || named != pol.Meta.ID {
+		t.Errorf("account policy after the upgrade = %q (%v), want %s", named, err, pol.Meta.ID)
 	}
 
 	// The boot moves the operator's policy; a user bound to the admin role globally still holds it at the global scope.
@@ -192,9 +195,17 @@ func TestIntegration_Migration45RoundTrip(t *testing.T) {
 		t.Fatalf("migrate down to 44: %v", err)
 	}
 	for table := range movedTables {
+		// Down 49 makes the account a binding of its own under a new id and name, so only its link comes back.
+		if table == "policy_bindings" {
+			continue
+		}
 		if diff := cmp.Diff(before44[table], tableRows(t, db, table, "name, display_name, metadata, spec")); diff != "" {
 			t.Errorf("%s after down differs from schema 44's rows (-before +after):\n%s", table, diff)
 		}
+	}
+	var boundPolicy, boundOwner string
+	if err := db.QueryRow(ctx, `SELECT b.policy_id, COALESCE(b.metadata->'owner'->>'kind', '') FROM policy_bindings b JOIN policy_binding_accounts a ON a.binding_id = b.id WHERE a.account_id = $1`, acct.Meta.ID).Scan(&boundPolicy, &boundOwner); err != nil || boundPolicy != pol.Meta.ID || boundOwner != "system" {
+		t.Errorf("binding after down = policy %q owner %q (%v), want %s owned by system", boundPolicy, boundOwner, err, pol.Meta.ID)
 	}
 	if diff := cmp.Diff(before44["role_bindings_scope"], tableRows(t, db, "role_bindings", "scope_kind, scope_id")); diff != "" {
 		t.Errorf("role binding scopes after down (-before +after):\n%s", diff)

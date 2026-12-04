@@ -25,11 +25,11 @@ const (
 
 // usablePurpose is one linking row's rule: check answers whether a row of linker kind owned by by may link t.
 type usablePurpose[T any] struct {
-	// name is the usable_for value, such as "binding".
+	// name is the usable_for value, such as "pool".
 	name string
-	// linker names the linking row in descriptions, such as "a policy binding".
+	// linker names the linking row in descriptions, such as "a pool".
 	linker string
-	// kind is the linking row's singular kind, such as "policy-binding": the caller must be allowed to create or update one in the usable_by scope.
+	// kind is the linking row's singular kind, such as "pool": the caller must be allowed to create or update one in the usable_by scope.
 	kind string
 	// check is a refcheck.Checker method, such as refcheck.Checker.UsablePool, run on the request's checker.
 	check func(c refcheck.Checker, ctx context.Context, t *T, by meta.Owner) error
@@ -41,8 +41,15 @@ type usableFilter[T any] struct {
 	purposes []usablePurpose[T]
 }
 
+// usableFor is a kind's usable_by filter with one purpose per linking kind, the first the default; each is asked for by naming its kind in usable_for.
 func usableFor[T any](c refcheck.Checker, kind string, check func(refcheck.Checker, context.Context, *T, meta.Owner) error) *usableFilter[T] {
-	return &usableFilter[T]{checker: c, purposes: []usablePurpose[T]{{linker: linkerText(kind), kind: kind, check: check}}}
+	return (&usableFilter[T]{checker: c}).or(kind, check)
+}
+
+// or adds the purpose of a row of kind linking T.
+func (u *usableFilter[T]) or(kind string, check func(refcheck.Checker, context.Context, *T, meta.Owner) error) *usableFilter[T] {
+	u.purposes = append(u.purposes, usablePurpose[T]{name: kind, linker: linkerText(kind), kind: kind, check: check})
+	return u
 }
 
 func linkerText(kind string) string {
@@ -73,16 +80,15 @@ func (u *usableFilter[T]) params(plural string) []*huma.Param {
 			plural, def.linker),
 		Schema: &huma.Schema{Type: "string", Pattern: `^(system|organization|(user|team|project):[^:]+)$`},
 	}
-	if len(u.purposes) == 1 {
-		return []*huma.Param{by}
-	}
 	names := make([]any, len(u.purposes))
 	var each []string
 	for i, p := range u.purposes {
 		names[i] = p.name
-		each = append(each, fmt.Sprintf("%s: what %s owned by the usable_by scope may list", p.name, p.linker))
+		each = append(each, fmt.Sprintf("%s: what %s owned by the usable_by scope may link", p.name, p.linker))
 	}
-	by.Description = fmt.Sprintf("Only the %s a row owned by this scope may link, by the rule a save of that row applies; usable_for says which row: system, organization (admins only), user:<id>, team:<id> or project:<id>.", plural)
+	if len(u.purposes) > 1 {
+		by.Description = fmt.Sprintf("Only the %s a row owned by this scope may link, by the rule a save of that row applies; usable_for says which row: system, organization (admins only), user:<id>, team:<id> or project:<id>.", plural)
+	}
 	return []*huma.Param{by, {
 		Name:        usableForParam,
 		In:          "query",
@@ -130,9 +136,6 @@ func (q *usableQuery[T]) keep(ctx context.Context, items []*T) ([]*T, error) {
 func (u *usableFilter[T]) take(q url.Values) (*usableQuery[T], url.Values, error) {
 	byVals, hasBy := q[usableByParam]
 	forVals, hasFor := q[usableForParam]
-	if hasFor && len(u.purposes) == 1 {
-		return nil, nil, huma.Error400BadRequest(usableForParam + " is not a filter of this list")
-	}
 	if !hasBy {
 		if hasFor {
 			return nil, nil, huma.Error400BadRequest(usableForParam + " applies only with " + usableByParam)

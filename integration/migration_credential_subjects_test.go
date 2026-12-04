@@ -9,7 +9,6 @@ import (
 
 	"github.com/wyolet/relay/app/account"
 	"github.com/wyolet/relay/app/catalogstore"
-	"github.com/wyolet/relay/app/policybinding"
 	storagemod "github.com/wyolet/relay/internal/storage"
 	"github.com/wyolet/relay/internal/storage/gen"
 	"github.com/wyolet/relay/internal/storage/storagetest"
@@ -42,15 +41,10 @@ func credentialSubjectsAt37(t *testing.T, bindings []string, subjects func(keys 
 		t.Fatalf("upsert policy: %v", err)
 	}
 	ids = map[string]string{}
+	var rows []policyBindingRow
 	for _, name := range bindings {
-		b := &policybinding.PolicyBinding{
-			Meta: meta.Metadata{ID: meta.NewID(), Name: name, Owner: meta.Owner{Kind: meta.OwnerSystem}},
-			Spec: policybinding.Spec{PolicyID: pol.Meta.ID},
-		}
-		if err := policybinding.NewStore(db).Upsert(ctx, b); err != nil {
-			t.Fatalf("upsert binding %s: %v", name, err)
-		}
-		ids[name] = b.Meta.ID
+		ids[name] = meta.NewID()
+		rows = append(rows, policyBindingRow{ID: ids[name], Name: name, PolicyID: pol.Meta.ID, Owner: meta.Owner{Kind: meta.OwnerSystem}})
 	}
 	for i := range keys {
 		keys[i] = meta.NewID()
@@ -61,6 +55,7 @@ func credentialSubjectsAt37(t *testing.T, bindings []string, subjects func(keys 
 	}
 	st.Close()
 
+	downToBindings(t, dsn, rows...)
 	if err := storagemod.MigrateTo(dsn, 37); err != nil {
 		t.Fatalf("migrate down to 37: %v", err)
 	}
@@ -84,9 +79,7 @@ func TestMigrateUpMovesCredentialSubjectsToTheirAccount(t *testing.T) {
 	dsn, _, acct, ids := credentialSubjectsAt37(t, []string{"on-keys"}, func(keys [2]string, _ string) map[string][]string {
 		return map[string][]string{"on-keys": {"credential:" + keys[0], "credential:" + keys[1]}}
 	})
-	if err := storagemod.MigrateUp(dsn); err != nil {
-		t.Fatalf("migrate up: %v", err)
-	}
+	storagetest.MigrateUpTo(t, dsn, lastBindingSchema)
 	rows, err := testPool(t, dsn).Query(ctx, "SELECT account_id FROM policy_binding_accounts WHERE binding_id = $1", ids["on-keys"])
 	if err != nil {
 		t.Fatalf("read bound accounts: %v", err)

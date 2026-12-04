@@ -2,12 +2,15 @@ package apply
 
 import (
 	"context"
+	"errors"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
 	"github.com/wyolet/relay/app/budget"
 	apppool "github.com/wyolet/relay/app/pool"
+	"github.com/wyolet/relay/app/refcheck"
 	"github.com/wyolet/relay/pkg/catalogkind/policy"
 	"github.com/wyolet/relay/pkg/catalogkind/ratelimit"
 	"github.com/wyolet/relay/pkg/meta"
@@ -36,42 +39,75 @@ func linkedRows() (*Rows, *policy.Policy) {
 	}, pol
 }
 
-// Pruning a row a policy links is allowed. The plan names the policy and the
-// field that loses the link, like the API's delete answer, and the entry
-// keeps the policy in the field vocabulary the delete is audited with.
-func TestPruneReportsThePoliciesThatLoseALink(t *testing.T) {
+// Pruning a pool a policy links is allowed: the policy narrows. The plan
+// names the policy and the field that loses the link, like the API's delete
+// answer, and the entry keeps the policy in the field vocabulary the delete
+// is audited with.
+func TestPruneReportsThePoliciesThatLoseAPool(t *testing.T) {
 	rows, pol := linkedRows()
+	pol.Spec.RateLimits, pol.Spec.Budgets = nil, nil
 	b := pruneAll(rows)
 	if err := b.run(context.Background(), nil); err != nil {
 		t.Fatalf("plan: %v", err)
 	}
 	type report struct {
 		Kind     string
-		Detached DetachedLinks
+		Detached *DetachedLinks
 		Audit    []DetachedPolicy
 	}
-	audit := func(field string) []DetachedPolicy {
-		return []DetachedPolicy{{ID: pol.Meta.ID, Name: "team-gate", Owner: pol.Meta.Owner, Field: field}}
-	}
 	want := []report{
-		{"Pool", DetachedLinks{Field: "spec.pools", Policies: []string{"team-gate"}}, audit("spec.poolIds")},
-		{"Budget", DetachedLinks{Field: "spec.budgets", Policies: []string{"team-gate"}}, audit("spec.budgets[].budgetId")},
-		{"RateLimit", DetachedLinks{Field: "spec.rateLimits", Policies: []string{"team-gate"}}, audit("spec.rateLimits[].rateLimitId")},
+		{"Pool", &DetachedLinks{Field: "spec.pools", Policies: []string{"team-gate"}}, []DetachedPolicy{{ID: pol.Meta.ID, Name: "team-gate", Owner: pol.Meta.Owner, Field: "spec.poolIds"}}},
+		{"Budget", nil, nil},
+		{"RateLimit", nil, nil},
 	}
 	var got []report
 	for _, e := range b.entries {
-		if e.Action != ActionDelete || e.Detached == nil {
-			t.Fatalf("entry %s %q = %s with %+v, want a delete reporting its links", e.Kind, e.Name, e.Action, e.Detached)
+		if e.Action != ActionDelete {
+			t.Fatalf("entry %s %q = %s, want a delete", e.Kind, e.Name, e.Action)
 		}
-		got = append(got, report{e.Kind, *e.Detached, e.DetachedPolicies()})
+		got = append(got, report{e.Kind, e.Detached, e.DetachedPolicies()})
 	}
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Fatalf("deletes (-want +got):\n%s", diff)
 	}
 }
 
-// A policy the same bundle rewrites without the link loses nothing to the
-// prune, so nothing is reported.
+// Pruning a rate limit or budget a policy that stays still links is refused
+// before anything is planned, naming the policy and the field, as the
+// control API's delete refuses it: losing the link would lift the cap.
+func TestPruneRefusesACapAPolicyStillLinks(t *testing.T) {
+	for _, tc := range []struct{ kind, name, field string }{
+		{"RateLimit", "limit", "spec.rateLimits"},
+		{"Budget", "cap", "spec.budgets"},
+	} {
+		t.Run(tc.kind, func(t *testing.T) {
+			rows, pol := linkedRows()
+			pol.Spec.PoolIDs = nil
+			if tc.kind == "RateLimit" {
+				pol.Spec.Budgets = nil
+			} else {
+				pol.Spec.RateLimits = nil
+			}
+			b := pruneAll(rows)
+			err := b.run(context.Background(), nil)
+			var invalid *InvalidError
+			var re *refcheck.Error
+			if !errors.As(err, &invalid) || invalid.Kind != tc.kind || invalid.Name != tc.name ||
+				!errors.As(err, &re) || re.Code != refcheck.CodeInUse {
+				t.Fatalf("err = %v, want %s/%s refused with %s", err, tc.kind, tc.name, refcheck.CodeInUse)
+			}
+			if msg := err.Error(); !strings.Contains(msg, "Policy/team-gate") || !strings.Contains(msg, tc.field) {
+				t.Fatalf("err = %q, want it to name Policy/team-gate and %s", msg, tc.field)
+			}
+			if len(b.entries) != 0 {
+				t.Fatalf("a refused prune planned %d entries", len(b.entries))
+			}
+		})
+	}
+}
+
+// A policy the same bundle rewrites without the links loses nothing to the
+// prune, so every row goes and nothing is reported.
 func TestPruneReportsAgainstThePolicyTheBundleDeclares(t *testing.T) {
 	rows, pol := linkedRows()
 	b := pruneAll(rows)
@@ -90,6 +126,26 @@ func TestPruneReportsAgainstThePolicyTheBundleDeclares(t *testing.T) {
 		}
 	}
 	if want := []string{"Pool", "Budget", "RateLimit"}; !slices.Equal(deletes, want) {
+		t.Fatalf("deletes = %v, want %v", deletes, want)
+	}
+}
+
+// A policy the same run prunes no longer links anything, so its caps go with it.
+func TestPruneTakesCapsWithThePrunedPolicy(t *testing.T) {
+	rows, pol := linkedRows()
+	pol.Meta.Owner, pol.Meta.Labels = rows.Budgets[0].Meta.Owner, pruneLabels
+	b := pruneAll(rows)
+	if err := b.run(context.Background(), nil); err != nil {
+		t.Fatalf("plan: %v", err)
+	}
+	var deletes []string
+	for _, e := range b.entries {
+		if e.Action == ActionDelete {
+			deletes = append(deletes, e.Kind)
+		}
+	}
+	slices.Sort(deletes)
+	if want := []string{"Budget", "Policy", "Pool", "RateLimit"}; !slices.Equal(deletes, want) {
 		t.Fatalf("deletes = %v, want %v", deletes, want)
 	}
 }

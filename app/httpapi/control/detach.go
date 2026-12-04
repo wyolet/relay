@@ -18,10 +18,12 @@ import (
 	"github.com/wyolet/relay/app/actor"
 	"github.com/wyolet/relay/app/audit"
 	"github.com/wyolet/relay/app/authz"
+	"github.com/wyolet/relay/app/budget"
 	appcatalog "github.com/wyolet/relay/app/catalog"
 	"github.com/wyolet/relay/app/group"
 	"github.com/wyolet/relay/app/hostkey"
 	"github.com/wyolet/relay/app/httpapi"
+	"github.com/wyolet/relay/app/pool"
 	"github.com/wyolet/relay/app/project"
 	"github.com/wyolet/relay/app/role"
 	"github.com/wyolet/relay/app/serviceaccount"
@@ -163,7 +165,7 @@ func (d Deps) releaseAll(ctx context.Context, t detachTarget) ([]releasedRow, []
 	}
 	var released []releasedRow
 	for _, it := range callerLast(ctx, items) {
-		if !it.detachable {
+		if !it.Detachable {
 			continue
 		}
 		if it.Kind == "account" && it.Via == "spec.sourceAccountId" {
@@ -290,6 +292,12 @@ func targetMeta(ctx context.Context, s *appcatalog.Stores, kind, id string) (*me
 	case "account":
 		v, err := s.Account.Get(ctx, id)
 		return rowMeta(v, err, func(v *account.Account) *meta.Metadata { return &v.Meta })
+	case "pool":
+		v, err := s.Pool.Get(ctx, id)
+		return rowMeta(v, err, func(v *pool.Pool) *meta.Metadata { return &v.Meta })
+	case "budget":
+		v, err := s.Budget.Get(ctx, id)
+		return rowMeta(v, err, func(v *budget.Budget) *meta.Metadata { return &v.Meta })
 	}
 	return nil, fmt.Errorf("no row lookup for kind %q", kind)
 }

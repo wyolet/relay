@@ -22,7 +22,6 @@ import (
 	"github.com/wyolet/relay/app/hostkey"
 	"github.com/wyolet/relay/app/key"
 	"github.com/wyolet/relay/app/manifest"
-	"github.com/wyolet/relay/app/policybinding"
 	"github.com/wyolet/relay/app/pool"
 	"github.com/wyolet/relay/app/project"
 	"github.com/wyolet/relay/app/role"
@@ -53,7 +52,7 @@ type exportOutput struct {
 var exportOrder = []string{
 	"teams", "projects", "groups", "roles", "rate-limits", "budgets",
 	"accounts", "host-keys", "pools", "policies", "service-accounts", "keys",
-	"role-bindings", "policy-bindings", "overlays",
+	"role-bindings", "overlays",
 }
 
 func registerExport(api huma.API, d Deps, protect huma.Middlewares) {
@@ -275,14 +274,14 @@ func (e *exporter) documents(ctx context.Context) ([]manifest.Document, error) {
 					return manifest.Document{Budget: &dto}
 				})
 		case "accounts":
-			// Caller accounts follow the tenancy rows they stand for, so a bundle carries only provider accounts; bindings and keys still name caller accounts.
-			providers := make([]*account.Account, 0, len(e.rows.Accounts))
+			// Caller accounts follow the tenancy rows they stand for, so a bundle carries a caller account only for the policy it names; keys still name caller accounts.
+			exported := make([]*account.Account, 0, len(e.rows.Accounts))
 			for _, a := range e.rows.Accounts {
-				if a.IsProvider() {
-					providers = append(providers, a)
+				if a.IsProvider() || a.Spec.PolicyID != "" {
+					exported = append(exported, a)
 				}
 			}
-			docs = appendKind(ctx, e, docs, plural, "account", providers,
+			docs = appendKind(ctx, e, docs, plural, "account", exported,
 				func(a *account.Account) *meta.Metadata { return &a.Meta },
 				func(a *account.Account) manifest.Document {
 					dto := manifest.FromAccount(a, e.rev)
@@ -329,13 +328,6 @@ func (e *exporter) documents(ctx context.Context) ([]manifest.Document, error) {
 				func(b *rolebinding.RoleBinding) manifest.Document {
 					dto := manifest.FromRoleBinding(b, e.rev)
 					return manifest.Document{RoleBinding: &dto}
-				})
-		case "policy-bindings":
-			docs = appendKind(ctx, e, docs, plural, "policy-binding", e.rows.PolicyBindings,
-				func(b *policybinding.PolicyBinding) *meta.Metadata { return &b.Meta },
-				func(b *policybinding.PolicyBinding) manifest.Document {
-					dto := manifest.FromPolicyBinding(b, e.rev)
-					return manifest.Document{PolicyBinding: &dto}
 				})
 		case "overlays":
 			// Overlays are keyed by their target row, not by a tenant, so a

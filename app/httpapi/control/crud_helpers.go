@@ -9,12 +9,16 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/wyolet/relay/app/authz"
+	"github.com/wyolet/relay/app/hostkey"
 	"github.com/wyolet/relay/app/httpapi"
-	"github.com/wyolet/relay/app/policybinding"
 	"github.com/wyolet/relay/app/refcheck"
 	"github.com/wyolet/relay/auth/directory"
+	"github.com/wyolet/relay/internal/storage"
 	"github.com/wyolet/relay/pkg/meta"
 )
+
+// accountPolicyKey is the foreign key from an account to the policy it names.
+const accountPolicyKey = "accounts_policy_id_fkey"
 
 func stampOwnerID(ctx context.Context, o *meta.Owner) error { return refcheck.StampOwnerID(ctx, o) }
 
@@ -77,7 +81,8 @@ func staleVersionError(kind, id string) error {
 }
 
 // mapWriteErr maps a store write error: a stale resourceVersion or a row a
-// provisioning source manages is the caller's 409, anything else is a 500.
+// provisioning source manages is the caller's 409, a refused oauth value its
+// 400, anything else is a 500.
 func mapWriteErr(kind, id string, err error) error {
 	if errors.Is(err, meta.ErrStaleResourceVersion) {
 		return staleVersionError(kind, id)
@@ -88,12 +93,18 @@ func mapWriteErr(kind, id string, err error) error {
 	if refused := grantRefusal(err); refused != nil {
 		return refused
 	}
-	// The save-time check already refuses this; the store's constraint answers the write that raced it.
-	if errors.Is(err, policybinding.ErrAccountBound) {
-		return &httpapi.APIError{
-			Err:        httpapi.APIErrorBody{Type: "invalid_request_error", Code: refcheck.CodeDuplicateBinding, Message: err.Error()},
-			HTTPStatus: http.StatusConflict,
+	if vr, ok := errors.AsType[*hostkey.ValueRefusedError](err); ok {
+		return huma.Error400BadRequest(vr.Error())
+	}
+	// The save-time checks already refuse these; the foreign key answers the write that raced them.
+	if storage.IsForeignKeyViolation(err, accountPolicyKey) {
+		if kind == "policy" {
+			return &httpapi.APIError{
+				Err:        httpapi.APIErrorBody{Type: "invalid_request_error", Code: "resource_in_use", Message: "an account named this policy while it was being deleted; retry"},
+				HTTPStatus: http.StatusConflict,
+			}
 		}
+		return huma.Error400BadRequest("spec.policyId names a policy that does not exist")
 	}
 	return huma.Error500InternalServerError(err.Error())
 }

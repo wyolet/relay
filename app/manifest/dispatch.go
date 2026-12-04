@@ -1,6 +1,8 @@
 package manifest
 
 import (
+	"errors"
+
 	"gopkg.in/yaml.v3"
 
 	catalogmanifest "github.com/wyolet/relay/pkg/catalogkind/manifest"
@@ -19,7 +21,7 @@ func newRelayParser() *catalogmanifest.Parser {
 			return toParsed(Document{HostKey: &HostKeyDTO{APIVersion: env.APIVersion, Kind: env.Kind, Metadata: env.Metadata, Spec: spec}}), nil
 		},
 		RemovedFields: removedFields["HostKey"],
-		ReshapedHint:  "policyId is gone: name the provider account in spec.account and bind its tier policy with a PolicyBinding",
+		ReshapedHint:  "policyId is gone: name the provider account in spec.account and its tier policy in the account's spec.policy",
 	})
 	p.Register("Account", catalogmanifest.KindDecoder{Decode: func(env *catalogmanifest.Envelope) (catalogmanifest.Document, error) {
 		var spec AccountSpec
@@ -51,18 +53,12 @@ func newRelayParser() *catalogmanifest.Parser {
 			return toParsed(Document{Key: &KeyDTO{APIVersion: env.APIVersion, Kind: env.Kind, Metadata: env.Metadata, Spec: spec}}), nil
 		},
 		RemovedFields: removedFields["Key"],
-		ReshapedHint:  "policy is gone: bind the key's principal with a PolicyBinding",
+		ReshapedHint:  "policy is gone: name it in spec.policy of the account the key runs in",
 	})
 	p.Register("PolicyBinding", catalogmanifest.KindDecoder{
 		Decode: func(env *catalogmanifest.Envelope) (catalogmanifest.Document, error) {
-			var spec PolicyBindingSpec
-			if err := env.Spec.Decode(&spec); err != nil {
-				return catalogmanifest.Document{}, err
-			}
-			return toParsed(Document{PolicyBinding: &PolicyBindingDTO{APIVersion: env.APIVersion, Kind: env.Kind, Metadata: env.Metadata, Spec: spec}}), nil
+			return catalogmanifest.Document{}, errors.New("the kind is gone: name the policy in spec.policy of each Account it bound")
 		},
-		RemovedFields: removedFields["PolicyBinding"],
-		ReshapedHint:  "a binding governs only requests inside its owner's scope and binds a subject once; re-check owners and subjects",
 	})
 	p.Register("Overlay", catalogmanifest.KindDecoder{Decode: func(env *catalogmanifest.Envelope) (catalogmanifest.Document, error) {
 		var spec OverlaySpec

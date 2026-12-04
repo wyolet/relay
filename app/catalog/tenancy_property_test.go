@@ -19,7 +19,6 @@ import (
 	"github.com/wyolet/relay/app/group"
 	"github.com/wyolet/relay/app/hostkey"
 	"github.com/wyolet/relay/app/key"
-	"github.com/wyolet/relay/app/policybinding"
 	"github.com/wyolet/relay/app/project"
 	"github.com/wyolet/relay/app/role"
 	"github.com/wyolet/relay/app/rolebinding"
@@ -105,7 +104,6 @@ func (c *tenancyChain) catalog(t *testing.T) *Catalog {
 		mutableRows[group.Group]{&[]*group.Group{}},
 		mutableRows[role.Role]{&[]*role.Role{}},
 		mutableRows[rolebinding.RoleBinding]{&[]*rolebinding.RoleBinding{}},
-		mutableRows[policybinding.PolicyBinding]{&[]*policybinding.PolicyBinding{}},
 	)
 	must(t, cat.Reload(context.Background()))
 	return cat
@@ -236,7 +234,6 @@ func membership(s *Snapshot) []string {
 	add("group", slices.Collect(maps.Keys(s.groupsByID))...)
 	add("role", slices.Collect(maps.Keys(s.rolesByID))...)
 	add("rolebinding", slices.Collect(maps.Keys(s.roleBindingsByID))...)
-	add("policybinding", slices.Collect(maps.Keys(s.policyBindingsByID))...)
 	slices.Sort(out)
 	return out
 }

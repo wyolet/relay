@@ -94,9 +94,8 @@ func (b *RoleBinding) Validate() error {
 	return ValidateSubjects(b.Meta.Name, b.Spec.Subjects)
 }
 
-// ValidateSubjects enforces the subject rules shared by RoleBinding and
-// PolicyBinding: exactly one identifier per subject, keyed by kind, and no
-// duplicates within the list.
+// ValidateSubjects enforces the subject rules of a RoleBinding: exactly one
+// identifier per subject, keyed by kind, and no duplicates within the list.
 func ValidateSubjects(name string, subjects []Subject) error {
 	seen := make(map[string]struct{}, len(subjects))
 	for i := range subjects {

@@ -19,7 +19,6 @@ import (
 	"github.com/wyolet/relay/app/hostkey"
 	"github.com/wyolet/relay/app/key"
 	"github.com/wyolet/relay/app/overlay"
-	"github.com/wyolet/relay/app/policybinding"
 	"github.com/wyolet/relay/app/project"
 	"github.com/wyolet/relay/app/role"
 	"github.com/wyolet/relay/app/rolebinding"
@@ -32,6 +31,7 @@ import (
 	"github.com/wyolet/relay/pkg/catalogkind/pricing"
 	"github.com/wyolet/relay/pkg/catalogkind/provider"
 	"github.com/wyolet/relay/pkg/catalogkind/ratelimit"
+	"github.com/wyolet/relay/pkg/meta"
 )
 
 // Snapshot is the immutable in-memory view. All maps are populated at
@@ -51,7 +51,7 @@ type Snapshot struct {
 	policiesByName map[string]*policy.Policy
 	// disabledPoliciesByID holds the rows an operator switched off. They are
 	// deliberately out of every index above — nothing routes through them —
-	// but a key, service account or policy binding that names one is KEPT,
+	// but an account that names one is KEPT,
 	// and resolution hands the row back so the request answers 403
 	// policy_disabled instead of falling through to a broader grant.
 	disabledPoliciesByID map[string]*policy.Policy
@@ -75,10 +75,18 @@ type Snapshot struct {
 	// (e.g. "openai/gpt-5.4-mini" and "openai/gpt-5-4-mini" → one key). Per
 	// snapshot we materialize: provider-qualified ("openai/gpt-5-4-mini"),
 	// host-pinned ("gpt-5-4-mini@openai"), and both ("openai/gpt-5-4-mini@azure").
-	// Host-pinned entries carry the bound HostID so resolution pins that host.
+	// Host-pinned entries exist only at hosts whose binding serves the snapshot,
+	// and carry the bound HostID so resolution pins that host.
 	// Checked AFTER snapshotsByName, so a real snapshot name always wins over
 	// a synthesized alias.
 	snapshotAliases map[string]snapshotRef
+
+	// unservedPins holds the host-pinned keys of snapshotAliases' form that a
+	// snapshot does not get because the host's enabled binding does not serve
+	// it. Resolution answers such a key with nothing rather than falling
+	// through to declared aliases, so dropping the pin never hands the name to
+	// another model's alias.
+	unservedPins map[string]snapshotRef
 
 	// aliasExact indexes declared model aliases (model.Spec.Aliases) by
 	// every slug-normalized exact form (bare, provider-qualified,
@@ -130,6 +138,9 @@ type Snapshot struct {
 	// disabled keys included: the usage read scope answers "the rows my own
 	// keys produced", and disabling a key does not un-own its past traffic.
 	hashesByUser map[string][]string
+	// serviceAccountIDsByOwner holds the sorted ids of every service account a team or a user owns, disabled ones included: their traffic carries no project, so the team's or the user's usage readers find it by principal, and disabling a service account does not hide what it did. serviceAccountOwners maps each of those ids back to its owner.
+	serviceAccountIDsByOwner map[meta.Owner][]string
+	serviceAccountOwners     map[string]meta.Owner
 
 	// tokenVersionByUser mirrors users.token_version of enabled users, so
 	// token verification stays a map read.
@@ -176,8 +187,8 @@ type Snapshot struct {
 
 	serviceAccountsByID   map[string]*serviceaccount.ServiceAccount
 	serviceAccountsByName map[string]*serviceaccount.ServiceAccount
-	// serviceAccountsByProject groups a project's accounts (sorted by name).
-	serviceAccountsByProject map[string][]*serviceaccount.ServiceAccount
+	// serviceAccountsByOwner groups a project's, a team's or a user's own accounts (sorted by name).
+	serviceAccountsByOwner map[meta.Owner][]*serviceaccount.ServiceAccount
 
 	groupsByID   map[string]*group.Group
 	groupsByName map[string]*group.Group
@@ -192,11 +203,6 @@ type Snapshot struct {
 	// roleBindingsBySubject keys on the subject string ("user:<id>",
 	// "group:<name>", "serviceaccount:<id>"), sorted by binding name.
 	roleBindingsBySubject map[string][]*rolebinding.RoleBinding
-
-	policyBindingsByID map[string]*policybinding.PolicyBinding
-	// policyBindingsByProject holds a project's bindings, sorted by
-	// effective priority then name — the order resolution reads them in.
-	policyBindingsByProject map[string][]*policybinding.PolicyBinding
 
 	// now is the clock the time-dependent indices (a rotated key's grace
 	// window) read. Nil means wall clock; a test installs its own so a

@@ -24,8 +24,9 @@ func accountManaged(msg string) error {
 	}
 }
 
-// guardAccount checks the account's host and refuses an owner move that
-// would leave a host key naming an account it may not use. Caller accounts
+// guardAccount checks the account's host and the policy it names, and
+// refuses an owner move that would leave a host key naming an account it
+// may not use. Caller accounts
 // are relay's: none is created through the API, and only a closed member
 // account is deleted; the others go with their team, project, user or
 // service account.
@@ -45,6 +46,9 @@ func guardAccount(d Deps) mutationGuard[account.Account] {
 			return huma.Error400BadRequest("spec.sourceAccountId is set by sharing: POST /accounts/{ref}/shares shares the real account")
 		}
 		if err := refs(d).Account(ctx, incoming); err != nil {
+			return refErr(err)
+		}
+		if err := refs(d).AccountPolicyChange(ctx, existing, incoming); err != nil {
 			return refErr(err)
 		}
 		if action == "create" || existing.Meta.Owner != incoming.Meta.Owner {
@@ -74,6 +78,28 @@ func guardAccount(d Deps) mutationGuard[account.Account] {
 	}
 }
 
+// policyRouteHint names the one route that sets an account's policy.
+const policyRouteHint = "an account's policy is set with PUT /accounts/{ref}/policy; POST and PUT /accounts keep it as stored"
+
+// guardAccountRoute is guardAccount for POST and PUT /accounts, which refuse a spec.policyId other than the stored one with 422; an omitted one was kept as stored by mergeAccountServerFields.
+func guardAccountRoute(d Deps) mutationGuard[account.Account] {
+	guard := guardAccount(d)
+	return func(ctx context.Context, action string, existing, incoming *account.Account) error {
+		if incoming != nil {
+			stored := ""
+			if existing != nil {
+				stored = existing.Spec.PolicyID
+			}
+			if incoming.Spec.PolicyID != stored {
+				return huma.Error422UnprocessableEntity(policyRouteHint, &huma.ErrorDetail{
+					Location: "body.spec.policyId", Message: policyRouteHint, Value: incoming.Spec.PolicyID,
+				})
+			}
+		}
+		return guard(ctx, action, existing, incoming)
+	}
+}
+
 func accountSource(k account.Kind) string {
 	switch k {
 	case account.KindPersonal:
@@ -86,8 +112,11 @@ func accountSource(k account.Kind) string {
 	return string(k)
 }
 
-// mergeAccountServerFields keeps what relay owns on an account through a PUT: the kind, holder, closed mark and the account it was shared from, for a caller account its owner and host (none), which fix its place, and for a shared account its owner and host, which follow the share.
+// mergeAccountServerFields keeps what relay owns on an account through a PUT: the kind, holder, closed mark and the account it was shared from, for a caller account its owner and host (none), which fix its place, and for a shared account its owner and host, which follow the share. An omitted policyId keeps the stored policy, which only PUT /accounts/{ref}/policy changes.
 func mergeAccountServerFields(existing, incoming *account.Account) {
+	if incoming.Spec.PolicyID == "" {
+		incoming.Spec.PolicyID = existing.Spec.PolicyID
+	}
 	incoming.Spec.Kind = existing.Spec.Kind
 	incoming.Spec.Holder = existing.Spec.Holder
 	incoming.Spec.Closed = existing.Spec.Closed
@@ -103,16 +132,33 @@ func mergeAccountServerFields(existing, incoming *account.Account) {
 	}
 }
 
-// guardKeyAccount checks a key's lane when an update changes it.
+// guardKeyAccount refuses an update that moves a key to an owner other than its principal's, and checks a key's lane when an update changes it.
 func guardKeyAccount(d Deps) mutationGuard[key.Key] {
 	return func(ctx context.Context, action string, existing, incoming *key.Key) error {
-		if action != "update" || incoming.Spec.AccountID == existing.Spec.AccountID {
+		if action != "update" {
+			return nil
+		}
+		if incoming.Meta.Owner != existing.Meta.Owner {
+			if err := refs(d).KeyOwnedByPrincipal(ctx, incoming); err != nil {
+				return refErr(err)
+			}
+		}
+		if incoming.Spec.AccountID == existing.Spec.AccountID {
 			return nil
 		}
 		if err := refs(d).KeyAccount(ctx, incoming); err != nil {
 			return refErr(err)
 		}
 		return nil
+	}
+}
+
+// poolChecks are the checks the pools routes run; a pool takes its defaults before it is validated.
+func poolChecks(d Deps) kindChecks[pool.Pool] {
+	return kindChecks[pool.Pool]{
+		plural: "pools", singular: "pool", authz: d.Authz, gov: d.Catalog,
+		validate: func(p *pool.Pool) error { p.Default(); return p.Validate() },
+		guard:    guardPool(d),
 	}
 }
 
@@ -134,6 +180,15 @@ func guardPool(d Deps) mutationGuard[pool.Pool] {
 		return refuseStrandingMove(ctx, d, "pool", incoming.Meta.ID, incoming.Meta.Name, incoming.Meta.Owner, func(it referenceItem) bool {
 			return it.Kind == "policy" && c.PoolRefs(ctx, []string{incoming.Meta.ID}, it.owner) == nil
 		})
+	}
+}
+
+// budgetChecks are the checks the budgets routes run; a budget takes its defaults before it is validated.
+func budgetChecks(d Deps) kindChecks[budget.Budget] {
+	return kindChecks[budget.Budget]{
+		plural: "budgets", singular: "budget", authz: d.Authz, gov: d.Catalog,
+		validate: func(b *budget.Budget) error { b.Default(); return b.Validate() },
+		guard:    guardBudgetUpdate(d),
 	}
 }
 

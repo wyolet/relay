@@ -2,6 +2,7 @@ package control
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/go-chi/chi/v5"
@@ -29,7 +30,6 @@ func TestControlOpenAPI(t *testing.T) {
 		// Names that survive elsewhere with another meaning, but not on these schemas.
 		for schema, fields := range map[string][]string{
 			"PolicySpec":         {"rateLimitId", "modelIds", "policyId", "credentialIds", "budgetIds", "includeDeprecated", "payloadLoggingEnabled"},
-			"PolicyBindingSpec":  {"subjects", "projectId"},
 			"HostKeySpec":        {"policyId"},
 			"KeySpec":            {"policyId"},
 			"ServiceAccountSpec": {"policyId"},
@@ -48,26 +48,29 @@ func TestControlOpenAPI(t *testing.T) {
 
 	t.Run("schemas carry the fields the UI reads", func(t *testing.T) {
 		for schema, fields := range map[string][]string{
-			"PolicySpec":          {"models", "poolIds", "rateLimits", "budgets"},
-			"PolicyRateLimitLink": {"rateLimitId", "models", "shared"},
-			"PolicyBudgetLink":    {"budgetId", "shared"},
-			"PolicyBindingSpec":   {"policyId", "accountIds"},
-			"HostKeySpec":         {"hostId", "accountId"},
-			"HostKeyView":         {"readOnly", "prefix"},
-			"KeySpec":             {"principal", "accountId"},
-			"AccountSpec":         {"kind", "holder", "hostId", "orgId", "groupedByRelay", "payloadLogging", "closed", "sourceAccountId", "sharedBy"},
-			"AccountShare":        {"sharedAccount", "receiver", "usage"},
-			"ShareUsage":          {"requests", "costNanos", "unpriced"},
-			"AccountShareParty":   {"kind", "id", "name"},
-			"AccountReceiver":     {"kind", "id"},
-			"AccountPolicy":       {"binding", "previousBindingId", "previousBindingDeleted"},
-			"PoolSpec":            {"hostId", "accountIds", "credentialIds", "selection"},
-			"BudgetSpec":          {"amountUsd", "period", "mode"},
-			"Event":               {"lane_account_id", "via_account_id"},
-			"conflictBody":        {"blockers"},
-			"Policy":              {"editable", "editBlockedBy"},
-			"PolicyEditBlockers":  {"accounts", "hidden"},
-			"policyInUseBody":     {"error", "blockedBy"},
+			"PolicySpec":             {"models", "poolIds", "rateLimits", "budgets"},
+			"PolicyRateLimitLink":    {"rateLimitId", "models", "shared"},
+			"PolicyBudgetLink":       {"budgetId", "shared"},
+			"HostKeySpec":            {"hostId", "accountId"},
+			"HostKeyView":            {"readOnly", "prefix"},
+			"KeySpec":                {"principal", "accountId"},
+			"AccountSpec":            {"kind", "holder", "hostId", "orgId", "groupedByRelay", "policyId", "payloadLogging", "closed", "sourceAccountId", "sharedBy"},
+			"AccountShare":           {"sharedAccount", "receiver", "usage"},
+			"ShareUsage":             {"requests", "costNanos", "unpriced"},
+			"AccountShareParty":      {"kind", "id", "name"},
+			"AccountReceiver":        {"kind", "id"},
+			"PoolSpec":               {"hostId", "accountIds", "credentialIds", "selection"},
+			"BudgetSpec":             {"amountUsd", "period", "mode"},
+			"Event":                  {"lane_account_id", "via_account_id"},
+			"conflictBody":           {"blockers"},
+			"deletePlanConflictBody": {"error", "plan"},
+			"DeletePlan":             {"target", "deletes", "deletesHidden", "changes", "changesHidden", "blocks", "blocksHidden", "implicit", "fingerprint"},
+			"DeletePlanDelete":       {"kind", "id", "name", "via", "otherScope"},
+			"DeletePlanChange":       {"kind", "id", "name", "field", "change"},
+			"DeletePlanBlock":        {"kind", "id", "name", "field", "reason", "target"},
+			"Policy":                 {"editable", "editBlockedBy"},
+			"PolicyEditBlockers":     {"accounts", "hidden"},
+			"policyInUseBody":        {"error", "blockedBy"},
 		} {
 			props := schemaProps(t, doc, schema)
 			for _, f := range fields {
@@ -88,6 +91,9 @@ func TestControlOpenAPI(t *testing.T) {
 			{"APIErrorBody", "refusal", []string{"model_not_allowed", "host_not_reachable", "no_capacity"}},
 			{"BudgetSpec", "period", []string{"day", "week", "month"}},
 			{"BudgetSpec", "mode", []string{"hard", "alert"}},
+			{"DeletePlanBlock", "reason", []string{"uses_policy", "links_budget", "links_rate_limit", "names_secret", "required_reference", "last_entry", "not_permitted"}},
+			{"DeletePlanChange", "change", []string{"drops_entry", "clears_field", "moves_account"}},
+			{"ReachedByHop", "kind", []string{"owner", "policy", "pool", "share", "everyCredential", "credential", "account", "budget", "rateLimit"}},
 		} {
 			if got := enumOf(t, doc, tc.schema, tc.prop); !slices.Equal(got, tc.want) {
 				t.Errorf("%s.%s enum = %v, want %v", tc.schema, tc.prop, got, tc.want)
@@ -101,15 +107,23 @@ func TestControlOpenAPI(t *testing.T) {
 	})
 
 	t.Run("policy model routes", func(t *testing.T) {
-		want := []string{"/policy-bindings", "/policy-bindings/by-id/{id}", "/policies/{ref}/models", "/hosts/{ref}/policies", "/accounts/{ref}/keys", "/pools/{ref}/keys"}
+		want := []string{"/accounts/{ref}/policy", "/policies/{ref}/models", "/hosts/{ref}/policies", "/accounts/{ref}/keys", "/pools/{ref}/keys"}
 		for _, kind := range []string{"accounts", "pools", "budgets"} {
-			for _, p := range []string{"", "/{ref}", "/by-id/{id}", "/by-id/{id}/references", "/by-id/{id}/detach"} {
+			for _, p := range []string{"", "/{ref}", "/by-id/{id}", "/by-id/{id}/references", "/by-id/{id}/detach", "/by-id/{id}/delete-plan"} {
 				want = append(want, "/"+kind+p)
 			}
+		}
+		for _, kind := range []string{"host-keys", "accounts", "pools", "policies", "budgets", "rate-limits"} {
+			want = append(want, "/"+kind+"/{ref}/reached-by")
 		}
 		for _, p := range want {
 			if _, ok := paths[p]; !ok {
 				t.Errorf("no path %s", p)
+			}
+		}
+		for _, p := range []string{"/policy-bindings", "/policy-bindings/{ref}", "/policy-bindings/by-id/{id}"} {
+			if _, ok := paths[p]; ok {
+				t.Errorf("path %s is still served: an account names its policy", p)
 			}
 		}
 	})
@@ -119,9 +133,13 @@ func TestControlOpenAPI(t *testing.T) {
 		for _, tc := range []struct{ path, method, code, schema string }{
 			{"/pools/by-id/{id}", "delete", "200", "deleteDetachedBody"},
 			{"/pools/by-id/{id}", "delete", "409", "conflictBody"},
+			{"/projects/by-id/{id}/delete-plan", "get", "200", "DeletePlan"},
+			{"/projects/by-id/{id}/delete-plan", "post", "200", "DeletePlan"},
+			{"/projects/by-id/{id}/delete-plan", "post", "409", "deletePlanConflictBody"},
+			{"/keys/by-id/{id}/delete-plan", "get", "200", "DeletePlan"},
 			{"/accounts/{ref}/shares", "post", "201", "Account"},
 			{"/accounts/{ref}/shares", "get", "200", "AccountShares"},
-			{"/accounts/{ref}/policy", "put", "200", "AccountPolicy"},
+			{"/accounts/{ref}/policy", "put", "200", "Account"},
 			{"/policies/{ref}/duplicate", "post", "201", "Policy"},
 			{"/policies/by-id/{id}", "put", "403", "policyInUseBody"},
 			{"/rate-limits/by-id/{id}", "put", "403", "policyInUseBody"},
@@ -170,6 +188,13 @@ func TestControlOpenAPI(t *testing.T) {
 					t.Errorf("GET %s does not filter on %s", path, name)
 				}
 			}
+		}
+	})
+
+	t.Run("a disabled service account's keys answer 401", func(t *testing.T) {
+		p, _ := schemaProps(t, doc, "ServiceAccountSpec")["enabled"].(map[string]any)
+		if desc, _ := p["description"].(string); !strings.Contains(desc, "401") || strings.Contains(desc, "403") {
+			t.Errorf("ServiceAccountSpec.enabled: %q, want the 401 its keys answer", desc)
 		}
 	})
 }

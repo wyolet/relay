@@ -73,7 +73,7 @@ func TestIntegration_AuthKindsWriteTheSameRowsUnderEitherAPIVersion(t *testing.T
 	diff(t, authRows, relayRows)
 }
 
-// mixedBundle has relay kinds naming auth kinds (a policy owned by a project, keys for a service account and a user, a policy binding) plus an account; DANA_HASH stands for its password hash.
+// mixedBundle has relay kinds naming auth kinds (a policy owned by a project, keys for a service account and a user) plus an account; DANA_HASH stands for its password hash.
 const mixedBundle = `apiVersion: auth.wyolet.dev/v1alpha1
 kind: Team
 metadata: {name: data}
@@ -111,11 +111,6 @@ kind: Key
 metadata: {name: dana-key, owner: {kind: user, name: dana}}
 spec: {principal: {kind: user, name: dana}, keyHash: "2c9e0a2585dc7406589a3724f0027811506e0f133726303a15d6779d532a2573", prefix: rk-dana}
 ---
-apiVersion: relay.wyolet.dev/v1alpha3
-kind: PolicyBinding
-metadata: {name: etl-users, owner: {kind: project, name: etl}}
-spec: {policy: etl-default, accounts: [dana-project-etl, sa-loader]}
----
 apiVersion: auth.wyolet.dev/v1alpha1
 kind: RoleBinding
 metadata: {name: etl-readers}
@@ -141,8 +136,8 @@ func TestIntegration_ApplyMixesRelayAndAuthKinds(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("apply = %d: %s", code, raw)
 	}
-	if got := plan.Counts.Create; got != 9 {
-		t.Fatalf("created %d rows, want 9: %s", got, raw)
+	if got := plan.Counts.Create; got != 8 {
+		t.Fatalf("created %d rows, want 8: %s", got, raw)
 	}
 	dana, err := st.users.ByUsername(ctx, "dana")
 	if err != nil || dana == nil {
@@ -167,8 +162,13 @@ func TestIntegration_ApplyMixesRelayAndAuthKinds(t *testing.T) {
 
 	// Re-applying the same file changes nothing.
 	_, again, raw := st.applyBundle(mixed, "dryRun=true")
-	if again.Counts.Unchanged != 9 {
+	if again.Counts.Unchanged != 8 {
 		t.Fatalf("re-apply: %s", raw)
+	}
+
+	// The service account's account, made by the apply, is given the project's policy afterwards: a bundle cannot name an account it makes.
+	if code, raw := st.adminDo(http.MethodPut, "/api/accounts/"+st.accountAt(t, "service:"+sas[0].Meta.ID)+"/policy", `{"policyId":"`+policyID(t, st, "etl-default")+`"}`); code != http.StatusOK {
+		t.Fatalf("PUT account policy = %d: %s", code, raw)
 	}
 
 	// Export renders the auth kinds back with relay's names, and the export applies as unchanged.
@@ -177,12 +177,28 @@ func TestIntegration_ApplyMixesRelayAndAuthKinds(t *testing.T) {
 		t.Fatalf("export = %d: %s", code, body)
 	}
 	if !strings.Contains(string(body), "policy: etl-default") || !strings.Contains(string(body), "team: data") {
-		t.Errorf("export lacks the binding's policy or the project's team:\n%s", body)
+		t.Errorf("export lacks the account's policy or the project's team:\n%s", body)
 	}
 	_, fromExport, raw := st.applyBundle(string(body), "dryRun=true")
 	if fromExport.Counts.Create != 0 || fromExport.Counts.Update != 0 {
 		t.Errorf("export re-applied with changes: %s", raw)
 	}
+}
+
+// policyID is the id of the stored policy named name.
+func policyID(t *testing.T, st *stack, name string) string {
+	t.Helper()
+	all, err := st.stores.Policy.List(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range all {
+		if p.Meta.Name == name {
+			return p.Meta.ID
+		}
+	}
+	t.Fatalf("no policy %q", name)
+	return ""
 }
 
 // Under the auth apiVersion a typo in a rule fails the apply naming the document and the field, and so does a plain-text password.

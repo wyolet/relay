@@ -10,7 +10,7 @@ relay apply -f policies/ --dry-run
 relay apply -f policies/
 ```
 
-The examples build on each other: the later ones use the team, project and provider account the first one declares. The tier presets they bind (`openai-build`, `openai-grow`) ship in catalog releases with the v1alpha3 schema. How the pieces combine is on [Policies](/concepts/policies), and the account names (`team-ml`, `project-search`, `sa-eval-runner`) on [Accounts](/concepts/accounts#accounts-relay-makes). An apply that declares a team, project or service account can bind its account in the same bundle.
+The examples build on each other: the later ones use the team, project and provider account the first one declares. The tier presets they set (`openai-build`, `openai-grow`) ship in catalog releases with the v1alpha3 schema. How the pieces combine is on [Policies](/concepts/policies), and the account names (`team-ml`, `project-search`, `sa-eval-runner`) on [Accounts](/concepts/accounts#accounts-relay-makes). An apply that declares a team, project or service account can set its account's policy in the same bundle, with an `Account` document of that account's name.
 
 ## A team policy with a pool, a budget and rate limits
 
@@ -102,13 +102,11 @@ spec:
     - ref: ml-monthly
 ---
 apiVersion: relay.wyolet.dev/v1alpha3
-kind: PolicyBinding
+kind: Account
 metadata:
-  name: ml
-  owner: {kind: team, name: ml}
+  name: team-ml
 spec:
   policy: ml
-  accounts: [team-ml]
 ```
 
 What this gives every request on the team's rung, which is every lane in `ml`: the member accounts of the team and its projects, and the accounts of their service accounts:
@@ -119,26 +117,26 @@ What this gives every request on the team's rung, which is every lane in `ml`: t
 
 A team member's personal account climbs no team rung, so a relay key in it is not governed by this policy. A key in the member's account in `ml` is.
 
-The provider account, the host keys and the pool are the organization's, so any team's policy can link the pool; only an admin sees the pool, so an admin links it. The rate limit, the budget, the policy and the binding belong to the team, so a `team-admin` can change them. A team that brings its own OpenAI keys can own them, and a pool of them, the same way.
+The provider account, the host keys and the pool are the organization's, so any team's policy can link the pool; only an admin sees the pool, so an admin links it. The rate limit, the budget, the policy and the team's account belong to the team, so a `team-admin` can change them. A team that brings its own OpenAI keys can own them, and a pool of them, the same way.
 
 Every host key names its account, so the `Account` comes first in the bundle (or exists already); a host key without `account` is refused.
 
-## Binding a tier to an account
+## A tier on an account
 
-The account's keys share the organization's limits only once a tier policy is bound to the account. Bind the catalog preset that matches your OpenAI usage tier:
+The account's keys share the organization's limits only once the account names a tier policy. Set the catalog preset that matches your OpenAI usage tier:
 
 ```yaml
 apiVersion: relay.wyolet.dev/v1alpha3
-kind: PolicyBinding
+kind: Account
 metadata:
-  name: acme-openai-tier
+  name: acme-openai
   owner: {kind: organization}
 spec:
+  host: openai
   policy: openai-grow
-  accounts: [acme-openai]
 ```
 
-A project that brings its own OpenAI organization owns its account and binds the tier itself, with a binding owned by the project:
+A project that brings its own OpenAI organization owns its account and sets the tier itself:
 
 ```yaml
 apiVersion: relay.wyolet.dev/v1alpha3
@@ -148,15 +146,7 @@ metadata:
   owner: {kind: project, name: search}
 spec:
   host: openai
----
-apiVersion: relay.wyolet.dev/v1alpha3
-kind: PolicyBinding
-metadata:
-  name: search-openai-tier
-  owner: {kind: project, name: search}
-spec:
   policy: openai-build
-  accounts: [search-openai]
 ```
 
 A tier negotiated with the provider is a policy of your own. Scope each rate limit to the models it covers, as the presets do, so each model counts on its own:
@@ -169,6 +159,7 @@ metadata:
   owner: {kind: organization}
 spec:
   host: openai
+  policy: acme-openai-enterprise-tier
 ---
 apiVersion: relay.wyolet.dev/v1alpha3
 kind: RateLimit
@@ -189,18 +180,9 @@ spec:
   rateLimits:
     - ref: acme-openai-gpt-5-5
       models: [openai/gpt-5-5]
----
-apiVersion: relay.wyolet.dev/v1alpha3
-kind: PolicyBinding
-metadata:
-  name: acme-openai-enterprise-tier
-  owner: {kind: organization}
-spec:
-  policy: acme-openai-enterprise-tier
-  accounts: [acme-openai-enterprise]
 ```
 
-An account has one policy. To move it to another tier, change the binding's `policy`; counters of a rate limit both tiers link carry over, since upstream counters do not depend on the policy.
+An account has one policy. To move it to another tier, change the account's `policy`; counters of a rate limit both tiers link carry over, since upstream counters do not depend on the policy.
 
 ## Per-project budgets
 
@@ -238,13 +220,11 @@ spec:
     - ref: search-weekly-alert
 ---
 apiVersion: relay.wyolet.dev/v1alpha3
-kind: PolicyBinding
+kind: Account
 metadata:
-  name: search
-  owner: {kind: project, name: search}
+  name: project-search
 spec:
   policy: search
-  accounts: [project-search]
 ---
 apiVersion: relay.wyolet.dev/v1alpha3
 kind: ServiceAccount
@@ -273,20 +253,18 @@ spec:
     - ref: eval-runner-daily
 ---
 apiVersion: relay.wyolet.dev/v1alpha3
-kind: PolicyBinding
+kind: Account
 metadata:
-  name: eval-runner
-  owner: {kind: project, name: search}
+  name: sa-eval-runner
 spec:
   policy: eval-runner
-  accounts: [sa-eval-runner]
 ```
 
 A request with an `eval-runner` key climbs three caller rungs: `team-ml`, `project-search`, then `sa-eval-runner`. It must fit the team's $2,000 a month, the project's $250 a week and the service account's $20 a day, and it may call only `gpt-4o-mini`, since the team allows all of OpenAI and the service account narrows that to one model. Neither project policy links a pool, so reach still comes from the team's `openai-main`. The alert budget refuses nothing; the charge that reaches $150 counts once in `relay_limits_budget_crossings_total`.
 
 ## Per-person caps
 
-To give every person in a project the same cap of their own, link it per lane on the project's account rather than binding a policy to each member:
+To give every person in a project the same cap of their own, link it per lane on the project's account rather than setting a policy on each member's account:
 
 ```yaml
 apiVersion: relay.wyolet.dev/v1alpha3
@@ -314,7 +292,7 @@ spec:
 
 Each lane under `project-search` (every member account in the project, and `sa-eval-runner`) now counts its own 60 requests a minute, while the weekly budgets stay one count for the project.
 
-To cap one person differently, bind a policy to their member account in the project, `alice-project-search` for the user `alice`. It governs that account only: the requests of alice's inference tokens for `search`, and of her keys in that account. Her personal account and her accounts in other teams and projects are not affected.
+To cap one person differently, set a policy on their member account in the project, `alice-project-search` for the user `alice`. It governs that account only: the requests of alice's inference tokens for `search`, and of her keys in that account. Her personal account and her accounts in other teams and projects are not affected.
 
 ## Checking the result
 

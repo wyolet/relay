@@ -29,7 +29,6 @@ type graph struct {
 	Groups          map[string]*manifest.GroupDTO
 	Roles           map[string]*manifest.RoleDTO
 	RoleBindings    map[string]*manifest.RoleBindingDTO
-	PolicyBindings  map[string]*manifest.PolicyBindingDTO
 
 	// hostBindingNames lists HostBindings' names in document order, so
 	// "first declared" in the duplicate-pair check means first in the docs.
@@ -61,7 +60,6 @@ func buildGraph(docs []manifest.Document) *graph {
 		Groups:          map[string]*manifest.GroupDTO{},
 		Roles:           map[string]*manifest.RoleDTO{},
 		RoleBindings:    map[string]*manifest.RoleBindingDTO{},
-		PolicyBindings:  map[string]*manifest.PolicyBindingDTO{},
 	}
 	for i := range docs {
 		d := &docs[i]
@@ -166,12 +164,6 @@ func buildGraph(docs []manifest.Document) *graph {
 			indexOne(g, "RoleBinding", d.RoleBinding.Metadata.Name, func() bool {
 				_, dup := g.RoleBindings[d.RoleBinding.Metadata.Name]
 				g.RoleBindings[d.RoleBinding.Metadata.Name] = d.RoleBinding
-				return dup
-			})
-		case d.PolicyBinding != nil:
-			indexOne(g, "PolicyBinding", d.PolicyBinding.Metadata.Name, func() bool {
-				_, dup := g.PolicyBindings[d.PolicyBinding.Metadata.Name]
-				g.PolicyBindings[d.PolicyBinding.Metadata.Name] = d.PolicyBinding
 				return dup
 			})
 		case d.HostBinding != nil:

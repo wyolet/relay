@@ -11,7 +11,6 @@ import (
 	"github.com/wyolet/relay/app/account"
 	"github.com/wyolet/relay/app/actor"
 	"github.com/wyolet/relay/app/authz"
-	"github.com/wyolet/relay/app/policybinding"
 	"github.com/wyolet/relay/app/pool"
 	"github.com/wyolet/relay/app/project"
 	"github.com/wyolet/relay/app/refcheck"
@@ -150,30 +149,30 @@ func TestControlOpenAPIHasUsableBy(t *testing.T) {
 		return nil
 	}
 	has := func(path string) bool { return param(path, usableByParam) != nil }
-	for _, path := range []string{"/pools", "/policies", "/host-keys"} {
-		if param(path, usableForParam) != nil {
-			t.Errorf("GET %s offers %s", path, usableForParam)
+	for path, want := range map[string][]any{
+		"/pools": {"policy"}, "/policies": {"account"}, "/host-keys": {"pool"}, "/accounts": {"pool", "host-key"},
+		"/rate-limits": {"policy"}, "/budgets": {"policy"},
+	} {
+		p := param(path, usableForParam)
+		schema, _ := p["schema"].(map[string]any)
+		if got, _ := schema["enum"].([]any); !slices.Equal(got, want) {
+			t.Errorf("GET %s %s = %v, want %v", path, usableForParam, got, want)
 		}
-	}
-	if p := param("/accounts", usableForParam); p == nil {
-		t.Errorf("GET /accounts lacks %s", usableForParam)
-	} else if s, _ := p["schema"].(map[string]any); s["default"] != "binding" || len(s["enum"].([]any)) != 2 {
-		t.Errorf("GET /accounts %s schema = %v, want enum binding|pool, default binding", usableForParam, s)
 	}
 	for _, path := range []string{"/pools", "/policies", "/rate-limits", "/budgets", "/accounts", "/host-keys"} {
 		if !has(path) {
 			t.Errorf("GET %s lacks %s", path, usableByParam)
 		}
 	}
-	for _, path := range []string{"/teams", "/projects", "/keys", "/policy-bindings"} {
+	for _, path := range []string{"/teams", "/projects", "/keys"} {
 		if has(path) {
 			t.Errorf("GET %s offers %s", path, usableByParam)
 		}
 	}
 }
 
-// On accounts usable_for picks the linking row: a policy binding (the default) binds accounts inside its scope; a pool lists the provider accounts its scope reaches and the shares made with that scope.
-func TestListAccountsUsableFor(t *testing.T) {
+// On accounts usable_by asks what a pool of the scope may list: the provider accounts its scope reaches and the shares made with that scope.
+func TestListAccountsUsableByAPool(t *testing.T) {
 	ameta := func(a *account.Account) *meta.Metadata { return &a.Meta }
 	store := &memStore[account.Account]{metaOf: ameta, items: map[string]*account.Account{}}
 	add := func(a *account.Account, id string) *account.Account {
@@ -195,53 +194,42 @@ func TestListAccountsUsableFor(t *testing.T) {
 	add(account.Share(tt2, account.Receiver{Kind: account.ReceiverProject, ID: "p-1"}, p1, "p-1"), "share-p1")
 	projects := map[string]*project.Project{"p-1": {Meta: meta.Metadata{ID: "p-1", Name: "p-1"}, Spec: project.Spec{TeamID: "t-1"}}}
 	teams := map[string]*team.Team{"t-1": {Meta: meta.Metadata{ID: "t-1", Name: "t-1"}}, "t-2": {Meta: meta.Metadata{ID: "t-2", Name: "t-2"}}}
-	// Another binding already holds acct-p1, so a new binding cannot take it.
-	held := []*policybinding.PolicyBinding{{Meta: meta.Metadata{ID: "pb-held", Name: "held", Owner: p1}, Spec: policybinding.Spec{AccountIDs: []string{"acct-p1"}}}}
-	bindingReads := 0
 	c := refcheck.Checker{Authz: authz.AlwaysAllowAuthenticated{}, Rows: refcheck.Lookup{
-		Project:        func(_ context.Context, id string) *project.Project { return projects[id] },
-		Team:           func(_ context.Context, id string) *team.Team { return teams[id] },
-		Account:        getOrNil(store.Get),
-		PolicyBindings: func(context.Context) ([]*policybinding.PolicyBinding, error) { bindingReads++; return held, nil },
+		Project: func(_ context.Context, id string) *project.Project { return projects[id] },
+		Team:    func(_ context.Context, id string) *team.Team { return teams[id] },
+		Account: getOrNil(store.Get),
 	}}
 	r, api := testAPI(t, scopeActors)
 	registerKind[account.Account](
 		api, "accounts", "account", store, authz.AlwaysAllowAuthenticated{}, ameta, nil, meta.OwnerUser,
 		listScanResolver[account.Account](store, ameta),
 		nil, nil, nil, nil, nil, noSettings{}, false, nil, &accountFilter,
-		&usableFilter[account.Account]{checker: c, purposes: []usablePurpose[account.Account]{
-			{name: "binding", linker: "a policy binding", check: refcheck.Checker.UsableAccount},
-			{name: "pool", linker: "a pool", check: refcheck.Checker.UsablePoolAccount},
-		}},
+		usableFor(c, "pool", refcheck.Checker.UsablePoolAccount).or("host-key", refcheck.Checker.UsableHostKeyAccount),
 	)
 	for _, tc := range []struct {
 		query string
 		want  []string
 	}{
-		{"?usable_by=team:t-2", []string{"acct-t2", "share-t2"}},
-		{"?usable_by=team:t-2&usable_for=binding", []string{"acct-t2", "share-t2"}},
+		{"?usable_by=team:t-2", []string{"acct-sys", "acct-t2", "share-t2"}},
 		{"?usable_by=team:t-2&usable_for=pool", []string{"acct-sys", "acct-t2", "share-t2"}},
-		{"?usable_by=project:p-1", []string{"share-p1"}},
-		{"?usable_by=project:p-1&usable_for=pool", []string{"acct-p1", "acct-sys", "acct-t1", "share-p1"}},
+		{"?usable_by=project:p-1", []string{"acct-p1", "acct-sys", "acct-t1", "share-p1"}},
+		// A host key joins a provider account of its own owner, never a share.
+		{"?usable_by=project:p-1&usable_for=host-key", []string{"acct-p1"}},
+		{"?usable_by=team:t-2&usable_for=host-key", []string{"acct-t2"}},
 	} {
-		bindingReads = 0
 		code, got, total := listed(t, r, "alice", "/accounts"+tc.query)
 		slices.Sort(got)
 		if code != http.StatusOK || !slices.Equal(got, tc.want) || total != len(tc.want) {
 			t.Errorf("%s: %d %v (total %d), want %v", tc.query, code, got, total, tc.want)
 		}
-		// Seven accounts, one read of the bindings: the request's checks share it.
-		if bindingReads > 1 {
-			t.Errorf("%s: read the policy bindings %d times in one request, want at most 1", tc.query, bindingReads)
-		}
 	}
 	// A scope that does not exist answers as a save naming it would; a user scope is the authorizer's to allow (TestListUsableBy).
-	for _, bad := range []string{"?usable_by=team:t-9", "?usable_by=project:p-9&usable_for=pool"} {
+	for _, bad := range []string{"?usable_by=team:t-9", "?usable_by=project:p-9"} {
 		if w := scopeReq(t, r, "alice", http.MethodGet, "/accounts"+bad, ""); w.Code != http.StatusBadRequest {
 			t.Errorf("%s: status %d, want 400: %s", bad, w.Code, w.Body)
 		}
 	}
-	for _, bad := range []string{"?usable_for=pool", "?usable_by=system&usable_for=key", "?usable_by=system&usable_for=pool&usable_for=binding"} {
+	for _, bad := range []string{"?usable_for=pool", "?usable_by=system&usable_for=binding"} {
 		if w := scopeReq(t, r, "alice", http.MethodGet, "/accounts"+bad, ""); w.Code != http.StatusBadRequest {
 			t.Errorf("%s: status %d, want 400: %s", bad, w.Code, w.Body)
 		}

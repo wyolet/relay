@@ -21,7 +21,6 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"github.com/wyolet/relay/app/account"
 	"github.com/wyolet/relay/app/authz"
 	appcatalog "github.com/wyolet/relay/app/catalog"
 	"github.com/wyolet/relay/app/catalogprune"
@@ -29,25 +28,24 @@ import (
 	"github.com/wyolet/relay/app/overlay"
 	"github.com/wyolet/relay/app/rolebinding"
 	"github.com/wyolet/relay/app/settings"
+	"github.com/wyolet/relay/pkg/catalogkind/policy"
 	"github.com/wyolet/relay/pkg/meta"
 )
 
 type referenceItem struct {
-	Kind string `json:"kind" doc:"Kind of the referencing row: an API singular (policy, host-key, role-binding, …), or overlay, settings, user."`
-	ID   string `json:"id"   doc:"Resource id."`
-	Name string `json:"name" doc:"Resource slug."`
-	Via  string `json:"via"  doc:"Field path on the referencing row that points at the target."`
+	Kind       string `json:"kind"              doc:"Kind of the referencing row: an API singular (policy, host-key, role-binding, …), or overlay, settings, user."`
+	ID         string `json:"id"                doc:"Resource id."`
+	Name       string `json:"name"              doc:"Resource slug."`
+	Via        string `json:"via"               doc:"Field path on the referencing row that points at the target."`
+	Blocks     bool   `json:"blocks"            doc:"A delete of the target refuses while this row references it; false for a link the delete takes without refusing."`
+	Detachable bool   `json:"detachable"        doc:"The row can let go of the target (POST …/detach does it); otherwise reassign or delete it first."`
+	Deleted    bool   `json:"deleted,omitempty" doc:"The row goes with the target instead of letting go of it."`
 
 	// owner is the referencing row's provenance, carried for scoping only
 	// (never serialized).
 	owner meta.Owner
-	// detachable marks an optional field or a list entry: the referencing row
-	// stays valid without the target, so it can let go instead of blocking.
-	detachable bool
 	// shownToSharer names an account shared from the target to whoever asks about the target: they may share it, so they see its shares.
 	shownToSharer bool
-	// deleted marks a row that went with the target rather than letting go of it.
-	deleted bool
 }
 
 // listedTo reports whether the caller is shown it by name.
@@ -57,7 +55,7 @@ func (it referenceItem) listedTo(ctx context.Context, a authz.Authorizer) bool {
 
 type referencesOutput struct {
 	Body struct {
-		Items []referenceItem `json:"items" doc:"Rows the caller may see that reference the target, including links a delete would take without refusing."`
+		Items []referenceItem `json:"items" doc:"Rows the caller may see that reference the target, including links a delete would take without refusing. A delete refuses while any item blocks; a blocking item that is detachable can be let go with POST …/detach."`
 	}
 }
 
@@ -66,8 +64,8 @@ type referencesInput struct {
 }
 
 // referenceScans maps a kind (API singular) to the scan listing the rows
-// that reference one of its rows. Keys, host bindings, role bindings and
-// policy bindings have no scan: no row points at one.
+// that reference one of its rows. Keys, host bindings and role bindings
+// have no scan: no row points at one.
 var referenceScans = map[string]func(ctx context.Context, d Deps, id string) ([]referenceItem, error){
 	"provider":        scanProviderRefs,
 	"host":            scanHostRefs,
@@ -111,6 +109,9 @@ func registerReferences(api huma.API, d Deps, protect huma.Middlewares) {
 			items, err := scan(ctx, d, in.ID)
 			if err != nil {
 				return nil, huma.Error500InternalServerError(err.Error())
+			}
+			for i := range items {
+				items[i].Blocks = true
 			}
 			// Links a delete would take without refusing are references too.
 			if dropped, ok := droppedLinkScans[singular]; ok {
@@ -278,7 +279,7 @@ func scanModelRefs(ctx context.Context, d Deps, id string) ([]referenceItem, err
 				// targetModels needs at least one entry: a pricing can let go
 				// of this model only while it prices another.
 				out = append(out, referenceItem{Kind: "pricing", ID: p.Meta.ID, Name: p.Meta.Name, Via: "spec.targetModels", owner: p.Meta.Owner,
-					detachable: len(p.Spec.TargetModelIDs) > 1})
+					Detachable: len(p.Spec.TargetModelIDs) > 1})
 				break
 			}
 		}
@@ -318,7 +319,7 @@ func scanPricingRefs(ctx context.Context, d Deps, id string) ([]referenceItem, e
 	}
 	for _, b := range bindings {
 		if b.Spec.PricingID == id {
-			out = append(out, referenceItem{Kind: "host-binding", ID: b.Meta.ID, Name: b.Meta.Name, Via: "spec.pricingId", owner: b.Meta.Owner, detachable: true})
+			out = append(out, referenceItem{Kind: "host-binding", ID: b.Meta.ID, Name: b.Meta.Name, Via: "spec.pricingId", owner: b.Meta.Owner, Detachable: true})
 		}
 	}
 	return out, nil
@@ -326,13 +327,13 @@ func scanPricingRefs(ctx context.Context, d Deps, id string) ([]referenceItem, e
 
 func scanPolicyRefs(ctx context.Context, d Deps, id string) ([]referenceItem, error) {
 	out := []referenceItem{}
-	pbs, err := d.Stores.PolicyBinding.List(ctx)
+	accounts, err := d.Stores.Account.List(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("list policy-bindings: %w", err)
+		return nil, fmt.Errorf("list accounts: %w", err)
 	}
-	for _, b := range pbs {
-		if b.Spec.PolicyID == id {
-			out = append(out, referenceItem{Kind: "policy-binding", ID: b.Meta.ID, Name: b.Meta.Name, Via: "spec.policyId", owner: b.Meta.Owner})
+	for _, a := range accounts {
+		if a.Spec.PolicyID == id {
+			out = append(out, referenceItem{Kind: "account", ID: a.Meta.ID, Name: a.Meta.Name, Via: "spec.policyId", owner: a.Meta.Owner})
 		}
 	}
 	return out, nil
@@ -357,10 +358,12 @@ func scanHostKeyRefs(ctx context.Context, d Deps, id string) ([]referenceItem, e
 	return out, nil
 }
 
-// scanRateLimitRefs finds nothing that blocks a rate limit's delete: the
-// policies linking it lose the link (droppedLinkScans).
-func scanRateLimitRefs(context.Context, Deps, string) ([]referenceItem, error) {
-	return []referenceItem{}, nil
+// scanRateLimitRefs lists the policies linking the rate limit. They block its
+// delete: a policy that lost the link would stop counting the cap, widening.
+func scanRateLimitRefs(ctx context.Context, d Deps, id string) ([]referenceItem, error) {
+	return policiesLinking(ctx, d, "spec.rateLimits[].rateLimitId", func(p *policy.Policy) bool {
+		return slices.ContainsFunc(p.Spec.RateLimits, func(l policy.RateLimitLink) bool { return l.RateLimitID == id })
+	})
 }
 
 func scanTeamRefs(ctx context.Context, d Deps, id string) ([]referenceItem, error) {
@@ -374,6 +377,15 @@ func scanTeamRefs(ctx context.Context, d Deps, id string) ([]referenceItem, erro
 			out = append(out, referenceItem{Kind: "project", ID: p.Meta.ID, Name: p.Meta.Name, Via: "spec.teamId", owner: p.Meta.Owner})
 		}
 	}
+	sas, err := d.Stores.ServiceAccount.List(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list service-accounts: %w", err)
+	}
+	for _, sa := range sas {
+		if ownedBy(sa.Meta.Owner, meta.OwnerTeam, id) {
+			out = append(out, referenceItem{Kind: "service-account", ID: sa.Meta.ID, Name: sa.Meta.Name, Via: "metadata.owner.id", owner: sa.Meta.Owner})
+		}
+	}
 	pols, err := d.Stores.Policy.List(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("list policies: %w", err)
@@ -381,15 +393,6 @@ func scanTeamRefs(ctx context.Context, d Deps, id string) ([]referenceItem, erro
 	for _, p := range pols {
 		if ownedBy(p.Meta.Owner, meta.OwnerTeam, id) {
 			out = append(out, referenceItem{Kind: "policy", ID: p.Meta.ID, Name: p.Meta.Name, Via: "metadata.owner.id", owner: p.Meta.Owner})
-		}
-	}
-	pbs, err := d.Stores.PolicyBinding.List(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("list policy-bindings: %w", err)
-	}
-	for _, b := range pbs {
-		if ownedBy(b.Meta.Owner, meta.OwnerTeam, id) {
-			out = append(out, referenceItem{Kind: "policy-binding", ID: b.Meta.ID, Name: b.Meta.Name, Via: "metadata.owner.id", owner: b.Meta.Owner})
 		}
 	}
 	keys, err := d.Stores.HostKey.List(ctx)
@@ -468,15 +471,6 @@ func scanProjectRefs(ctx context.Context, d Deps, id string) ([]referenceItem, e
 			out = append(out, referenceItem{Kind: "service-account", ID: sa.Meta.ID, Name: sa.Meta.Name, Via: "spec.projectId", owner: sa.Meta.Owner})
 		}
 	}
-	pbs, err := d.Stores.PolicyBinding.List(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("list policy-bindings: %w", err)
-	}
-	for _, b := range pbs {
-		if ownedBy(b.Meta.Owner, meta.OwnerProject, id) {
-			out = append(out, referenceItem{Kind: "policy-binding", ID: b.Meta.ID, Name: b.Meta.Name, Via: "metadata.owner.id", owner: b.Meta.Owner})
-		}
-	}
 	scoped, err := scanRoleBindingsScopedTo(ctx, d, meta.OwnerProject, id)
 	if err != nil {
 		return nil, err
@@ -503,24 +497,8 @@ func scanServiceAccountRefs(ctx context.Context, d Deps, id string) ([]reference
 	if err != nil {
 		return nil, err
 	}
-	out = append(out, bound...)
-	// The service account's own account goes with it, out of every binding naming it.
-	if d.Stores.Account != nil {
-		accounts, err := d.Stores.Account.List(ctx)
-		if err != nil {
-			return nil, fmt.Errorf("list accounts: %w", err)
-		}
-		for _, a := range accounts {
-			if h := a.Spec.Holder; h != nil && h.Kind == account.HolderServiceAccount && h.ID == id {
-				held, err := bindingsHolding(ctx, d, a.Meta.ID)
-				if err != nil {
-					return nil, err
-				}
-				out = append(out, held...)
-			}
-		}
-	}
-	return out, nil
+	// The service account's own account goes with it, policy and all.
+	return append(out, bound...), nil
 }
 
 // scanGroupRefs finds bindings naming the group. Group subjects carry the
@@ -549,26 +527,7 @@ func scanBindingSubjects(ctx context.Context, d Deps, subject rolebinding.Subjec
 	for _, b := range rbs {
 		if namesSubject(b.Spec.Subjects, want) {
 			out = append(out, referenceItem{Kind: "role-binding", ID: b.Meta.ID, Name: b.Meta.Name, Via: "spec.subjects", owner: b.Meta.Owner,
-				detachable: len(b.Spec.Subjects) > 1})
-		}
-	}
-	return out, nil
-}
-
-// bindingsHolding returns the policy bindings naming the account. AccountIDs needs at least one entry, so a binding can let go only while it names another.
-func bindingsHolding(ctx context.Context, d Deps, accountID string) ([]referenceItem, error) {
-	out := []referenceItem{}
-	if d.Stores.PolicyBinding == nil {
-		return out, nil
-	}
-	pbs, err := d.Stores.PolicyBinding.List(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("list policy-bindings: %w", err)
-	}
-	for _, b := range pbs {
-		if slices.Contains(b.Spec.AccountIDs, accountID) {
-			out = append(out, referenceItem{Kind: "policy-binding", ID: b.Meta.ID, Name: b.Meta.Name, Via: "spec.accountIds", owner: b.Meta.Owner,
-				detachable: len(b.Spec.AccountIDs) > 1})
+				Detachable: len(b.Spec.Subjects) > 1})
 		}
 	}
 	return out, nil
@@ -616,7 +575,7 @@ func scanRoleRefs(ctx context.Context, d Deps, id string) ([]referenceItem, erro
 	}
 	for _, u := range users {
 		if u.HasRole(r.Meta.Name) {
-			out = append(out, referenceItem{Kind: "user", ID: u.ID, Name: u.Username, Via: "roles", owner: meta.Global, detachable: true})
+			out = append(out, referenceItem{Kind: "user", ID: u.ID, Name: u.Username, Via: "roles", owner: meta.Global, Detachable: true})
 		}
 	}
 	return out, nil

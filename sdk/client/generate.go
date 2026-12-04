@@ -113,7 +113,7 @@ func (c *Client) roundTrip(ctx context.Context, req *v1.Request, mode string, re
 			r.Model[0] = c.target.upstream
 		}
 	}
-	body, err := c.translator.SerializeRequest(&r)
+	body, err := c.serializeRequest(&r)
 	if err != nil {
 		return nil, fmt.Errorf("relay client: serialize request: %w", err)
 	}

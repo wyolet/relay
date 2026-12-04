@@ -13,7 +13,7 @@ import (
 	appcatalog "github.com/wyolet/relay/app/catalog"
 	"github.com/wyolet/relay/app/httpapi"
 	"github.com/wyolet/relay/app/key"
-	"github.com/wyolet/relay/app/policybinding"
+	"github.com/wyolet/relay/app/pseudo"
 	"github.com/wyolet/relay/app/refcheck"
 	"github.com/wyolet/relay/app/rolebinding"
 	"github.com/wyolet/relay/pkg/meta"
@@ -41,7 +41,7 @@ func refs(d Deps) refcheck.Checker {
 			return ""
 		}
 		if d.Authz != nil {
-			c.Rows.UserMayBindIn = userMayBindIn(d)
+			c.Rows.UserMayUpdateAccountsIn = userMayUpdateAccountsIn(d)
 		}
 	}
 	s := d.Stores
@@ -100,17 +100,16 @@ func refs(d Deps) refcheck.Checker {
 		}
 		c.Rows.RoleBindings = s.RoleBinding.List
 	}
-	if s.PolicyBinding != nil {
-		c.Rows.PolicyBindings = s.PolicyBinding.List
-		c.Rows.PolicyBindingsFor = func(ctx context.Context, policyID string) ([]*policybinding.PolicyBinding, error) {
-			all, err := s.PolicyBinding.List(ctx)
+	if s.Account != nil {
+		c.Rows.AccountsWithPolicy = func(ctx context.Context, policyID string) ([]*account.Account, error) {
+			all, err := s.Account.List(ctx)
 			if err != nil {
 				return nil, err
 			}
-			var out []*policybinding.PolicyBinding
-			for _, pb := range all {
-				if pb.Spec.PolicyID == policyID {
-					out = append(out, pb)
+			var out []*account.Account
+			for _, a := range all {
+				if a.Spec.PolicyID == policyID {
+					out = append(out, a)
 				}
 			}
 			return out, nil
@@ -140,16 +139,16 @@ func defaultAccount(d Deps) func(context.Context, key.Principal) (string, error)
 			if sa == nil {
 				return "", fmt.Errorf("service account %q does not exist", p.ID)
 			}
-			return d.Stores.Account.EnsureManaged(ctx, account.ForServiceAccount(sa.Meta.ID, sa.Meta.Name, sa.Meta.DisplayName, sa.Spec.ProjectID))
+			return d.Stores.Account.EnsureManaged(ctx, account.ForServiceAccount(sa.Meta.ID, sa.Meta.Name, sa.Meta.DisplayName, sa.Meta.Owner))
 		}
 		return "", fmt.Errorf("principal kind %q has no account of its own", p.Kind)
 	}
 }
 
-// userMayBindIn reports whether a user may create policy bindings owned by scope, asking the Authorizer as that user.
-func userMayBindIn(d Deps) func(context.Context, string, meta.Owner) (bool, error) {
+// userMayUpdateAccountsIn reports whether a user may update accounts owned by scope, asking the Authorizer as that user.
+func userMayUpdateAccountsIn(d Deps) func(context.Context, string, meta.Owner) (bool, error) {
 	return func(ctx context.Context, userID string, scope meta.Owner) (bool, error) {
-		return authorizeAsUser(ctx, d, userID, "policy-bindings.create", "policy-binding", scope)
+		return authorizeAsUser(ctx, d, userID, "accounts.update", "account", scope)
 	}
 }
 
@@ -175,12 +174,14 @@ func authorizeAsUser(ctx context.Context, d Deps, userID, action, kind string, s
 	return false, nil
 }
 
+// getOrNil reads a referenced row, nil when absent or unreadable; inside a pseudo write the row is recorded for its plan check (pseudo.Record).
 func getOrNil[T any](get func(context.Context, string) (*T, error)) func(context.Context, string) *T {
 	return func(ctx context.Context, id string) *T {
 		v, err := get(ctx, id)
 		if err != nil {
 			return nil
 		}
+		pseudo.Record(ctx, id, v)
 		return v
 	}
 }

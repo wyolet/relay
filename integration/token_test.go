@@ -61,10 +61,8 @@ func newTokenFixture(t *testing.T) *tokenFixture {
 	if err := json.Unmarshal(raw, &pol); err != nil {
 		t.Fatalf("decode policy: %v", err)
 	}
-	body := `{"metadata":{"name":"token-project-everyone","owner":{"kind":"project","id":"` + projectID + `"}},` +
-		`"spec":{"policyId":"` + pol.Metadata.ID + `","accountIds":["` + st.accountAt(t, "project:"+projectID) + `"]}}`
-	if code, raw := st.adminDo(http.MethodPost, "/api/policy-bindings", body); code != http.StatusCreated {
-		t.Fatalf("POST /api/policy-bindings = %d: %s", code, raw)
+	if code, raw := st.adminDo(http.MethodPut, "/api/accounts/"+st.accountAt(t, "project:"+projectID)+"/policy", `{"policyId":"`+pol.Metadata.ID+`"}`); code != http.StatusOK {
+		t.Fatalf("PUT /api/accounts/{ref}/policy = %d: %s", code, raw)
 	}
 
 	if err := st.reload(t.Context()); err != nil {

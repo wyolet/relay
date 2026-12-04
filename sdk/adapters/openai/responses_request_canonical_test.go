@@ -326,7 +326,7 @@ func TestResponsesSerializeRequest(t *testing.T) {
 					{"type":"output_text","text":"a","annotations":[],"logprobs":[]},
 					{"type":"output_text","text":"b","annotations":[{"type":"url_citation","start_index":0,"end_index":1,"url":"https://x","title":"X"}],"logprobs":[]}]},
 				{"type":"message","role":"user","content":[{"type":"input_text","text":"c"},{"type":"input_file","file_data":"JVBE","filename":"a.pdf"}]},
-				{"type":"message","role":"system","content":[{"type":"input_text","text":"d"}]}],` + tail + `}`,
+				{"type":"message","role":"developer","content":[{"type":"input_text","text":"d"}]}],` + tail + `}`,
 		},
 		{
 			name: "tools and hosted tool choice; a hoisted system item alone is the instructions; an empty output config sends no text",

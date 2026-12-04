@@ -153,7 +153,7 @@ func newStackAuthz(t *testing.T, mode string, identityDir ...string) *stack {
 	}}})
 	plan.Register(eng, cells, plan.Sources{
 		Providers: stores.Provider, Hosts: stores.Host, Models: stores.Model, Bindings: stores.Binding, Pricings: stores.Pricing,
-		Overlays: plan.OverlaySource{Store: stores.Overlay}, Policies: stores.Policy, PolicyBindings: stores.PolicyBinding,
+		Overlays: plan.OverlaySource{Store: stores.Overlay}, Policies: stores.Policy,
 		RateLimits: stores.RateLimit, Budgets: budget.NewStore(q), Pools: pool.NewStore(st.Pool()), Accounts: account.NewStore(q),
 		Credentials: stores.HostKey, Teams: stores.Team, Projects: stores.Project, ServiceAccounts: stores.ServiceAccount,
 		Users: usersStore, Keys: stores.Key,
@@ -824,7 +824,6 @@ func truncateAll(t *testing.T, st *storagemod.Storage) {
 		settings,
 		group_members, groups,
 		role_binding_subjects, role_bindings,
-		policy_binding_accounts, policy_bindings,
 		roles,
 		service_accounts,
 		users,
@@ -1216,8 +1215,8 @@ func TestE2E_ProxyMode_UnknownHostSlug(t *testing.T) {
 }
 
 // TestE2E_KeyRotate exercises POST /keys/by-id/{id}/rotate:
-// the new plaintext authenticates, the old one stops, and the key's
-// policy binding survives the rotation.
+// the new plaintext authenticates, the old one stops, and the policy of
+// the key's account survives the rotation.
 func TestE2E_KeyRotate(t *testing.T) {
 	t.Parallel()
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

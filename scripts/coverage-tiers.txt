@@ -18,7 +18,6 @@ app/httpapi/control		55
 app/httpapi/inference		76
 app/key				77
 app/manifest			69
-app/policybinding		77
 app/role			82
 app/rolebinding			81
 app/seed			77

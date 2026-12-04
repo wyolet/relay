@@ -6,10 +6,11 @@ import (
 	"slices"
 
 	"github.com/wyolet/relay/app/account"
+	"github.com/wyolet/relay/pkg/catalogkind/policy"
 	"github.com/wyolet/relay/pkg/meta"
 )
 
-// scanAccountRefs lists the host keys that name the account, which would point at an organization that no longer exists, the accounts shared from it, which detach deletes, the relay keys whose lane it is, which would go with it, and the policy bindings holding it.
+// scanAccountRefs lists the host keys that name the account, which would point at an organization that no longer exists, the accounts shared from it, which detach deletes, and the relay keys whose lane it is, which would go with it. Its policy goes with it.
 func scanAccountRefs(ctx context.Context, d Deps, id string) ([]referenceItem, error) {
 	out := []referenceItem{}
 	keys, err := d.Stores.HostKey.List(ctx)
@@ -30,11 +31,7 @@ func scanAccountRefs(ctx context.Context, d Deps, id string) ([]referenceItem, e
 	if err != nil {
 		return nil, err
 	}
-	held, err := bindingsHolding(ctx, d, id)
-	if err != nil {
-		return nil, err
-	}
-	return append(append(out, lanes...), held...), nil
+	return append(out, lanes...), nil
 }
 
 // sharesFrom lists the accounts shared from the account id. Each lives in its receiver's scope, and is named to a caller who may share the real account.
@@ -52,7 +49,7 @@ func sharesFrom(ctx context.Context, d Deps, id string) ([]referenceItem, error)
 	}
 	for _, a := range accounts {
 		if a.Spec.SourceAccountID == id {
-			out = append(out, referenceItem{Kind: "account", ID: a.Meta.ID, Name: a.Meta.Name, Via: "spec.sourceAccountId", owner: a.Meta.Owner, detachable: true, shownToSharer: sharer})
+			out = append(out, referenceItem{Kind: "account", ID: a.Meta.ID, Name: a.Meta.Name, Via: "spec.sourceAccountId", owner: a.Meta.Owner, Detachable: true, shownToSharer: sharer})
 		}
 	}
 	return out, nil
@@ -99,7 +96,7 @@ func poolsLosingShares(ctx context.Context, d Deps, goes func(*account.Account) 
 	return out, nil
 }
 
-// sharesOwnedBy matches the shares a team or project receives; a service account's are owned by its project too, so they go with the project.
+// sharesOwnedBy matches the shares a team or project receives; a service account's are owned by the service account's owner too, so they go with it.
 func sharesOwnedBy(kind meta.OwnerKind, id string) func(*account.Account) bool {
 	return func(a *account.Account) bool { return ownedBy(a.Meta.Owner, kind, id) }
 }
@@ -130,14 +127,16 @@ func keysInAccounts(ctx context.Context, d Deps, in func(accountID string) bool)
 	return out, nil
 }
 
-// scanPoolRefs and scanBudgetRefs find nothing that blocks a delete: the
-// policies linking the row lose the link (droppedLinkScans).
+// scanPoolRefs finds nothing that blocks a pool's delete: the policies linking
+// it keep its id and narrow (droppedLinkScans).
 func scanPoolRefs(context.Context, Deps, string) ([]referenceItem, error) {
 	return []referenceItem{}, nil
 }
 
-func scanBudgetRefs(context.Context, Deps, string) ([]referenceItem, error) {
-	return []referenceItem{}, nil
+// scanBudgetRefs lists the policies linking the budget. They block its delete:
+// a policy that lost the link would stop counting the cap, widening.
+func scanBudgetRefs(ctx context.Context, d Deps, id string) ([]referenceItem, error) {
+	return policiesLinking(ctx, d, "spec.budgets[].budgetId", func(p *policy.Policy) bool { return slices.Contains(p.BudgetIDs(), id) })
 }
 
 // scanUpstreamAtHost lists the accounts and pools held at a host; neither

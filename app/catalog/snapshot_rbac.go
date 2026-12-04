@@ -4,7 +4,6 @@ import (
 	"sort"
 
 	"github.com/wyolet/relay/app/group"
-	"github.com/wyolet/relay/app/policybinding"
 	"github.com/wyolet/relay/app/role"
 	"github.com/wyolet/relay/app/rolebinding"
 )
@@ -79,27 +78,5 @@ func (s *Snapshot) AllRoleBindings() []*rolebinding.RoleBinding {
 		out = append(out, b)
 	}
 	sortRoleBindings(out)
-	return out
-}
-
-// PolicyBinding returns the enabled PolicyBinding with this id, or false.
-func (s *Snapshot) PolicyBinding(id string) (*policybinding.PolicyBinding, bool) {
-	b, ok := s.policyBindingsByID[id]
-	return b, ok
-}
-
-// PolicyBindingsForProject returns the project's policy bindings, ordered by
-// effective priority then name. The returned slice must not be mutated.
-func (s *Snapshot) PolicyBindingsForProject(projectID string) []*policybinding.PolicyBinding {
-	return s.policyBindingsByProject[projectID]
-}
-
-// AllPolicyBindings returns every PolicyBinding in the snapshot, sorted by slug.
-func (s *Snapshot) AllPolicyBindings() []*policybinding.PolicyBinding {
-	out := make([]*policybinding.PolicyBinding, 0, len(s.policyBindingsByID))
-	for _, b := range s.policyBindingsByID {
-		out = append(out, b)
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Meta.Name < out[j].Meta.Name })
 	return out
 }

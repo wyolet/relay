@@ -18,7 +18,6 @@ import (
 	"github.com/wyolet/relay/app/hostkey"
 	"github.com/wyolet/relay/app/key"
 	"github.com/wyolet/relay/app/overlay"
-	"github.com/wyolet/relay/app/policybinding"
 	"github.com/wyolet/relay/app/project"
 	"github.com/wyolet/relay/app/role"
 	"github.com/wyolet/relay/app/rolebinding"
@@ -31,6 +30,7 @@ import (
 	"github.com/wyolet/relay/pkg/catalogkind/pricing"
 	"github.com/wyolet/relay/pkg/catalogkind/provider"
 	"github.com/wyolet/relay/pkg/catalogkind/ratelimit"
+	"github.com/wyolet/relay/pkg/meta"
 )
 
 // Build assembles a Snapshot from entity slices using the same sanitize rules
@@ -47,7 +47,7 @@ func Build(
 	pricings []*pricing.Pricing,
 	bindings []*binding.Binding,
 ) *Snapshot {
-	return build(nil, provs, hosts, pols, rks, models, keys, rls, pricings, bindings, nil, nil, nil, nil, nil, nil, nil, nil)
+	return build(nil, provs, hosts, pols, rks, models, keys, rls, pricings, bindings, nil, nil, nil, nil, nil, nil, nil)
 }
 
 func build(
@@ -68,9 +68,8 @@ func build(
 	groups []*group.Group,
 	roles []*role.Role,
 	roleBindings []*rolebinding.RoleBinding,
-	policyBindings []*policybinding.PolicyBinding,
 ) *Snapshot {
-	s := newEmptySnapshot(len(provs), len(hosts), len(pols), len(rks), len(models), len(keys), len(rls), len(pricings), len(bindings), len(teams), len(projects), len(sas), len(groups), len(roles), len(roleBindings), len(policyBindings))
+	s := newEmptySnapshot(len(provs), len(hosts), len(pols), len(rks), len(models), len(keys), len(rls), len(pricings), len(bindings), len(teams), len(projects), len(sas), len(groups), len(roles), len(roleBindings))
 	s.now = now
 
 	providerIDs := setFromIDs(provs, func(p *provider.Provider) string { return p.Meta.ID })
@@ -97,7 +96,7 @@ func build(
 	s.addGroups(groups)
 	s.addRoles(roles)
 	// Keys sanitize against the service accounts.
-	s.addServiceAccounts(sas, snapIDs(s.projectsByID))
+	s.addServiceAccounts(sas, snapIDs(s.projectsByID), snapIDs(s.teamsByID))
 	s.addKeys(rks, snapIDs(s.serviceAccountsByID))
 	s.addPricings(pricings, hostIDs, memberModelIDs)
 	s.addBindings(bindings, memberModelIDs, hostIDs)
@@ -106,15 +105,14 @@ func build(
 	for _, m := range s.modelsByID {
 		s.indexModelSnapshots(m)
 	}
-	// Bindings last: they sanitize against the roles, tenancy rows and
-	// policies already indexed above.
+	// Role bindings last: they sanitize against the roles and tenancy rows
+	// already indexed above.
 	s.addRoleBindings(roleBindings, snapIDs(s.rolesByID), snapIDs(s.teamsByID), snapIDs(s.projectsByID))
-	s.addPolicyBindings(policyBindings, s.ownerScopeExists, s.policyResolvable)
 
 	return s
 }
 
-func newEmptySnapshot(nProvs, nHosts, nPols, nRks, nModels, nKeys, nRLs, nPricings, nBindings, nTeams, nProjects, nSAs, nGroups, nRoles, nRoleBindings, nPolicyBindings int) *Snapshot {
+func newEmptySnapshot(nProvs, nHosts, nPols, nRks, nModels, nKeys, nRLs, nPricings, nBindings, nTeams, nProjects, nSAs, nGroups, nRoles, nRoleBindings int) *Snapshot {
 	return &Snapshot{
 		gen:                  nextSnapshotGen(),
 		providersByID:        make(map[string]*provider.Provider, nProvs),
@@ -128,6 +126,7 @@ func newEmptySnapshot(nProvs, nHosts, nPols, nRks, nModels, nKeys, nRLs, nPricin
 		modelsByName:         map[string][]*model.Model{},
 		snapshotsByName:      map[string]snapshotRef{},
 		snapshotAliases:      map[string]snapshotRef{},
+		unservedPins:         map[string]snapshotRef{},
 		aliasExact:           map[string]AliasRef{},
 		overlaysByTarget:     map[string]*overlay.Overlay{},
 		modelTemplates:       map[string]*model.Model{},
@@ -162,9 +161,9 @@ func newEmptySnapshot(nProvs, nHosts, nPols, nRks, nModels, nKeys, nRLs, nPricin
 		refsByServiceAccount: map[string]refSet{},
 		refsByRole:           map[string]refSet{},
 
-		serviceAccountsByID:      make(map[string]*serviceaccount.ServiceAccount, nSAs),
-		serviceAccountsByName:    make(map[string]*serviceaccount.ServiceAccount, nSAs),
-		serviceAccountsByProject: map[string][]*serviceaccount.ServiceAccount{},
+		serviceAccountsByID:    make(map[string]*serviceaccount.ServiceAccount, nSAs),
+		serviceAccountsByName:  make(map[string]*serviceaccount.ServiceAccount, nSAs),
+		serviceAccountsByOwner: map[meta.Owner][]*serviceaccount.ServiceAccount{},
 
 		groupsByID:   make(map[string]*group.Group, nGroups),
 		groupsByName: make(map[string]*group.Group, nGroups),
@@ -175,8 +174,5 @@ func newEmptySnapshot(nProvs, nHosts, nPols, nRks, nModels, nKeys, nRLs, nPricin
 
 		roleBindingsByID:      make(map[string]*rolebinding.RoleBinding, nRoleBindings),
 		roleBindingsBySubject: map[string][]*rolebinding.RoleBinding{},
-
-		policyBindingsByID:      make(map[string]*policybinding.PolicyBinding, nPolicyBindings),
-		policyBindingsByProject: map[string][]*policybinding.PolicyBinding{},
 	}
 }

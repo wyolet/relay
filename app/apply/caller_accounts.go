@@ -6,7 +6,6 @@ import (
 	"github.com/wyolet/relay/app/account"
 	"github.com/wyolet/relay/app/key"
 	"github.com/wyolet/relay/app/manifest"
-	"github.com/wyolet/relay/app/policybinding"
 	"github.com/wyolet/relay/app/rolebinding"
 	authmanifest "github.com/wyolet/relay/auth/manifest"
 	"github.com/wyolet/relay/pkg/ids"
@@ -14,13 +13,19 @@ import (
 	"github.com/wyolet/relay/pkg/slug"
 )
 
-// planCallerAccounts names the caller accounts the run's rows call for and no stored row holds yet: a declared team's, project's or service account's own, a declared user's personal account, and a member account per user a declared role binding names in a team or project. Relay's account writer would make them once those rows land; planning them here lets a binding or key in the same bundle name them, and the write of that binding or key makes them first.
-func (b *builder) planCallerAccounts(teamDocs []*manifest.TeamDTO, projDocs []*manifest.ProjectDTO, saDocs []*manifest.ServiceAccountDTO, userDocs []*authmanifest.Document, rbDocs []*manifest.RoleBindingDTO) {
+// planCallerAccounts names the caller accounts the run's rows call for and no stored row holds yet: a declared team's, project's or service account's own, a declared user's personal account, and a member account per user a declared role binding names in a team or project. Relay's account writer would make them once those rows land; planning them here lets a key or an Account document in the same bundle name them, and the write of that row makes them first. An Account document of the name a planned account takes is that account.
+func (b *builder) planCallerAccounts(teamDocs []*manifest.TeamDTO, projDocs []*manifest.ProjectDTO, saDocs []*manifest.ServiceAccountDTO, userDocs []*authmanifest.Document, rbDocs []*manifest.RoleBindingDTO, accDocs []*manifest.AccountDTO) {
 	held := make(map[string]bool, len(b.rows.Accounts))
+	storedNames := make(map[string]bool, len(b.rows.Accounts))
 	for _, a := range b.rows.Accounts {
+		storedNames[a.Meta.Name] = true
 		if k := a.ManagedKey(); k != "" {
 			held[k] = true
 		}
+	}
+	documented := make(map[string]bool, len(accDocs))
+	for _, d := range accDocs {
+		documented[d.Metadata.Name] = !storedNames[d.Metadata.Name]
 	}
 	plan := func(want *account.Account) {
 		place := want.ManagedKey()
@@ -28,8 +33,13 @@ func (b *builder) planCallerAccounts(teamDocs []*manifest.TeamDTO, projDocs []*m
 			return
 		}
 		held[place] = true
-		want.Meta.ID = ids.New()
-		want.Meta.Name = slug.Unique(want.Meta.Name, func(c string) bool { _, taken := b.idx.Accounts[c]; return taken })
+		if documented[want.Meta.Name] {
+			want.Meta.ID = b.idx.Accounts[want.Meta.Name]
+			documented[want.Meta.Name] = false
+		} else {
+			want.Meta.ID = ids.New()
+			want.Meta.Name = slug.Unique(want.Meta.Name, func(c string) bool { _, taken := b.idx.Accounts[c]; return taken })
+		}
 		b.idx.Accounts[want.Meta.Name] = want.Meta.ID
 		if b.declared == nil {
 			b.declared = map[string]any{}
@@ -47,8 +57,19 @@ func (b *builder) planCallerAccounts(teamDocs []*manifest.TeamDTO, projDocs []*m
 		plan(account.ForProject(b.idx.Projects[d.Metadata.Name], d.Metadata.Name, d.Metadata.DisplayName))
 	}
 	for _, d := range saDocs {
-		if projectID := b.idx.Projects[d.Spec.Project]; projectID != "" {
-			plan(account.ForServiceAccount(b.idx.ServiceAccounts[d.Metadata.Name], d.Metadata.Name, d.Metadata.DisplayName, projectID))
+		var owner meta.Owner
+		switch {
+		case d.Spec.User != "":
+			owner = meta.Owner{Kind: meta.OwnerUser, ID: b.idx.Users[d.Spec.User]}
+		case d.Spec.Team != "":
+			scope, _ := b.scopeOf(manifest.WireOwner{Kind: meta.OwnerTeam, Name: d.Spec.Team})
+			owner = scope.owner
+		default:
+			scope, _ := b.scopeOf(manifest.WireOwner{Kind: meta.OwnerProject, Name: d.Spec.Project})
+			owner = scope.owner
+		}
+		if owner.ID != "" {
+			plan(account.ForServiceAccount(b.idx.ServiceAccounts[d.Metadata.Name], d.Metadata.Name, d.Metadata.DisplayName, owner))
 		}
 	}
 	for _, d := range userDocs {
@@ -77,7 +98,7 @@ type namedScope struct {
 	name  string
 }
 
-// scopeOf resolves a role binding document's team or project scope; ok is false for any other scope or one that names nothing.
+// scopeOf resolves a role binding document's team or project scope, or a service account document's owner; ok is false for any other scope or one that names nothing.
 func (b *builder) scopeOf(o manifest.WireOwner) (namedScope, bool) {
 	names := map[meta.OwnerKind]map[string]string{meta.OwnerTeam: b.idx.Teams, meta.OwnerProject: b.idx.Projects}[o.Kind]
 	if names == nil {
@@ -104,16 +125,6 @@ func (b *builder) ensureCallerAccounts(ctx context.Context, accountIDs []string)
 		}
 	}
 	return out, nil
-}
-
-// upsertPolicyBinding writes the binding once the caller accounts it names exist.
-func (b *builder) upsertPolicyBinding(ctx context.Context, pb *policybinding.PolicyBinding) error {
-	accountIDs, err := b.ensureCallerAccounts(ctx, pb.Spec.AccountIDs)
-	if err != nil {
-		return err
-	}
-	pb.Spec.AccountIDs = accountIDs
-	return b.opts.Stores.PolicyBinding.Upsert(ctx, pb)
 }
 
 // upsertKey writes the key once the caller account it runs in exists.

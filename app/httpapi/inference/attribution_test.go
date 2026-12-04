@@ -5,7 +5,6 @@ import (
 	"testing"
 
 	"github.com/wyolet/relay/app/key"
-	"github.com/wyolet/relay/app/policybinding"
 	"github.com/wyolet/relay/pkg/crypto"
 	"github.com/wyolet/relay/pkg/meta"
 )
@@ -45,7 +44,7 @@ type lifecycleFields struct {
 // What the usage observer reads off a request is the whole attribution and nothing borrowed: a field with no source stays empty.
 func TestMintLifecycle_Attribution(t *testing.T) {
 	f := newPrincipalFixture()
-	f.bindings = []*policybinding.PolicyBinding{boundTo(f, "token-binding", f.boundPol.Meta.ID, "user:"+f.user)}
+	f.accountPolicies = []accountPolicy{boundTo(f, f.boundPol.Meta.ID, "user:"+f.user)}
 	sa := saKey(f, "sk-sa")
 	personal := &key.Key{
 		Meta: meta.Metadata{ID: meta.NewID(), Name: "alice-laptop", Owner: meta.Owner{Kind: meta.OwnerUser, ID: f.user}},

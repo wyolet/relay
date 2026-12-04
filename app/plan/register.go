@@ -11,7 +11,6 @@ import (
 	"github.com/wyolet/relay/app/hostkey"
 	"github.com/wyolet/relay/app/key"
 	"github.com/wyolet/relay/app/overlay"
-	"github.com/wyolet/relay/app/policybinding"
 	"github.com/wyolet/relay/app/pool"
 	"github.com/wyolet/relay/app/project"
 	"github.com/wyolet/relay/app/role"
@@ -41,7 +40,6 @@ const (
 	KindPricing        engine.Kind = "pricing"
 	KindOverlay        engine.Kind = "overlay"
 	KindPolicy         engine.Kind = "policy"
-	KindPolicyBinding  engine.Kind = "policybinding"
 	KindRateLimit      engine.Kind = "ratelimit"
 	KindBudget         engine.Kind = "budget"
 	KindPool           engine.Kind = "pool"
@@ -96,7 +94,6 @@ type Sources struct {
 	Pricings        engine.Source[pricing.Pricing]
 	Overlays        engine.Source[overlay.Overlay]
 	Policies        engine.Source[policy.Policy]
-	PolicyBindings  engine.Source[policybinding.PolicyBinding]
 	RateLimits      engine.Source[ratelimit.RateLimit]
 	Budgets         engine.Source[budget.Budget]
 	Pools           engine.Source[pool.Pool]
@@ -107,13 +104,13 @@ type Sources struct {
 	ServiceAccounts engine.Source[serviceaccount.ServiceAccount]
 	Users           engine.Source[user.User]
 	Keys            engine.Source[key.Key]
-	// RoleBindings decide the member accounts relay keeps; with Roles and Groups they also feed the RBAC re-check of personal policies bound by a team or project, for which Roles are read only when RBAC is set. Groups are read always: they turn their members' personal accounts on or off.
+	// RoleBindings decide the member accounts relay keeps; with Roles and Groups they also feed the RBAC re-check of personal policies on a team's or project's accounts, for which Roles are read only when RBAC is set. Groups are read always: they turn their members' personal accounts on or off.
 	Roles        engine.Source[role.Role]
 	RoleBindings engine.Source[rolebinding.RoleBinding]
 	Groups       engine.Source[group.Group]
 	// AccountsSetting is the accounts settings section; nil reads personal accounts as on.
 	AccountsSetting engine.Source[settings.Accounts]
-	// RBAC is set under the role-based authorizer. Without it every user may manage every policy binding, so the plans do not re-check.
+	// RBAC is set under the role-based authorizer. Without it every user may update every account, so the plans do not re-check.
 	RBAC bool
 }
 
@@ -125,11 +122,12 @@ func Register(e *engine.Engine, cells *cell.Registry, src Sources) {
 	input(e, KindBinding, src.Bindings, metaOf(func(r *binding.Binding) meta.Metadata { return r.Meta }), 16)
 	input(e, KindPricing, src.Pricings, metaOf(func(r *pricing.Pricing) meta.Metadata { return r.Meta }), 16)
 	input(e, KindOverlay, src.Overlays, func(o *overlay.Overlay) engine.Meta { return engine.Meta{ID: OverlayID(o.Kind, o.ResourceID)} }, 1)
-	input(e, KindPolicy, src.Policies, metaOf(func(r *policy.Policy) meta.Metadata { return r.Meta }), 16)
-	input(e, KindPolicyBinding, src.PolicyBindings, metaOf(func(r *policybinding.PolicyBinding) meta.Metadata { return r.Meta }), 16)
+	// Version 0: deleting a rate limit or budget a policy links drops the link through a foreign key, which leaves the policy row's version alone, so policies are compared by value.
+	input(e, KindPolicy, src.Policies, func(r *policy.Policy) engine.Meta { return engine.Meta{ID: r.Meta.ID, Name: r.Meta.Name} }, 16)
 	input(e, KindRateLimit, src.RateLimits, metaOf(func(r *ratelimit.RateLimit) meta.Metadata { return r.Meta }), 1)
 	input(e, KindBudget, src.Budgets, metaOf(func(r *budget.Budget) meta.Metadata { return r.Meta }), 1)
-	input(e, KindPool, src.Pools, metaOf(func(r *pool.Pool) meta.Metadata { return r.Meta }), 1)
+	// Version 0: deleting an account or a key a pool lists drops it from the pool through a foreign key, which leaves the pool row's version alone, so pools are compared by value.
+	input(e, KindPool, src.Pools, func(r *pool.Pool) engine.Meta { return engine.Meta{ID: r.Meta.ID, Name: r.Meta.Name} }, 1)
 	input(e, KindAccount, src.Accounts, metaOf(func(r *account.Account) meta.Metadata { return r.Meta }), 1)
 	// Version 0 makes the engine fetch and compare credential rows by value: a credential's resolved secret can change while its row version does not (an env var edited, a 401 heal re-resolving it), and a versioned Apply of the same version would be dropped.
 	input(e, KindCredential, src.Credentials, func(r *hostkey.HostKey) engine.Meta { return engine.Meta{ID: r.Meta.ID, Name: r.Meta.Name} }, 16)
@@ -257,7 +255,6 @@ var (
 	_ engine.Source[pricing.Pricing]               = (*catalogstore.PricingStore)(nil)
 	_ engine.Source[overlay.Overlay]               = OverlaySource{}
 	_ engine.Source[policy.Policy]                 = (*catalogstore.PolicyStore)(nil)
-	_ engine.Source[policybinding.PolicyBinding]   = (*policybinding.Store)(nil)
 	_ engine.Source[ratelimit.RateLimit]           = (*catalogstore.RateLimitStore)(nil)
 	_ engine.Source[budget.Budget]                 = (*budget.Store)(nil)
 	_ engine.Source[pool.Pool]                     = (*pool.Store)(nil)

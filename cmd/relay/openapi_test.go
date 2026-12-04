@@ -21,7 +21,7 @@ func TestInferenceOpenAPIIsDocumented(t *testing.T) {
 
 	paths, _ := doc["paths"].(map[string]any)
 	refusals := map[string][]string{
-		"403": {"model_not_allowed", "policy_disabled", "subject_disabled", "duplicate_binding", "unpriced_under_budget", "account_closed", "account_not_held"},
+		"403": {"model_not_allowed", "policy_disabled", "subject_disabled", "unpriced_under_budget", "account_closed", "account_not_held"},
 		"429": {"rate_limit_exceeded", "budget_exceeded"},
 		"404": {"model_not_found"},
 	}
@@ -41,6 +41,10 @@ func TestInferenceOpenAPIIsDocumented(t *testing.T) {
 					t.Errorf("POST %s: %s does not name %s", path, code, c)
 				}
 			}
+		}
+		r401, _ := responses["401"].(map[string]any)
+		if desc, _ := r401["description"].(string); !strings.Contains(desc, "service account is disabled") {
+			t.Errorf("POST %s: 401 does not name a disabled service account", path)
 		}
 		r429, _ := responses["429"].(map[string]any)
 		headers, _ := r429["headers"].(map[string]any)

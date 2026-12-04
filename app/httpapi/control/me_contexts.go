@@ -30,7 +30,7 @@ type myContextsOut struct {
 }
 
 // contextKinds are the kinds a context's rows are created as; a scope where the caller may create none of them is no context of theirs.
-var contextKinds = []string{"policy", "pool", "account", "host-key", "budget", "rate-limit", "policy-binding", "key", "service-account", "role-binding"}
+var contextKinds = []string{"policy", "pool", "account", "host-key", "budget", "rate-limit", "key", "service-account", "role-binding"}
 
 func registerMyContexts(api huma.API, d Deps, protect huma.Middlewares) {
 	huma.Register(api, huma.Operation{
@@ -38,7 +38,7 @@ func registerMyContexts(api huma.API, d Deps, protect huma.Middlewares) {
 		Method:      http.MethodGet,
 		Path:        "/me/contexts",
 		Summary:     "List the scopes the caller may create rows in",
-		Description: "The contexts the caller may act in: the organization first for an admin (the admin role, the admin token, or a global binding of the built-in admin role), then their personal scope (left out while their personal account is turned off), then each team, then each project, each list by slug, where the caller may create at least one policy, pool, account, host key, budget, rate limit, policy binding, key, service account or role binding. Grants through groups and through a team-level role count, so a team admin is listed with the team's projects. The admin token is no user: it gets every team and project with admin true and no personal scope. Read from the in-memory catalog, so a write shows within about a second.",
+		Description: "The contexts the caller may act in: the organization first for an admin (the admin role, the admin token, or a global binding of the built-in admin role), then their personal scope (left out while their personal account is turned off), then each team, then each project, each list by slug, where the caller may create at least one policy, pool, account, host key, budget, rate limit, key, service account or role binding. Grants through groups and through a team-level role count, so a team admin is listed with the team's projects. The admin token is no user: it gets every team and project with admin true and no personal scope. Read from the in-memory catalog, so a write shows within about a second.",
 		Tags:        []string{"accounts"},
 		Middlewares: protect,
 		Errors:      []int{401, 503},

@@ -35,7 +35,7 @@ func SharedCatalogKind(kind string) bool { return sharedCatalogKinds[plural(kind
 var organizationKinds = map[string]bool{
 	"policies": true, "rate-limits": true, "budgets": true, "pools": true,
 	"host-keys": true, "accounts": true, "teams": true, "groups": true,
-	"roles": true, "role-bindings": true, "policy-bindings": true,
+	"roles": true, "role-bindings": true,
 }
 
 // organizationAdminKinds are the organization kinds whose organization rows only admins see or write. The rest keep what global role bindings grant on them.
@@ -53,7 +53,7 @@ func OrganizationAdminOnly(kind string) bool { return organizationAdminKinds[plu
 var systemReadsAsOrganization = map[string]bool{
 	"policies": true, "rate-limits": true, "budgets": true, "pools": true,
 	"host-keys": true, "accounts": true, "teams": true, "groups": true,
-	"role-bindings": true, "policy-bindings": true,
+	"role-bindings": true,
 }
 
 // SystemMeansOrganization reports whether a system owner written for a row of kind (the singular handlers pass) names the organization. stored is the owner of the row it would write, empty for a new one: a rate limit stored system-owned is one of the built-ins, which stay system.
@@ -69,7 +69,7 @@ func SystemMeansOrganization(kind string, stored meta.Owner) bool {
 // enumerate the deployment's users.
 var scopedKinds = map[string]bool{
 	"keys": true, "policies": true, "host-keys": true, "service-accounts": true,
-	"policy-bindings": true, "role-bindings": true, "projects": true,
+	"role-bindings": true, "projects": true,
 	"teams": true, "groups": true, "accounts": true, "pools": true, "budgets": true,
 }
 
@@ -94,7 +94,6 @@ var plurals = map[string]string{
 	"group":           "groups",
 	"role":            "roles",
 	"role-binding":    "role-bindings",
-	"policy-binding":  "policy-bindings",
 	"service-account": "service-accounts",
 	"user":            "users",
 	"token":           "tokens",

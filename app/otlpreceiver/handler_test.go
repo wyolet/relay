@@ -24,7 +24,6 @@ import (
 	"github.com/wyolet/relay/app/key"
 	"github.com/wyolet/relay/app/otlpreceiver"
 	"github.com/wyolet/relay/app/plan/plantest"
-	"github.com/wyolet/relay/app/policybinding"
 	"github.com/wyolet/relay/app/project"
 	"github.com/wyolet/relay/app/serviceaccount"
 	"github.com/wyolet/relay/app/team"
@@ -176,7 +175,7 @@ func newFixtureWith(t *testing.T, o fixtureOptions) *fixture {
 	fx.keyRow.Spec.PayloadLoggingEnabled = o.keyCaptures
 	var accounts []*account.Account
 	accountOf := func(sa *serviceaccount.ServiceAccount, k *key.Key) *account.Account {
-		a := account.ForServiceAccount(sa.Meta.ID, sa.Meta.Name, "", sa.Spec.ProjectID)
+		a := account.ForServiceAccount(sa.Meta.ID, sa.Meta.Name, "", sa.Meta.Owner)
 		a.Meta.ID = meta.NewID()
 		accounts = append(accounts, a)
 		k.Spec.AccountID = a.Meta.ID
@@ -195,7 +194,6 @@ func newFixtureWith(t *testing.T, o fixtureOptions) *fixture {
 	}
 	indexerAccount.Spec.Closed = o.laneClosed
 	var policies []*policy.Policy
-	var policyBindings []*policybinding.PolicyBinding
 	if o.policyCaptures != nil {
 		enabled := !o.policyDisabled
 		indexerAccount.Spec.PayloadLogging = account.PayloadLoggingOff
@@ -207,10 +205,7 @@ func newFixtureWith(t *testing.T, o fixtureOptions) *fixture {
 			Spec: policy.Spec{Enabled: &enabled, Models: o.policyModels},
 		}
 		policies = append(policies, governing)
-		policyBindings = append(policyBindings, &policybinding.PolicyBinding{
-			Meta: meta.Metadata{ID: meta.NewID(), Name: "indexer-binding", Owner: meta.Owner{Kind: meta.OwnerProject, ID: fx.project.Meta.ID}},
-			Spec: policybinding.Spec{PolicyID: governing.Meta.ID, AccountIDs: []string{indexerAccount.Meta.ID}},
-		})
+		indexerAccount.Spec.PolicyID = governing.Meta.ID
 	}
 	sibling := &serviceaccount.ServiceAccount{Meta: meta.Metadata{ID: meta.NewID(), Name: "crawler"}, Spec: serviceaccount.Spec{ProjectID: fx.project.Meta.ID}}
 	sibling.StampOwner()
@@ -329,7 +324,7 @@ func newFixtureWith(t *testing.T, o fixtureOptions) *fixture {
 		fx.keyRow.Spec.AccountID = siblingAccount.Meta.ID
 	}
 	plans := (&plantest.World{
-		Policies: policies, PolicyBindings: policyBindings, Accounts: accounts,
+		Policies: policies, Accounts: accounts,
 		Keys: []*key.Key{fx.keyRow, siblingRow, outsiderRow}, Teams: []*team.Team{fx.team}, Projects: []*project.Project{fx.project, fx.otherProject},
 		ServiceAccounts: []*serviceaccount.ServiceAccount{fx.sa, sibling, outsider},
 	}).Load(t)

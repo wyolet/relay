@@ -15,7 +15,6 @@ import (
 	"github.com/wyolet/relay/app/hostkey"
 	"github.com/wyolet/relay/app/key"
 	"github.com/wyolet/relay/app/overlay"
-	"github.com/wyolet/relay/app/policybinding"
 	"github.com/wyolet/relay/app/pool"
 	"github.com/wyolet/relay/app/project"
 	"github.com/wyolet/relay/app/role"
@@ -44,6 +43,10 @@ type BootstrapOptions struct {
 	// MasterKeyExtra are further KEKs (RELAY_MASTER_KEY_EXTRA), held during a
 	// KEK change; which KEK wraps new data keys is recorded in the database.
 	MasterKeyExtra [][]byte
+
+	// OAuthTokenHosts are the token URL hosts service-account host keys may
+	// name (RELAY_OAUTH_TOKEN_HOSTS); empty refuses them.
+	OAuthTokenHosts []string
 
 	// AutoSeedDir, when non-empty AND the catalog is empty in PG, triggers
 	// a YAML import from this directory before the initial Reload. The
@@ -128,7 +131,6 @@ type Stores struct {
 	Group          *group.Store
 	Role           *role.Store
 	RoleBinding    *rolebinding.Store
-	PolicyBinding  *policybinding.Store
 
 	// Users is the account store, here so a cross-row edit (see InTx) can
 	// write account rows in the same transaction as catalog rows.
@@ -184,7 +186,7 @@ func BootstrapStores(ctx context.Context, opts BootstrapOptions) (*Catalog, *Sto
 	)
 	cat.UseOverlays(stores.Overlay)
 	cat.UseTenancy(stores.Team, stores.Project, stores.ServiceAccount, stores.Group,
-		stores.Role, stores.RoleBinding, stores.PolicyBinding)
+		stores.Role, stores.RoleBinding)
 	cat.settings.store = stores.Settings
 	cat.OnSettingsChange(settings.SectionCatalogSource, cat.publishSeededVersion)
 
@@ -206,8 +208,9 @@ func BootstrapStores(ctx context.Context, opts BootstrapOptions) (*Catalog, *Sto
 				return sdkoauth.ProviderConfig{}, false
 			}
 			return pc.ProviderConfig, true
-		})
+		}, pkgoauth.TokenHosts(opts.OAuthTokenHosts))
 	secReg.Register(secret.KindOAuth, oauthResolver)
+	stores.HostKey.UseOAuth(oauthResolver)
 	stores.OAuthResolver = oauthResolver
 
 	return cat, stores, nil
@@ -223,7 +226,7 @@ func (o BootstrapOptions) masterKeys() [][]byte {
 
 // secrets is the secret stack seeding writes stored values through.
 func (s *Stores) secrets() *appsecret.Secrets {
-	return &appsecret.Secrets{Registry: s.Secrets, Stored: s.Stored}
+	return &appsecret.Secrets{Registry: s.Secrets, Stored: s.Stored, OAuth: s.OAuthResolver}
 }
 
 // Hydrate is the expensive half of bootstrap: reload settings, optionally
@@ -269,7 +272,6 @@ func (c *Catalog) Hydrate(ctx context.Context, stores *Stores, opts BootstrapOpt
 		group:          stores.Group,
 		role:           stores.Role,
 		roleBinding:    stores.RoleBinding,
-		policyBinding:  stores.PolicyBinding,
 	}
 	if stores.Stored != nil {
 		ls.secretKeys = stores.Stored

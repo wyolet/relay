@@ -8,7 +8,7 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
-	"github.com/wyolet/relay/app/policybinding"
+	"github.com/wyolet/relay/app/pool"
 	"github.com/wyolet/relay/app/rolebinding"
 	"github.com/wyolet/relay/pkg/meta"
 )
@@ -51,7 +51,7 @@ func TestMemoizedReadsOncePerKey(t *testing.T) {
 			reads = append(reads, "missing "+ids[0])
 			return ids[1:], boom
 		},
-		UserMayBindIn: func(_ context.Context, userID string, scope meta.Owner) (bool, error) {
+		UserMayUpdateAccountsIn: func(_ context.Context, userID string, scope meta.Owner) (bool, error) {
 			reads = append(reads, "may-bind "+userID+" "+scope.ID)
 			return scope == teamOne, boom
 		},
@@ -92,7 +92,7 @@ func TestMemoizedReadsOncePerKey(t *testing.T) {
 			count(err)
 		}
 		for _, scope := range []meta.Owner{teamOne, teamTwo} {
-			ok, err := m.UserMayBindIn(ctx, "u-1", scope)
+			ok, err := m.UserMayUpdateAccountsIn(ctx, "u-1", scope)
 			got.MayBind = append(got.MayBind, ok)
 			count(err)
 		}
@@ -116,15 +116,15 @@ func TestMemoizedReadsOncePerKey(t *testing.T) {
 	}
 }
 
-// A memoized checker answers every row as the plain one does, reading the binding list once for all of them.
+// A memoized checker answers every row as the plain one does, reading each pool once for all of them.
 func TestMemoizedAnswersAlikeAndReadsOnce(t *testing.T) {
 	r, plain := wordRows()
 	ctx := as(meID)
-	held := []*policybinding.PolicyBinding{{Meta: meta.Metadata{ID: "pb-held", Name: "held"}, Spec: policybinding.Spec{AccountIDs: []string{"acct-p-1"}}}}
-	reads := 0
-	plain.Rows.PolicyBindings = func(context.Context) ([]*policybinding.PolicyBinding, error) {
-		reads++
-		return held, nil
+	reads := map[string]int{}
+	get := plain.Rows.Pool
+	plain.Rows.Pool = func(ctx context.Context, id string) *pool.Pool {
+		reads[id]++
+		return get(ctx, id)
 	}
 	memo := plain
 	memo.Rows = plain.Rows.Memoized()
@@ -132,21 +132,21 @@ func TestMemoizedAnswersAlikeAndReadsOnce(t *testing.T) {
 		out := map[string]string{}
 		for _, by := range []meta.Owner{system, teamOne, projectOne, {Kind: meta.OwnerUser, ID: meID}} {
 			for id, a := range r.accounts {
-				out["binding "+id+" by "+by.ID] = refused(c.UsableAccount(ctx, a, by))
 				out["pool "+id+" by "+by.ID] = refused(c.UsablePoolAccount(ctx, a, by))
 			}
+			out["policy by "+by.ID] = refused(c.UsablePolicy(ctx, c.Rows.Policy(ctx, "pol-mine"), by))
 		}
 		return out
 	}
 	want := answers(plain)
-	plainReads := reads
+	plainReads := reads["pool-mine"]
 	if diff := cmp.Diff(want, answers(memo)); diff != "" {
 		t.Errorf("memoized answers (-plain +memoized):\n%s", diff)
 	}
-	if want["binding acct-p-1 by p-1"] == "" || want["pool acct-team-2 by t-1"] == "" {
+	if want["policy by p-1"] == "" || want["pool acct-team-2 by t-1"] == "" {
 		t.Errorf("the rows meant to be refused were accepted: %v", want)
 	}
-	if plainReads < 2 || reads != plainReads+1 {
-		t.Errorf("the binding list was read %d times plain and %d memoized, want several and 1", plainReads, reads-plainReads)
+	if plainReads < 2 || reads["pool-mine"] != plainReads+1 {
+		t.Errorf("pool-mine was read %d times plain and %d memoized, want several and 1", plainReads, reads["pool-mine"]-plainReads)
 	}
 }

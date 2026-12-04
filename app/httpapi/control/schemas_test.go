@@ -50,7 +50,7 @@ func TestSchemasEndpointServesEveryKind(t *testing.T) {
 	// set; a new DTO without a regenerated schema fails here.
 	want := []string{
 		"Account", "Budget", "Group", "Host", "HostBinding", "HostKey", "Key", "Model", "Overlay", "Policy",
-		"PolicyBinding", "Pool", "Pricing", "Project", "Provider", "RateLimit",
+		"Pool", "Pricing", "Project", "Provider", "RateLimit",
 		"Role", "RoleBinding", "ServiceAccount", "Team",
 	}
 	if !reflect.DeepEqual(index.Kinds, want) {

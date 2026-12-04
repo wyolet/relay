@@ -81,6 +81,46 @@ func buildDispatchCatalog(t *testing.T, hostName string, hostAdapter adapters.Na
 	return cat, f.principal
 }
 
+// hopFixture is one hop of buildHopsDeps: a host serving at url with backend, bound through adapter, sending upstreamName when it is set.
+type hopFixture struct {
+	host, url    string
+	adapter      adapters.Name
+	upstreamName string
+	backend      map[string]string
+}
+
+// buildHopsDeps builds plans with "test-model" bound once per hop, each host reached through its own system credential so the route tries them in order, and a user's key. It returns runnable deps over the same rows and the key's principal.
+func buildHopsDeps(t *testing.T, hops ...hopFixture) (Deps, *Principal) {
+	t.Helper()
+	return buildAliasedHopsDeps(t, nil, hops...)
+}
+
+// buildAliasedHopsDeps is buildHopsDeps with "test-model" declaring aliases.
+func buildAliasedHopsDeps(t *testing.T, aliases []string, hops ...hopFixture) (Deps, *Principal) {
+	t.Helper()
+	var w plantest.World
+	m := w.Model(w.Provider("acme"), "test-model")
+	m.Spec.Aliases = aliases
+	for _, hf := range hops {
+		h := w.Host(hf.host, hf.url)
+		h.Spec.Backend = hf.backend
+		if b := w.Bind(m, h, hf.adapter); hf.upstreamName != "" {
+			b.Spec.UpstreamName, b.Spec.Snapshots = hf.upstreamName, []string{"test-model"}
+		}
+		w.Credential(h, nil, plantest.System, "sk-"+hf.host)
+	}
+	k := w.UserKey(w.User(), "rk-secret")
+	plans := w.Load(t)
+	kp := plans.Root().Keys.Lookup(k.Spec.KeyHash, time.Now())
+	if kp == nil {
+		t.Fatal("fixture key has no plan")
+	}
+	cat := catalogtest.Catalog{Providers: w.Providers, Hosts: w.Hosts, Models: w.Models, HostKeys: w.Credentials, Keys: []*key.Key{k}, Bindings: w.Bindings}.Load(t)
+	d := buildRunnableDeps(t, cat)
+	d.Plans = plans.Holder
+	return d, principalOf(kp, k.Spec.KeyHash)
+}
+
 // applyModel writes m to a buildDispatchCatalog catalog's plans and catalog, and refreshes the principal the test holds.
 func applyModel(t *testing.T, cat *catalog.Catalog, m *model.Model) error {
 	t.Helper()
@@ -90,17 +130,18 @@ func applyModel(t *testing.T, cat *catalog.Catalog, m *model.Model) error {
 	return cat.ApplyModelUpsert(m)
 }
 
-// limitCaller binds a policy capping the fixture user at perHour requests an hour, and refreshes the principal the test holds.
+// limitCaller sets a policy capping the fixture user at perHour requests an hour on their lane, and refreshes the principal the test holds.
 func limitCaller(t *testing.T, cat *catalog.Catalog, perHour int64) {
 	t.Helper()
 	f := fixtureOf(t, cat)
 	var w plantest.World
 	rl := w.RateLimit(ratelimit.Rule{Meter: ratelimit.MeterRequests, Amount: perHour, Window: ratelimit.Window(time.Hour), Strategy: ratelimit.StrategyFixedWindow})
 	pol := w.Policy("hourly", policy.Spec{RateLimits: []policy.RateLimitLink{{RateLimitID: rl.Meta.ID}}})
-	pb := w.BindPolicy(pol, f.principal.Caller.Lane)
+	lane := *f.principal.Caller.Lane
+	w.BindPolicy(pol, &lane)
 	plantest.Apply(t, f.plans, rl)
 	plantest.Apply(t, f.plans, pol)
-	plantest.Apply(t, f.plans, pb)
+	plantest.Apply(t, f.plans, &lane)
 	*f.principal = *f.resolve(t)
 }
 

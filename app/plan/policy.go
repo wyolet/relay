@@ -2,6 +2,7 @@ package plan
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/wyolet/relay/app/account"
@@ -9,7 +10,6 @@ import (
 	appcatalog "github.com/wyolet/relay/app/catalog"
 	"github.com/wyolet/relay/app/limits"
 	"github.com/wyolet/relay/app/overlay"
-	"github.com/wyolet/relay/app/policybinding"
 	"github.com/wyolet/relay/app/pool"
 	"github.com/wyolet/relay/pkg/catalogkind/binding"
 	"github.com/wyolet/relay/pkg/catalogkind/host"
@@ -32,9 +32,11 @@ type CatalogIndex struct {
 
 func (c *controllers) catalogIndex(tx *engine.Txn, _ string) error {
 	models := engine.Members[model.Model](tx)
+	// Disabled sheets are left out as the live catalog leaves them out, so a binding resolves the sheet it is costed with: a disabled one never shadows an enabled one, and a binding naming one falls back to the host's.
+	pricings := slices.DeleteFunc(engine.Members[pricing.Pricing](tx), func(p *pricing.Pricing) bool { return !p.IsEnabled() })
 	snap := appcatalog.BuildCatalog(
 		engine.Members[provider.Provider](tx), engine.Members[host.Host](tx), models,
-		engine.Members[pricing.Pricing](tx), engine.Members[binding.Binding](tx), engine.Members[overlay.Overlay](tx),
+		pricings, engine.Members[binding.Binding](tx), engine.Members[overlay.Overlay](tx),
 	)
 	idx := &CatalogIndex{Snap: snap, bindingsByHost: map[string][]*binding.Binding{}}
 	for _, b := range snap.AllBindings() {
@@ -174,7 +176,7 @@ func parseRefs(tx *engine.Txn, src engine.Ref, field string, raw []string) []mod
 	return refs
 }
 
-// warnUnpriced reports the bindings a budgeted policy allows that have no pricing: requests for them are refused while the budget applies. Limited to the hosts of the pools the policy links, when it links any.
+// warnUnpriced reports the bindings a budgeted policy allows that have no enabled pricing: requests for them are refused while the budget applies. Limited to the hosts of the pools the policy links, when it links any.
 func warnUnpriced(tx *engine.Txn, src engine.Ref, ep *ExpandedPolicy, hosts map[string]bool) {
 	idx := engine.Get[CatalogIndex](tx, "")
 	if idx == nil {
@@ -209,15 +211,14 @@ func warnUnpriced(tx *engine.Txn, src engine.Ref, ep *ExpandedPolicy, hosts map[
 	if n > 0 {
 		tx.Issue(engine.Issue{
 			Severity: engine.SeverityWarning, Code: CodeUnpricedUnderBudget, Source: src, Field: "spec.budgets",
-			Message: fmt.Sprintf("%d bindings this policy allows have no pricing (e.g. %s); requests for them are refused while a budget applies", n, first),
+			Message: fmt.Sprintf("%d bindings this policy allows have no enabled pricing (e.g. %s); requests for them are refused while a budget applies", n, first),
 		})
 	}
 }
 
-// RungPolicy is the policy bound to one account ("account:<id>"), or the refusal the account's rung imposes when its policy is disabled or its binding ambiguous.
+// RungPolicy is the policy one account ("account:<id>") names, or the refusal the account's rung imposes when that policy is disabled.
 type RungPolicy struct {
 	Rung    Rung
-	Binding *policybinding.PolicyBinding
 	Refused *Refusal
 	// unusable are the pool and credential ids the policy links that the account's scope may not use, sorted; the caller fold skips them.
 	unusable []string
@@ -226,7 +227,7 @@ type RungPolicy struct {
 
 func (r *RungPolicy) builtFrom() inputs { return r.in }
 
-// accountSubject is the subject key of an account: what bindings, rung policies and counters name it by.
+// accountSubject is the subject key of an account: what rung policies and counters name it by.
 func accountSubject(id string) string { return "account:" + id }
 
 // rungOf is the ladder rung an account sits at: a team's or project's own account its scope's rung, a provider account the upstream rung, any other the lane.
@@ -242,27 +243,22 @@ func rungOf(a *account.Account) limits.Rung {
 	return limits.RungLane
 }
 
-// bindingSubjects is a policy binding's Watch key: the accounts it binds, none while it is disabled.
-func bindingSubjects(b *policybinding.PolicyBinding) []string {
-	if !b.IsEnabled() {
+// accountPolicySubject is an account's Watch key into the rung policies: the account itself, none while it names no policy.
+func accountPolicySubject(a *account.Account) []string {
+	if a.Spec.PolicyID == "" {
 		return nil
 	}
-	out := make([]string, 0, len(b.Spec.AccountIDs))
-	for _, id := range b.Spec.AccountIDs {
-		out = append(out, accountSubject(id))
-	}
-	return out
+	return []string{accountSubject(a.Meta.ID)}
 }
 
 func (c *controllers) rungPolicy(tx *engine.Txn, subject string) error {
 	_, id, _ := strings.Cut(subject, ":")
 	acc := engine.Get[account.Account](tx, id)
-	if acc == nil {
+	if acc == nil || acc.Spec.PolicyID == "" || !c.policyUsable(tx, acc) {
 		engine.Drop(tx)
 		return nil
 	}
-	bs := c.bindingsPermitted(tx, subject, bindingsInScope(tx, acc, engine.Members[policybinding.PolicyBinding](tx)))
-	rp := bindRung(tx, acc, bs)
+	rp := accountRung(tx, acc)
 	if rp == nil {
 		engine.Drop(tx)
 		return nil
@@ -271,42 +267,23 @@ func (c *controllers) rungPolicy(tx *engine.Txn, subject string) error {
 	return nil
 }
 
-// bindRung folds the bindings naming one account into its rung; nil when none binds a policy that exists.
-func bindRung(tx *engine.Txn, acc *account.Account, bs []*policybinding.PolicyBinding) *RungPolicy {
-	subject := accountSubject(acc.Meta.ID)
-	rp := &RungPolicy{Rung: Rung{Kind: rungOf(acc), SubjectID: subject}}
-	// The account's kind and owner shape the rung; its other fields (a learned org id, a rename) do not, so they rebuild nothing.
-	read := inputs{acc.DerivedKind(), acc.Meta.Owner}
-	switch len(bs) {
-	case 0:
+// accountRung reads the policy acc names into its rung; nil when that policy does not exist.
+func accountRung(tx *engine.Txn, acc *account.Account) *RungPolicy {
+	rp := &RungPolicy{Rung: Rung{Kind: rungOf(acc), SubjectID: accountSubject(acc.Meta.ID)}}
+	ep := engine.Get[ExpandedPolicy](tx, acc.Spec.PolicyID)
+	if ep == nil {
+		tx.Issue(parentMissing(engine.Ref{Kind: KindAccount, ID: acc.Meta.ID}, "spec.policyId", engine.Ref{Kind: KindPolicy, ID: acc.Spec.PolicyID}))
 		return nil
-	case 1:
-		b := bs[0]
-		ep := engine.Get[ExpandedPolicy](tx, b.Spec.PolicyID)
-		if ep == nil {
-			tx.Issue(parentMissing(engine.Ref{Kind: KindPolicyBinding, ID: b.Meta.ID}, "spec.policyId", engine.Ref{Kind: KindPolicy, ID: b.Spec.PolicyID}))
-			return nil
+	}
+	// The account's kind, owner and policy shape the rung; its other fields (a learned org id, a rename) do not, so they rebuild nothing.
+	rp.Rung.Policy, rp.in = ep, inputs{acc.DerivedKind(), acc.Meta.Owner, ep}
+	if !acc.IsProvider() && ep.links() {
+		if rp.unusable = unusableLinks(tx, ep.Policy, acc); len(rp.unusable) > 0 {
+			rp.in = append(rp.in, strings.Join(rp.unusable, ","))
 		}
-		rp.Binding, rp.Rung.Policy, rp.in = b, ep, append(read, b, ep)
-		if !acc.IsProvider() && ep.links() {
-			if rp.unusable = unusableLinks(tx, ep.Policy, acc.Meta.Owner, b); len(rp.unusable) > 0 {
-				rp.in = append(rp.in, strings.Join(rp.unusable, ","))
-			}
-		}
-		if !ep.Policy.IsEnabled() {
-			rp.Refused = rungRefusal(CodePolicyDisabled, &rp.Rung, ep.Policy.Meta.ID, "policy "+ep.Policy.Meta.Name+" is disabled")
-		}
-	default:
-		// Taking neither binding would widen the rung; refusing keeps every rung a narrowing.
-		rp.Refused = rungRefusal(CodeDuplicateBinding, &rp.Rung, "", fmt.Sprintf("%d policy bindings name %s", len(bs), subject))
-		rp.in = read
-		for _, b := range bs {
-			rp.in = append(rp.in, b)
-			tx.Issue(engine.Issue{
-				Severity: engine.SeverityError, Code: CodeDuplicateBinding, Source: engine.Ref{Kind: KindPolicyBinding, ID: b.Meta.ID}, Field: "spec.accountIds",
-				Message: fmt.Sprintf("%s is bound by %d policy bindings; the rung refuses until one remains", subject, len(bs)),
-			})
-		}
+	}
+	if !ep.Policy.IsEnabled() {
+		rp.Refused = rungRefusal(CodePolicyDisabled, &rp.Rung, ep.Policy.Meta.ID, "policy "+ep.Policy.Meta.Name+" is disabled")
 	}
 	return rp
 }

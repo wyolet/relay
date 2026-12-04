@@ -17,7 +17,6 @@ import (
 	"github.com/wyolet/relay/app/catalog"
 	"github.com/wyolet/relay/app/catalog/catalogtest"
 	"github.com/wyolet/relay/app/group"
-	"github.com/wyolet/relay/app/policybinding"
 	"github.com/wyolet/relay/app/project"
 	"github.com/wyolet/relay/app/role"
 	"github.com/wyolet/relay/app/rolebinding"
@@ -172,7 +171,6 @@ func newCatalog(t *testing.T, teams []*team.Team, projects catalog.ProjectLister
 		catalogtest.Rows[team.Team](teams), projects,
 		catalogtest.Rows[serviceaccount.ServiceAccount](sas), catalogtest.Rows[group.Group](groups),
 		catalogtest.Rows[role.Role](roles), catalogtest.Rows[rolebinding.RoleBinding](bindings),
-		catalogtest.Rows[policybinding.PolicyBinding](nil),
 	)
 	if err := cat.Reload(context.Background()); err != nil {
 		t.Fatalf("reload: %v", err)

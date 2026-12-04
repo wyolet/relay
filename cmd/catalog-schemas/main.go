@@ -72,7 +72,6 @@ var kinds = []kind{
 	{Name: "Group", Type: reflect.TypeOf(manifest.GroupDTO{})},
 	{Name: "Role", Type: reflect.TypeOf(manifest.RoleDTO{})},
 	{Name: "RoleBinding", Type: reflect.TypeOf(manifest.RoleBindingDTO{})},
-	{Name: "PolicyBinding", Type: reflect.TypeOf(manifest.PolicyBindingDTO{})},
 	{Name: "Overlay", Type: reflect.TypeOf(manifest.OverlayDTO{})},
 }
 

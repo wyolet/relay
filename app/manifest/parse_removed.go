@@ -4,13 +4,9 @@ package manifest
 // what replaces each; the catalog parser refuses a document carrying one.
 // Policy's are registered with the catalog kinds.
 var removedFields = map[string]map[string]string{
-	"PolicyBinding": {
-		"project":  "metadata.owner",
-		"subjects": "accounts (account names)",
-	},
-	"HostKey":        {"policyId": "account, plus a PolicyBinding of the account's tier policy"},
-	"Team":           {"budget": "a Budget linked by the policy bound to the team"},
-	"Project":        {"budget": "a Budget linked by the policy bound to the project"},
-	"Key":            {"policy": "a PolicyBinding on the account the key runs in"},
-	"ServiceAccount": {"policy": "a PolicyBinding on the service account's account"},
+	"HostKey":        {"policyId": "account, plus the account's spec.policy naming its tier policy"},
+	"Team":           {"budget": "a Budget linked by the policy the team's account names"},
+	"Project":        {"budget": "a Budget linked by the policy the project's account names"},
+	"Key":            {"policy": "spec.policy on the account the key runs in"},
+	"ServiceAccount": {"policy": "spec.policy on the service account's account"},
 }

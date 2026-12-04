@@ -34,7 +34,6 @@ func (s *Snapshot) policyResolvable(id string) bool {
 }
 
 // policyLookup returns the policy behind an id whether or not it is enabled.
-// A PolicyBinding naming a disabled policy resolves through it.
 func (s *Snapshot) policyLookup(id string) (*policy.Policy, bool) {
 	if p, ok := s.policiesByID[id]; ok {
 		return p, true

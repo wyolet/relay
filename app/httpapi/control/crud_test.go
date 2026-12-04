@@ -23,7 +23,6 @@ import (
 	"github.com/wyolet/relay/app/group"
 	"github.com/wyolet/relay/app/hostkey"
 	"github.com/wyolet/relay/app/httpapi"
-	"github.com/wyolet/relay/app/policybinding"
 	"github.com/wyolet/relay/app/project"
 	"github.com/wyolet/relay/app/refcheck"
 	"github.com/wyolet/relay/app/role"
@@ -301,7 +300,7 @@ func TestCRUDAccessByMode(t *testing.T) {
 		forbidden  = "forbidden"
 		sysEdit    = "rate-limit is system-owned: only an admin may edit it"
 		sysDelete  = "rate-limit is system-owned: only an admin may delete it"
-		govDelete  = "delete of rate-limit is disabled on this relay; enable it via the governance:rate-limit settings section"
+		govDelete  = "delete of rate-limit is disabled on this relay; the kind has no governance settings section to enable it"
 		byID       = "/rate-limits/by-id/"
 		collection = "/rate-limits"
 	)
@@ -484,6 +483,8 @@ func TestCRUDCreate(t *testing.T) {
 		{"an admin's group is the organization's", "root", "/groups", tenant, 201, "", "eng", org},
 		{"an admin's role is the organization's", "root", "/roles", customRole, 201, "", "release-manager", org},
 		{"a team written as the system's is the organization's", "root", "/teams", systemTeam, 201, "", "ops", org},
+		{"a team needs no spec", "root", "/teams", `{"metadata":{"name":"bare-team"}}`, 201, "", "bare-team", org},
+		{"a group needs no spec", "root", "/groups", `{"metadata":{"name":"bare-group"}}`, 201, "", "bare-group", org},
 		{"a custom role is not the system's", "root", "/roles", systemRole, 400, reserved, "", meta.Owner{}},
 		{"a team takes no personal owner", "alice", "/teams", personal, 400, "team owner.kind must be organization; omit metadata.owner", "", meta.Owner{}},
 		{"a team takes no personal owner from an admin", "root", "/teams", personal, 400, "team owner.kind must be organization; omit metadata.owner", "", meta.Owner{}},
@@ -524,6 +525,14 @@ func TestCRUDCreate(t *testing.T) {
 	// A team's cap is a Budget its policy links, so a stray spec.budget is refused rather than dropped.
 	t.Run("an unknown spec field is a 422 naming it", func(t *testing.T) {
 		wantFieldError(t, scopeReq(t, h, "root", "POST", "/teams", `{"metadata":{"name":"capped"},"spec":{"budget":{"amount":"100"}}}`), "body.spec.budget", "unexpected property")
+	})
+	// Only create may omit spec: an update without it would store an empty spec and re-enable the team.
+	t.Run("an update needs spec, so a disabled team stays disabled", func(t *testing.T) {
+		got := decodeMeta(t, scopeReq(t, h, "root", "POST", "/teams", `{"metadata":{"name":"paused"},"spec":{"enabled":false}}`), 201)
+		wantFieldError(t, scopeReq(t, h, "root", "PUT", "/teams/by-id/"+got.ID, `{"metadata":{"name":"paused"}}`), "body", "expected required property spec to be present")
+		if tm := teams.items[got.ID]; tm == nil || tm.IsEnabled() {
+			t.Fatalf("team after a refused update = %+v, want it stored disabled", tm)
+		}
 	})
 }
 
@@ -579,14 +588,14 @@ type failingStore struct {
 func (s failingStore) Upsert(context.Context, *group.Group) error { return s.err }
 func (s failingStore) Delete(context.Context, string) error       { return s.err }
 
-// A write the store refuses answers by what the refusal is: a row its provisioning source manages, a stale version, a refused grant and a bound account are the caller's; a delete failing any other way answers as a missing row, with the reason.
+// A write the store refuses answers by what the refusal is: a row its provisioning source manages, a stale version and a refused grant are the caller's; a delete failing any other way answers as a missing row, with the reason.
 func TestCRUDStoreWriteErrors(t *testing.T) {
 	const id = "01a12c00-0000-7000-8000-000000000001"
 	const managedMsg = "group is managed by scim-okta; apply with force to override"
 	managed := &directory.ManagedError{Kind: "group", Name: "ops", Source: "scim-okta"}
 	gone := func(err error) string { return fmt.Sprintf("group with id %q not found: %s", id, err) }
 	pgDown, stale := fmt.Errorf("pg down"), fmt.Errorf("upsert: %w", meta.ErrStaleResourceVersion)
-	refused, bound := fmt.Errorf("grant: %w", authz.ErrForbidden), fmt.Errorf("%w: account a-1", policybinding.ErrAccountBound)
+	refused := fmt.Errorf("grant: %w", authz.ErrForbidden)
 	for _, tc := range []struct {
 		name            string
 		err             error
@@ -600,7 +609,6 @@ func TestCRUDStoreWriteErrors(t *testing.T) {
 		{"stale version at the store", stale, 409, "stale_resource_version",
 			fmt.Sprintf("group %q changed since you opened it; reload it and apply your change again", id), 404, "", gone(stale)},
 		{"refused grant", refused, 403, "", refused.Error(), 404, "", gone(refused)},
-		{"account already bound", bound, 409, refcheck.CodeDuplicateBinding, bound.Error(), 404, "", gone(bound)},
 		{"a status error passes through a delete", huma.Error409Conflict("raced"), 500, "internal_error", "raced", 409, "", "raced"},
 		{"anything else", pgDown, 500, "internal_error", "pg down", 404, "", gone(pgDown)},
 	} {
@@ -763,7 +771,7 @@ func TestHostKeyRefusesReservedEnvRef(t *testing.T) {
 func TestOmittedOwnerIsTheCallers(t *testing.T) {
 	_, api := testAPI(t, nil)
 	rows := registerCRUD(api, mountDeps(t), nil)
-	for _, plural := range []string{"host-keys", "pools", "accounts", "budgets", "rate-limits", "policies", "policy-bindings"} {
+	for _, plural := range []string{"host-keys", "pools", "accounts", "budgets", "rate-limits", "policies"} {
 		if got := rows[plural].defaultOwner; got != meta.OwnerUser {
 			t.Errorf("%s: an omitted owner defaults to %q, want %q", plural, got, meta.OwnerUser)
 		}
@@ -835,7 +843,7 @@ func newRescopeFixture(t *testing.T, secondRole string) *rescopeFixture {
 	cat := catalogtest.Catalog{}.New()
 	cat.UseTenancy(catalogtest.Rows[team.Team]{tm}, catalogtest.Rows[project.Project]{projects[p1ID], projects[p2ID]},
 		accounts, catalogtest.Rows[group.Group](nil),
-		catalogtest.Rows[role.Role](builtins), roleBindings, catalogtest.Rows[policybinding.PolicyBinding](nil))
+		catalogtest.Rows[role.Role](builtins), roleBindings)
 	if err := cat.Reload(context.Background()); err != nil {
 		t.Fatalf("reload: %v", err)
 	}
@@ -901,7 +909,7 @@ func TestUpdateIntoAnotherScopeNeedsCreateThere(t *testing.T) {
 		wantAPIError(t, scopeReq(t, f.h, "caller", "PUT", byID, `{"metadata":{"name":"bot"},"spec":{"projectId":"`+f.p2.ID+`"}}`), 400, "",
 			fmt.Sprintf("serviceaccount \"bot\": owner.id %q does not match spec.projectId %q", f.p1.ID, f.p2.ID))
 		wantAPIError(t, scopeReq(t, f.h, "caller", "PUT", byID, `{"metadata":{"name":"bot","owner":{"kind":"project","id":"`+f.p2.ID+`"}},"spec":{"projectId":"`+f.p2.ID+`"}}`), 409, "resource_in_use",
-			`service account "bot" stays in the project it was made in: its account and keys belong there; create a new service account in the other project`)
+			`service account "bot" stays with the project it was made under: its account and keys belong there; create a new service account for the other owner`)
 		if got := f.accounts.items[f.saAtP1.Meta.ID]; got != f.saAtP1 || got.Meta.Owner != f.p1 {
 			t.Fatalf("stored account moved to %+v", got.Meta.Owner)
 		}

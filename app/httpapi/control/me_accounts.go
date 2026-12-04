@@ -25,7 +25,7 @@ type MyAccount struct {
 	Account   AccountSummary `json:"account"   doc:"The account."`
 	Kind      account.Kind   `json:"kind"      enum:"personal,member,provider" doc:"personal is the user's own account; member is the user's account in a team or project; provider is a provider account at a host the user owns personally."`
 	Scope     AccountScope   `json:"scope"     doc:"Where the account sits: the user for a personal or provider account, the team or project for a member account."`
-	Policy    *BoundPolicy   `json:"policy,omitempty" doc:"The policy bound to the account. Omitted when no policy binding names it, or when two do (the account then refuses requests until one remains)."`
+	Policy    *BoundPolicy   `json:"policy,omitempty" doc:"The policy the account names. Omitted when it names none."`
 	Keys      []AccountKey   `json:"keys"      doc:"The user's relay keys whose default lane is this account, revoked keys left out."`
 	TokenOnly bool           `json:"tokenOnly" doc:"True for a member account opened on first use under a group or team-level grant relay cannot list: it serves relay-minted tokens only, and keys cannot be created in it."`
 }
@@ -123,7 +123,7 @@ func myAccounts(v *engine.View, userID string, hidden func(meta.Metadata) bool) 
 				continue
 			}
 		case account.KindProvider:
-			if a.Meta.Owner != mine {
+			if a.Meta.Owner != mine || a.Spec.Holder != nil {
 				continue
 			}
 		default:

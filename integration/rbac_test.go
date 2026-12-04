@@ -1,6 +1,6 @@
 //go:build integration
 
-// rbac_test.go covers the Role / RoleBinding / PolicyBinding control-plane
+// rbac_test.go covers the Role / RoleBinding control-plane
 // surface end to end: the built-in role seed, the CRUD routes and their
 // guards, the list filters, the PG cascades that drop a deleted principal
 // from every binding, and the seed loader's ordering.
@@ -14,7 +14,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/wyolet/relay/app/role"
@@ -212,27 +211,10 @@ func TestIntegration_BindingCRUD(t *testing.T) {
 		t.Fatalf("POST with a non-user subject = %d: %s", code, raw)
 	}
 
-	// A policy binds accounts only: the schema offers no subjects.
-	body = `{"metadata":{"name":"ml-search-group","owner":{"kind":"project","id":"` + project.Metadata.ID + `"}},` +
-		`"spec":{"policyId":"` + pol.Metadata.ID + `","subjects":[{"kind":"group","name":"system:authenticated"}]}}`
-	code, raw = st.adminDo(http.MethodPost, "/api/policy-bindings", body)
-	if code != http.StatusUnprocessableEntity || !strings.Contains(string(raw), "body.spec.subjects") {
-		t.Fatalf("POST /api/policy-bindings naming a group = %d: %s, want 422 on spec.subjects", code, raw)
-	}
-
-	// A project's policy binding is owned by the project.
-	body = `{"metadata":{"name":"ml-search-everyone","owner":{"kind":"project","id":"` + project.Metadata.ID + `"}},` +
-		`"spec":{"policyId":"` + pol.Metadata.ID + `","accountIds":["` + st.accountAt(t, "project:"+project.Metadata.ID) + `"]}}`
-	code, raw = st.adminDo(http.MethodPost, "/api/policy-bindings", body)
-	if code != http.StatusCreated {
-		t.Fatalf("POST /api/policy-bindings = %d: %s", code, raw)
-	}
-	var pb bindingRow
-	if err := json.Unmarshal(raw, &pb); err != nil {
-		t.Fatalf("decode policy binding: %v", err)
-	}
-	if pb.Metadata.Owner.Kind != "project" || pb.Metadata.Owner.ID != project.Metadata.ID {
-		t.Errorf("owner = %+v, want the project", pb.Metadata.Owner)
+	// A project's account names the project's policy.
+	code, raw = st.adminDo(http.MethodPut, "/api/accounts/"+st.accountAt(t, "project:"+project.Metadata.ID)+"/policy", setPolicyBody(pol.Metadata.ID))
+	if code != http.StatusOK {
+		t.Fatalf("PUT /api/accounts/{ref}/policy = %d: %s", code, raw)
 	}
 
 	// Filters.
@@ -260,15 +242,15 @@ func TestIntegration_BindingCRUD(t *testing.T) {
 		t.Errorf("?scope_kind=team returned %+v", list.Items)
 	}
 
-	code, raw = st.adminDo(http.MethodGet, "/api/policy-bindings?owner_id="+project.Metadata.ID, "")
+	code, raw = st.adminDo(http.MethodGet, "/api/accounts?policy_id="+pol.Metadata.ID, "")
 	if code != http.StatusOK {
-		t.Fatalf("GET ?owner_id = %d: %s", code, raw)
+		t.Fatalf("GET ?policy_id = %d: %s", code, raw)
 	}
 	if err := json.Unmarshal(raw, &list); err != nil {
 		t.Fatalf("decode list: %v", err)
 	}
-	if list.Total != 1 || list.Items[0].Metadata.Name != "ml-search-everyone" {
-		t.Errorf("?owner_id returned %+v", list.Items)
+	if list.Total != 1 || list.Items[0].Metadata.Name != "project-ml-search" {
+		t.Errorf("?policy_id returned %+v", list.Items)
 	}
 }
 
@@ -413,13 +395,11 @@ spec:
     - {kind: serviceaccount, name: search-indexer}
 ---
 apiVersion: relay.wyolet.dev/v1alpha3
-kind: PolicyBinding
+kind: Account
 metadata:
-  name: ml-search-everyone
-  owner: {kind: project, name: ml-search}
+  name: project-ml-search
 spec:
   policy: ml-search-pol
-  accounts: [project-ml-search]
 `
 
 func TestIntegration_SeedRBAC(t *testing.T) {
@@ -440,8 +420,8 @@ func TestIntegration_SeedRBAC(t *testing.T) {
 	if err != nil {
 		t.Fatalf("seed: %v", err)
 	}
-	if res.Roles != 1 || res.RoleBindings != 1 || res.PolicyBindings != 1 {
-		t.Fatalf("seeded %+v, want 1 role / 1 role binding / 1 policy binding", res)
+	if res.Roles != 1 || res.RoleBindings != 1 {
+		t.Fatalf("seeded %+v, want 1 role / 1 role binding", res)
 	}
 
 	bindings, err := st.stores.RoleBinding.List(ctx)
@@ -462,9 +442,18 @@ func TestIntegration_SeedRBAC(t *testing.T) {
 		t.Errorf("user subject = %+v, want alice's id", b.Spec.Subjects[1])
 	}
 
-	pbs, err := st.stores.PolicyBinding.List(ctx)
-	if err != nil || len(pbs) != 1 {
-		t.Fatalf("list policy bindings: %v %d", err, len(pbs))
+	accounts, err := st.stores.Account.List(ctx)
+	if err != nil {
+		t.Fatalf("list accounts: %v", err)
+	}
+	named := 0
+	for _, a := range accounts {
+		if a.Meta.Name == "project-ml-search" && a.Spec.PolicyID != "" {
+			named++
+		}
+	}
+	if named != 1 {
+		t.Fatalf("the project's account names no policy after the seed: %+v", accounts)
 	}
 
 	// A second run over the same tree is a no-op for unchanged rows and

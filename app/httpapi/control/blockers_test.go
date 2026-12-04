@@ -16,12 +16,12 @@ func TestGroupBlockers(t *testing.T) {
 	// A list field whose last entry is the target cannot let go, so rb-1 and rb-2 share a field but not a group.
 	items := func() []referenceItem {
 		return []referenceItem{
-			{Kind: "key", ID: "k-2", Name: "zeta", Via: "spec.policyId", owner: elsewhere, detachable: true},
+			{Kind: "key", ID: "k-2", Name: "zeta", Via: "spec.policyId", owner: elsewhere, Detachable: true},
 			{Kind: "role-binding", ID: "rb-1", Name: "sole", Via: "spec.subjects", owner: system},
-			{Kind: "host", ID: "h-1", Name: "host-a", Via: "spec.policies", owner: system, detachable: true},
-			{Kind: "key", ID: "k-1", Name: "alpha", Via: "spec.policyId", owner: mine, detachable: true},
-			{Kind: "policy-binding", ID: "pb-1", Name: "gone", Via: "spec.accountIds", owner: elsewhere, deleted: true, shownToSharer: true},
-			{Kind: "role-binding", ID: "rb-2", Name: "shared", Via: "spec.subjects", owner: system, detachable: true},
+			{Kind: "host", ID: "h-1", Name: "host-a", Via: "spec.policies", owner: system, Detachable: true},
+			{Kind: "key", ID: "k-1", Name: "alpha", Via: "spec.policyId", owner: mine, Detachable: true},
+			{Kind: "pool", ID: "pl-1", Name: "gone", Via: "spec.accountIds", owner: elsewhere, Deleted: true, shownToSharer: true},
+			{Kind: "role-binding", ID: "rb-2", Name: "shared", Via: "spec.subjects", owner: system, Detachable: true},
 			{Kind: "key", ID: "k-3", Name: "beta", Via: "spec.accountId", owner: mine},
 			{Kind: "host-key", ID: "hk-1", Name: "tier", Via: "spec.policyId", owner: elsewhere},
 		}
@@ -38,7 +38,7 @@ func TestGroupBlockers(t *testing.T) {
 			{Kind: "host-key", Field: "spec.policyId", Count: 1, Hidden: 1, Items: []blockerItem{}},
 			{Kind: "key", Field: "spec.accountId", Count: 1, Items: item("k-3", "beta")},
 			{Kind: "key", Field: "spec.policyId", Detachable: true, Count: 2, Hidden: 1, Items: item("k-1", "alpha")},
-			{Kind: "policy-binding", Field: "spec.accountIds", Deleted: true, Count: 1, Items: item("pb-1", "gone")},
+			{Kind: "pool", Field: "spec.accountIds", Deleted: true, Count: 1, Items: item("pl-1", "gone")},
 			{Kind: "role-binding", Field: "spec.subjects", Detachable: true, Count: 1, Hidden: 1, Items: []blockerItem{}},
 			{Kind: "role-binding", Field: "spec.subjects", Count: 1, Hidden: 1, Items: []blockerItem{}},
 		}},
@@ -47,7 +47,7 @@ func TestGroupBlockers(t *testing.T) {
 			{Kind: "host-key", Field: "spec.policyId", Count: 1, Items: item("hk-1", "tier")},
 			{Kind: "key", Field: "spec.accountId", Count: 1, Items: item("k-3", "beta")},
 			{Kind: "key", Field: "spec.policyId", Detachable: true, Count: 2, Items: []blockerItem{{ID: "k-1", Name: "alpha"}, {ID: "k-2", Name: "zeta"}}},
-			{Kind: "policy-binding", Field: "spec.accountIds", Deleted: true, Count: 1, Items: item("pb-1", "gone")},
+			{Kind: "pool", Field: "spec.accountIds", Deleted: true, Count: 1, Items: item("pl-1", "gone")},
 			{Kind: "role-binding", Field: "spec.subjects", Detachable: true, Count: 1, Items: item("rb-2", "shared")},
 			{Kind: "role-binding", Field: "spec.subjects", Count: 1, Items: item("rb-1", "sole")},
 		}},

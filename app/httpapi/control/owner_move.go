@@ -51,13 +51,13 @@ func refuseStrandingMove(ctx context.Context, d Deps, kind, id, name string, own
 	}
 }
 
-// refusePolicyMove keeps policy bindings on a policy they may still use.
+// refusePolicyMove keeps the accounts naming a policy on one they may still use.
 // Hosts list only their own tier policies, so any move strands them.
 func refusePolicyMove(ctx context.Context, d Deps, moved *policy.Policy) error {
 	c := refs(d)
 	c.Rows.Policy = func(context.Context, string) *policy.Policy { return moved }
 	return refuseStrandingMove(ctx, d, "policy", moved.Meta.ID, moved.Meta.Name, moved.Meta.Owner, func(it referenceItem) bool {
-		return it.Kind == "policy-binding" && c.BindablePolicy(ctx, moved.Meta.ID, it.owner) == nil
+		return it.Kind == "account" && c.BindablePolicy(ctx, moved.Meta.ID, it.owner.AsGlobalScope()) == nil
 	})
 }
 
@@ -85,11 +85,11 @@ func refuseHostKeyMove(ctx context.Context, d Deps, moved *hostkey.HostKey) erro
 	})
 }
 
-// refuseServiceAccountMove refuses moving a service account to another project: its account, its keys and the bindings on them all sit in the project it was made in.
+// refuseServiceAccountMove refuses moving a service account to another owner, a project, a team or a user: its account, its keys and the bindings on them all sit with the owner it was made under.
 func refuseServiceAccountMove(existing *serviceaccount.ServiceAccount) error {
 	return &httpapi.APIError{
 		Err: httpapi.APIErrorBody{Type: "invalid_request_error", Code: "resource_in_use", Message: fmt.Sprintf(
-			"service account %q stays in the project it was made in: its account and keys belong there; create a new service account in the other project", existing.Meta.Name)},
+			"service account %q stays with the %s it was made under: its account and keys belong there; create a new service account for the other owner", existing.Meta.Name, existing.Meta.Owner.Kind)},
 		HTTPStatus: http.StatusConflict,
 	}
 }

@@ -29,7 +29,6 @@ func (r *Refusal) Error() string {
 // Refusal codes. A refusal on a rung names that rung; model and binding refusals name none.
 const (
 	CodePolicyDisabled      = "policy_disabled"
-	CodeDuplicateBinding    = "duplicate_binding"
 	CodeSubjectDisabled     = "subject_disabled"
 	CodeModelNotFound       = "model_not_found"
 	CodeModelDisabled       = "model_disabled"
@@ -55,6 +54,8 @@ const (
 	CodeNoHealthyKeys = "no_healthy_keys"
 	// CodeUpstreamUnreachable is a dial failure; it is a refusal only when no candidate host of the request accepted a connection.
 	CodeUpstreamUnreachable = "upstream_unreachable"
+	// CodeHostMisconfigured is a host whose upstream path has a placeholder its backend does not fill: relay sends it nothing.
+	CodeHostMisconfigured = "host_misconfigured"
 )
 
 // RefusalKind is the class of a refusal a client acts on: use another model, reach another host, or wait.
@@ -69,9 +70,9 @@ const (
 // KindOf is the class of a refusal code; "" for a code that is not a relay refusal, such as an upstream's own error.
 func KindOf(code string) RefusalKind {
 	switch code {
-	case CodePolicyDisabled, CodeModelNotAllowed, CodeUnpricedUnderBudget, CodeSubjectDisabled, CodeAccountClosed, CodeAccountNotHeld, CodeDuplicateBinding, CodePersonalAccountOff:
+	case CodePolicyDisabled, CodeModelNotAllowed, CodeUnpricedUnderBudget, CodeSubjectDisabled, CodeAccountClosed, CodeAccountNotHeld, CodePersonalAccountOff:
 		return RefusalModelNotAllowed
-	case CodeModelNotFound, CodeModelDisabled, CodeNoBinding, CodeNoCredentials, CodeUpstreamUnreachable:
+	case CodeModelNotFound, CodeModelDisabled, CodeNoBinding, CodeNoCredentials, CodeUpstreamUnreachable, CodeHostMisconfigured:
 		return RefusalHostNotReachable
 	case CodeRateLimitExceeded, CodeBudgetExceeded, CodeUpstreamLimited, CodeNoHealthyKeys:
 		return RefusalNoCapacity
@@ -129,10 +130,11 @@ func LimitAnswer(r *limits.Refused) Answer {
 	}
 }
 
-// Issue codes the controllers attach besides duplicate_binding and unpriced_under_budget, which they share with refusals.
+// Issue codes the controllers attach besides unpriced_under_budget, which they share with refusals.
 const (
-	IssueRefMissing            = "ref_missing"
-	IssueSubjectOutOfScope     = "subject_out_of_scope"
+	IssueRefMissing = "ref_missing"
+	// IssuePolicyOutOfScope is an account naming a policy its owner's scope may not use: the account's policy is ignored.
+	IssuePolicyOutOfScope      = "policy_out_of_scope"
 	IssueLinkOutOfScope        = "link_out_of_scope"
 	IssueModelRefInvalid       = "model_ref_invalid"
 	IssueModelGroupUnsupported = "model_group_unsupported"
@@ -164,7 +166,7 @@ const (
 	IssueRateLimitScopeOutsideModels = "rate_limit_scope_outside_models"
 	// IssueModelRefBlocked is a policy model entry that a rung above the policy, or an upstream tier, keeps from accounts bound to it.
 	IssueModelRefBlocked = "model_ref_blocked"
-	// IssueModelUnservable is an enabled model with bindings, none of them enabled at an enabled host.
+	// IssueModelUnservable is an enabled model with bindings, none of them enabled at an enabled host and serving one of its snapshots.
 	IssueModelUnservable = "model_unservable"
 )
 
@@ -200,8 +202,6 @@ func parentMissing(src engine.Ref, field string, target engine.Ref) engine.Issue
 // kindNoun is a kind in words, for issue messages.
 func kindNoun(k engine.Kind) string {
 	switch k {
-	case KindPolicyBinding:
-		return "policy binding"
 	case KindRateLimit:
 		return "rate limit"
 	case KindCredential:

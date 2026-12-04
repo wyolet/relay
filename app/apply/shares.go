@@ -13,14 +13,14 @@ import (
 
 // RevokeImpact is one kind of change revoking a pruned share makes, as the control API's delete reports it.
 type RevokeImpact struct {
-	Kind   string   `json:"kind"   enum:"policy-binding,key,pool" doc:"Kind of the changed rows, as an API singular."`
-	Change string   `json:"change" enum:"drops,deleted,moves" doc:"drops: the rows let go of the share; deleted: policy bindings left with no account go; moves: relay keys whose lane the share was move to their principal's own account."`
+	Kind   string   `json:"kind"   enum:"key,pool" doc:"Kind of the changed rows, as an API singular."`
+	Change string   `json:"change" enum:"drops,moves" doc:"drops: the rows let go of the share; moves: relay keys whose lane the share was move to their principal's own account."`
 	Names  []string `json:"names,omitempty"  doc:"Slugs of the changed rows the caller may see."`
 	Hidden int      `json:"hidden,omitempty" doc:"Changed rows the caller may not see."`
 }
 
 // manifestKinds maps a revoke's row kinds to manifest kinds, for visibility.
-var manifestKinds = map[string]string{"policy-binding": "PolicyBinding", "key": "Key", "pool": "Pool"}
+var manifestKinds = map[string]string{"key": "Key", "pool": "Pool"}
 
 // planShareRevokes runs after accounts are planned. Every pruned share lists what revoking it changes, and a pruned real account names each of its shares as a delete of its own, just before it, so the plan shows them before anyone confirms; the write revokes, never deletes raw. A share the bundle still declares refuses its real account's prune.
 func (b *builder) planShareRevokes(ctx context.Context, docs []*manifest.AccountDTO) error {
@@ -74,12 +74,9 @@ func (b *builder) planShareRevokes(ctx context.Context, docs []*manifest.Account
 func (b *builder) revokeImpact(ctx context.Context, id string) []RevokeImpact {
 	var out []RevokeImpact
 	at := map[[2]string]int{}
-	for _, c := range share.Impact(share.Rows{Bindings: b.rows.PolicyBindings, Keys: b.rows.Keys, Pools: b.rows.Pools}, id) {
+	for _, c := range share.Impact(share.Rows{Keys: b.rows.Keys, Pools: b.rows.Pools}, id) {
 		change := "drops"
-		switch {
-		case c.Deleted:
-			change = "deleted"
-		case c.Kind == "key":
+		if c.Kind == "key" {
 			change = "moves"
 		}
 		k := [2]string{c.Kind, change}
@@ -98,7 +95,7 @@ func (b *builder) revokeImpact(ctx context.Context, id string) []RevokeImpact {
 	return out
 }
 
-// deleteAccount revokes a share, so its bindings, keys and pools are changed as the control API's delete changes them, and deletes any other account.
+// deleteAccount revokes a share, so its keys and pools are changed as the control API's delete changes them, and deletes any other account.
 func (b *builder) deleteAccount(ctx context.Context, id string) error {
 	for _, a := range b.rows.Accounts {
 		if a.Meta.ID == id && a.IsShared() {
@@ -111,7 +108,7 @@ func (b *builder) deleteAccount(ctx context.Context, id string) error {
 
 func (b *builder) shareStores() share.Stores {
 	s := b.opts.Stores
-	return share.Stores{Account: s.Account, PolicyBinding: s.PolicyBinding, Key: s.Key, Pool: s.Pool, OwnAccount: b.ownAccount}
+	return share.Stores{Account: s.Account, Key: s.Key, Pool: s.Pool, OwnAccount: b.ownAccount}
 }
 
 // ownAccount is a principal's own account, made on first use: where a relay key goes when the share it ran in is revoked.
@@ -129,7 +126,7 @@ func (b *builder) ownAccount(ctx context.Context, p key.Principal) (string, erro
 		if err != nil || sa == nil {
 			return "", fmt.Errorf("service account %q: %w", p.ID, err)
 		}
-		return s.Account.EnsureManaged(ctx, account.ForServiceAccount(sa.Meta.ID, sa.Meta.Name, sa.Meta.DisplayName, sa.Spec.ProjectID))
+		return s.Account.EnsureManaged(ctx, account.ForServiceAccount(sa.Meta.ID, sa.Meta.Name, sa.Meta.DisplayName, sa.Meta.Owner))
 	}
 	return "", fmt.Errorf("principal kind %q has no account of its own", p.Kind)
 }

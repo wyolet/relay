@@ -12,7 +12,6 @@ import (
 	"github.com/wyolet/relay/app/group"
 	"github.com/wyolet/relay/app/hostkey"
 	"github.com/wyolet/relay/app/key"
-	"github.com/wyolet/relay/app/policybinding"
 	"github.com/wyolet/relay/app/project"
 	"github.com/wyolet/relay/app/role"
 	"github.com/wyolet/relay/app/rolebinding"
@@ -51,7 +50,6 @@ type Catalog struct {
 	Groups          []*group.Group
 	Roles           []*role.Role
 	RoleBindings    []*rolebinding.RoleBinding
-	PolicyBindings  []*policybinding.PolicyBinding
 }
 
 // New returns a catalog over the rows with tenancy attached, before its first
@@ -66,7 +64,6 @@ func (c Catalog) New() *catalog.Catalog {
 		Rows[team.Team](c.Teams), Rows[project.Project](c.Projects),
 		Rows[serviceaccount.ServiceAccount](c.ServiceAccounts), Rows[group.Group](c.Groups),
 		Rows[role.Role](c.Roles), Rows[rolebinding.RoleBinding](c.RoleBindings),
-		Rows[policybinding.PolicyBinding](c.PolicyBindings),
 	)
 	return cat
 }
@@ -86,7 +83,7 @@ func (c Catalog) Load(t testing.TB) *catalog.Catalog {
 // a test bug and panics; use Load for those.
 func (c Catalog) Snapshot() *catalog.Snapshot {
 	if c.Teams != nil || c.Projects != nil || c.ServiceAccounts != nil || c.Groups != nil ||
-		c.Roles != nil || c.RoleBindings != nil || c.PolicyBindings != nil {
+		c.Roles != nil || c.RoleBindings != nil {
 		panic("catalogtest: Snapshot cannot hold tenancy rows; use Load")
 	}
 	return catalog.Build(c.Providers, c.Hosts, c.Policies, c.Keys, c.Models, c.HostKeys, c.RateLimits, c.Pricings, c.Bindings)

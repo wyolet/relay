@@ -24,7 +24,7 @@ func registerUpstreamCRUD(api huma.API, d Deps, protect huma.Middlewares, rows k
 		func(a *account.Account) error { return a.Validate() },
 		meta.OwnerUser,
 		listScanResolver(d.Stores.Account, ameta),
-		guardAccount(d),
+		guardAccountRoute(d),
 		d.enrichAccount,
 		d.enrichAccounts,
 		d.accountInUse,
@@ -33,18 +33,16 @@ func registerUpstreamCRUD(api huma.API, d Deps, protect huma.Middlewares, rows k
 		false,
 		protect,
 		&accountFilter,
-		&usableFilter[account.Account]{checker: c, purposes: []usablePurpose[account.Account]{
-			{name: "binding", linker: "a policy binding", kind: "policy-binding", check: refcheck.Checker.UsableAccount},
-			{name: "pool", linker: "a pool", kind: "pool", check: refcheck.Checker.UsablePoolAccount},
-		}},
+		usableFor(c, "pool", refcheck.Checker.UsablePoolAccount).or("host-key", refcheck.Checker.UsableHostKeyAccount),
 	))
 
+	plc := poolChecks(d)
 	rows.add(registerKind[pool.Pool](
-		api, "pools", "pool", d.Stores.Pool, d.Authz, plmeta,
-		func(p *pool.Pool) error { p.Default(); return p.Validate() },
+		api, plc.plural, plc.singular, d.Stores.Pool, d.Authz, plmeta,
+		plc.validate,
 		meta.OwnerUser,
 		listScanResolver(d.Stores.Pool, plmeta),
-		guardPool(d),
+		plc.guard,
 		nil,
 		nil,
 		d.refuseInUse,
@@ -56,12 +54,13 @@ func registerUpstreamCRUD(api huma.API, d Deps, protect huma.Middlewares, rows k
 		usableFor(c, "policy", refcheck.Checker.UsablePool),
 	))
 
+	buc := budgetChecks(d)
 	rows.add(registerKind[budget.Budget](
-		api, "budgets", "budget", d.Stores.Budget, d.Authz, bumeta,
-		func(b *budget.Budget) error { b.Default(); return b.Validate() },
+		api, buc.plural, buc.singular, d.Stores.Budget, d.Authz, bumeta,
+		buc.validate,
 		meta.OwnerUser,
 		listScanResolver(d.Stores.Budget, bumeta),
-		guardBudgetUpdate(d),
+		buc.guard,
 		nil,
 		nil,
 		d.refuseInUse,

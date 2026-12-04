@@ -24,7 +24,6 @@ import (
 	"github.com/wyolet/relay/app/hostkey"
 	"github.com/wyolet/relay/app/key"
 	"github.com/wyolet/relay/app/overlay"
-	"github.com/wyolet/relay/app/policybinding"
 	"github.com/wyolet/relay/app/project"
 	"github.com/wyolet/relay/app/role"
 	"github.com/wyolet/relay/app/rolebinding"
@@ -53,7 +52,7 @@ var validKinds = map[string]struct{}{
 	"hostbinding": {}, "settings": {}, "overlay": {},
 	"team": {}, "project": {},
 	"serviceaccount": {}, "group": {},
-	"role": {}, "rolebinding": {}, "policybinding": {},
+	"role": {}, "rolebinding": {},
 	"user": {}, "secretkey": {},
 	"account": {}, "pool": {}, "budget": {},
 }
@@ -125,9 +124,6 @@ type listenerStores struct {
 	}
 	roleBinding interface {
 		Get(ctx context.Context, id string) (*rolebinding.RoleBinding, error)
-	}
-	policyBinding interface {
-		Get(ctx context.Context, id string) (*policybinding.PolicyBinding, error)
 	}
 	project interface {
 		Get(ctx context.Context, id string) (*project.Project, error)
@@ -358,13 +354,12 @@ var kindOrder = map[string]int{
 	"group":          9,
 	// roles before the bindings that grant them; bindings after the
 	// policies and tenancy rows they are scoped to.
-	"role":          10,
-	"rolebinding":   11,
-	"policybinding": 12,
-	"pricing":       13,
-	"hostbinding":   14,
-	"relaykey":      15,
-	"overlay":       16, // after model upserts so re-merges see fresh templates
-	"settings":      17,
-	"user":          18,
+	"role":        10,
+	"rolebinding": 11,
+	"pricing":     13,
+	"hostbinding": 14,
+	"relaykey":    15,
+	"overlay":     16, // after model upserts so re-merges see fresh templates
+	"settings":    17,
+	"user":        18,
 }

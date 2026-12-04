@@ -14,7 +14,6 @@ import (
 	"github.com/wyolet/relay/app/group"
 	"github.com/wyolet/relay/app/hostkey"
 	"github.com/wyolet/relay/app/key"
-	"github.com/wyolet/relay/app/policybinding"
 	"github.com/wyolet/relay/app/pool"
 	"github.com/wyolet/relay/app/project"
 	"github.com/wyolet/relay/app/role"
@@ -66,7 +65,6 @@ type world struct {
 	bindings  []*binding.Binding
 	pricings  []*pricing.Pricing
 	policies  []*policy.Policy
-	pbs       []*policybinding.PolicyBinding
 	rls       []*ratelimit.RateLimit
 	budgets   []*budget.Budget
 	pools     []*pool.Pool
@@ -120,6 +118,16 @@ func (w *world) bind(m *model.Model, h *host.Host) *binding.Binding {
 	b := &binding.Binding{Meta: md(m.Meta.Name+"-on-"+h.Meta.Name, system), Spec: binding.Spec{ModelID: m.Meta.ID, HostID: h.Meta.ID, Adapter: adapters.OpenAI}}
 	w.bindings = append(w.bindings, b)
 	return b
+}
+
+// bindingAt is the binding of m at h.
+func (w *world) bindingAt(m *model.Model, h *host.Host) *binding.Binding {
+	for _, b := range w.bindings {
+		if b.Spec.ModelID == m.Meta.ID && b.Spec.HostID == h.Meta.ID {
+			return b
+		}
+	}
+	return nil
 }
 
 func (w *world) price(m *model.Model, h *host.Host) *pricing.Pricing {
@@ -185,14 +193,11 @@ func (w *world) policy(name string, spec policy.Spec) *policy.Policy {
 	return p
 }
 
-// bindPolicy binds p to accounts in a system-owned binding.
-func (w *world) bindPolicy(p *policy.Policy, accounts ...*account.Account) *policybinding.PolicyBinding {
-	b := &policybinding.PolicyBinding{Meta: md("pb-"+seq(), system), Spec: policybinding.Spec{PolicyID: p.Meta.ID}}
+// bindPolicy makes p the policy of each of accounts.
+func (w *world) bindPolicy(p *policy.Policy, accounts ...*account.Account) {
 	for _, a := range accounts {
-		b.Spec.AccountIDs = append(b.Spec.AccountIDs, a.Meta.ID)
+		a.Spec.PolicyID = p.Meta.ID
 	}
-	w.pbs = append(w.pbs, b)
-	return b
 }
 
 // managed adds a caller account as relay keeps it.
@@ -250,7 +255,23 @@ func (w *world) project(t *team.Team) *project.Project {
 func (w *world) sa(p *project.Project) *serviceaccount.ServiceAccount {
 	s := &serviceaccount.ServiceAccount{Meta: md("sa-"+seq(), meta.Owner{Kind: meta.OwnerProject, ID: p.Meta.ID}), Spec: serviceaccount.Spec{ProjectID: p.Meta.ID}}
 	w.sas = append(w.sas, s)
-	w.managed(account.ForServiceAccount(s.Meta.ID, s.Meta.Name, "", p.Meta.ID))
+	w.managed(account.ForServiceAccount(s.Meta.ID, s.Meta.Name, "", s.Meta.Owner))
+	return s
+}
+
+// teamSA is a service account t owns, with no project in between.
+func (w *world) teamSA(t *team.Team) *serviceaccount.ServiceAccount {
+	s := &serviceaccount.ServiceAccount{Meta: md("sa-"+seq(), meta.Owner{Kind: meta.OwnerTeam, ID: t.Meta.ID}), Spec: serviceaccount.Spec{TeamID: t.Meta.ID}}
+	w.sas = append(w.sas, s)
+	w.managed(account.ForServiceAccount(s.Meta.ID, s.Meta.Name, "", s.Meta.Owner))
+	return s
+}
+
+// userSA is a service account u owns, their personal bot.
+func (w *world) userSA(u *user.User) *serviceaccount.ServiceAccount {
+	s := &serviceaccount.ServiceAccount{Meta: md("sa-"+seq(), meta.Owner{Kind: meta.OwnerUser, ID: u.ID}), Spec: serviceaccount.Spec{UserID: u.ID}}
+	w.sas = append(w.sas, s)
+	w.managed(account.ForServiceAccount(s.Meta.ID, s.Meta.Name, "", s.Meta.Owner))
 	return s
 }
 
@@ -296,7 +317,6 @@ func (w *world) sources() Sources {
 		Bindings:        src(w.bindings, func(r *binding.Binding) meta.Metadata { return r.Meta }),
 		Pricings:        src(w.pricings, func(r *pricing.Pricing) meta.Metadata { return r.Meta }),
 		Policies:        src(w.policies, func(r *policy.Policy) meta.Metadata { return r.Meta }),
-		PolicyBindings:  src(w.pbs, func(r *policybinding.PolicyBinding) meta.Metadata { return r.Meta }),
 		RateLimits:      src(w.rls, func(r *ratelimit.RateLimit) meta.Metadata { return r.Meta }),
 		Budgets:         src(w.budgets, func(r *budget.Budget) meta.Metadata { return r.Meta }),
 		Pools:           src(w.pools, func(r *pool.Pool) meta.Metadata { return r.Meta }),
@@ -347,6 +367,17 @@ func apply[T any](h *harness, row *T) {
 	if err := engine.Apply(h.e, row); err != nil {
 		h.t.Fatalf("apply: %v", err)
 	}
+}
+
+// setPolicy saves a copy of a naming p, or naming none for a nil p; a is left as it was.
+func setPolicy(h *harness, p *policy.Policy, a *account.Account) {
+	h.t.Helper()
+	next := clone(a)
+	next.Spec.PolicyID = ""
+	if p != nil {
+		next.Spec.PolicyID = p.Meta.ID
+	}
+	apply(h, next)
 }
 
 func del(h *harness, k engine.Kind, id string) {

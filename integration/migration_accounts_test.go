@@ -15,7 +15,6 @@ import (
 	"github.com/wyolet/relay/app/account"
 	"github.com/wyolet/relay/app/budget"
 	"github.com/wyolet/relay/app/catalogstore"
-	"github.com/wyolet/relay/app/policybinding"
 	"github.com/wyolet/relay/app/pool"
 	"github.com/wyolet/relay/app/project"
 	"github.com/wyolet/relay/app/rolebinding"
@@ -45,7 +44,7 @@ func TestMigrateUpRefusesASubjectInTwoBindings(t *testing.T) {
 	sa := &serviceaccount.ServiceAccount{Meta: meta.Metadata{ID: meta.NewID(), Name: "dup-sa"}, Spec: serviceaccount.Spec{ProjectID: prj.Meta.ID}}
 	sa.StampOwner()
 	accounts := account.NewStore(gen.New(db))
-	saAccount, projAccount := account.ForServiceAccount(sa.Meta.ID, sa.Meta.Name, "", prj.Meta.ID), account.ForProject(prj.Meta.ID, prj.Meta.Name, "")
+	saAccount, projAccount := account.ForServiceAccount(sa.Meta.ID, sa.Meta.Name, "", sa.Meta.Owner), account.ForProject(prj.Meta.ID, prj.Meta.Name, "")
 	for _, step := range []struct {
 		name  string
 		write func() error
@@ -66,27 +65,20 @@ func TestMigrateUpRefusesASubjectInTwoBindings(t *testing.T) {
 			t.Fatalf("upsert %s: %v", step.name, err)
 		}
 	}
-	binding := func(name, accountID string) *policybinding.PolicyBinding {
-		return &policybinding.PolicyBinding{
-			Meta: meta.Metadata{ID: meta.NewID(), Name: name, Owner: meta.Owner{Kind: meta.OwnerProject, ID: prj.Meta.ID}},
-			Spec: policybinding.Spec{PolicyID: pol.Meta.ID, AccountIDs: []string{accountID}},
-		}
+	binding := func(name, accountID string) policyBindingRow {
+		return policyBindingRow{ID: meta.NewID(), Name: name, PolicyID: pol.Meta.ID, Owner: meta.Owner{Kind: meta.OwnerProject, ID: prj.Meta.ID}, AccountIDs: []string{accountID}}
 	}
 	first := binding("first-binding", saAccount.Meta.ID)
 	second := binding("second-binding", projAccount.Meta.ID)
-	for _, b := range []*policybinding.PolicyBinding{first, second} {
-		if err := policybinding.NewStore(db).Upsert(ctx, b); err != nil {
-			t.Fatalf("upsert binding %s: %v", b.Meta.Name, err)
-		}
-	}
 	st.Close()
+	downToBindings(t, dsn, first, second)
 
 	// Below 000035 nothing holds a subject to one binding.
 	if err := storagemod.MigrateTo(dsn, 34); err != nil {
 		t.Fatalf("migrate down to 34: %v", err)
 	}
 	conn := testPool(t, dsn)
-	if _, err := conn.Exec(ctx, "INSERT INTO policy_binding_subjects (binding_id, kind, subject_id, subject_sa_id, position) VALUES ($1, 'serviceaccount', $2, $2, 1)", second.Meta.ID, sa.Meta.ID); err != nil {
+	if _, err := conn.Exec(ctx, "INSERT INTO policy_binding_subjects (binding_id, kind, subject_id, subject_sa_id, position) VALUES ($1, 'serviceaccount', $2, $2, 1)", second.ID, sa.Meta.ID); err != nil {
 		t.Fatalf("bind the service account twice: %v", err)
 	}
 	err = storagemod.MigrateUp(dsn)
@@ -490,10 +482,10 @@ func TestMigrateDownBelowAccountsKeepsBindings(t *testing.T) {
 	sa := &serviceaccount.ServiceAccount{Meta: meta.Metadata{ID: meta.NewID(), Name: "indexer"}, Spec: serviceaccount.Spec{ProjectID: prj.Meta.ID}}
 	sa.StampOwner()
 	accounts := account.NewStore(q)
-	pb := &policybinding.PolicyBinding{Meta: meta.Metadata{ID: meta.NewID(), Name: "everyone", Owner: meta.Owner{Kind: meta.OwnerProject, ID: prj.Meta.ID}}, Spec: policybinding.Spec{PolicyID: pol.Meta.ID}}
+	pb := policyBindingRow{ID: meta.NewID(), Name: "everyone", PolicyID: pol.Meta.ID, Owner: meta.Owner{Kind: meta.OwnerProject, ID: prj.Meta.ID}}
 	bindAccount := func(want *account.Account) error {
 		id, err := accounts.EnsureManaged(ctx, want)
-		pb.Spec.AccountIDs = append(pb.Spec.AccountIDs, id)
+		pb.AccountIDs = append(pb.AccountIDs, id)
 		return err
 	}
 	for _, step := range []struct {
@@ -509,10 +501,8 @@ func TestMigrateDownBelowAccountsKeepsBindings(t *testing.T) {
 		{"budget", func() error { return budget.NewStore(q).Upsert(ctx, bg) }},
 		{"policy", func() error { return catalogstore.NewPolicyStore(db).Upsert(ctx, pol) }},
 		{"project account", func() error { return bindAccount(account.ForProject(prj.Meta.ID, prj.Meta.Name, "")) }},
-		{"service account's account", func() error { return bindAccount(account.ForServiceAccount(sa.Meta.ID, sa.Meta.Name, "", prj.Meta.ID)) }},
-		{"binding", func() error {
-			pb.Spec.AccountIDs = append(pb.Spec.AccountIDs, acct.Meta.ID)
-			return policybinding.NewStore(db).Upsert(ctx, pb)
+		{"service account's account", func() error {
+			return bindAccount(account.ForServiceAccount(sa.Meta.ID, sa.Meta.Name, "", sa.Meta.Owner))
 		}},
 	} {
 		if err := step.write(); err != nil {
@@ -520,6 +510,8 @@ func TestMigrateDownBelowAccountsKeepsBindings(t *testing.T) {
 		}
 	}
 	st.Close()
+	pb.AccountIDs = append(pb.AccountIDs, acct.Meta.ID)
+	downToBindings(t, dsn, pb)
 
 	if err := storagemod.MigrateTo(dsn, 34); err != nil {
 		t.Fatalf("migrate down to 34: %v", err)
@@ -535,7 +527,7 @@ func TestMigrateDownBelowAccountsKeepsBindings(t *testing.T) {
 		}
 	}
 	var kinds []string
-	rows, err := conn.Query(ctx, "SELECT kind FROM policy_binding_subjects WHERE binding_id = $1 ORDER BY position", pb.Meta.ID)
+	rows, err := conn.Query(ctx, "SELECT kind FROM policy_binding_subjects WHERE binding_id = $1 ORDER BY position", pb.ID)
 	if err != nil {
 		t.Fatal(err)
 	}

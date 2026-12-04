@@ -15,7 +15,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"slices"
 
 	"github.com/wyolet/relay/app/account"
 	"github.com/wyolet/relay/app/actor"
@@ -24,7 +23,6 @@ import (
 	"github.com/wyolet/relay/app/group"
 	"github.com/wyolet/relay/app/hostkey"
 	"github.com/wyolet/relay/app/key"
-	"github.com/wyolet/relay/app/policybinding"
 	"github.com/wyolet/relay/app/pool"
 	"github.com/wyolet/relay/app/project"
 	"github.com/wyolet/relay/app/role"
@@ -79,19 +77,18 @@ type Lookup struct {
 	ServiceAccount func(ctx context.Context, id string) *serviceaccount.ServiceAccount
 	// RoleBindingsFor returns the stored bindings naming a role.
 	RoleBindingsFor func(ctx context.Context, roleID string) ([]*rolebinding.RoleBinding, error)
-	// RoleBindings and PolicyBindings return every stored binding.
-	RoleBindings   func(ctx context.Context) ([]*rolebinding.RoleBinding, error)
-	PolicyBindings func(ctx context.Context) ([]*policybinding.PolicyBinding, error)
-	// PolicyBindingsFor returns the bindings using a policy.
-	PolicyBindingsFor func(ctx context.Context, policyID string) ([]*policybinding.PolicyBinding, error)
+	// RoleBindings returns every stored role binding.
+	RoleBindings func(ctx context.Context) ([]*rolebinding.RoleBinding, error)
+	// AccountsWithPolicy returns the accounts naming a policy.
+	AccountsWithPolicy func(ctx context.Context, policyID string) ([]*account.Account, error)
 	// MissingUsers returns the ids that name no user.
 	MissingUsers func(ctx context.Context, ids []string) ([]string, error)
 	// UserVisible reports whether the caller may see the user, for a share with one; nil sees every user.
 	UserVisible func(ctx context.Context, id string) bool
 	// DefaultAccount returns the id of a principal's own account (a service account's account, a user's personal account), making it on first use.
 	DefaultAccount func(ctx context.Context, p key.Principal) (string, error)
-	// UserMayBindIn reports whether a user may manage policy bindings in a team or project scope.
-	UserMayBindIn func(ctx context.Context, userID string, scope meta.Owner) (bool, error)
+	// UserMayUpdateAccountsIn reports whether a user may update accounts in a team or project scope.
+	UserMayUpdateAccountsIn func(ctx context.Context, userID string, scope meta.Owner) (bool, error)
 	// UserName returns a user's username for refusal wording, empty when unknown.
 	UserName func(ctx context.Context, userID string) string
 	// PersonalAccountOff reports whether a user's personal account is turned off, with the username for refusal wording; nil treats every user's as on.
@@ -347,7 +344,7 @@ func (c Checker) Key(ctx context.Context, k *key.Key) error {
 }
 
 // KeyOwner derives the key's owner from its principal — a service account's
-// project, or the user it names. An account the caller may not see is
+// owner, or the user it names. An account the caller may not see is
 // reported as absent.
 func (c Checker) KeyOwner(ctx context.Context, k *key.Key) error {
 	switch k.Spec.Principal.Kind {
@@ -359,7 +356,10 @@ func (c Checker) KeyOwner(ctx context.Context, k *key.Key) error {
 		if sa == nil || !Visible(ctx, c.Authz, "service-account", sa.Meta.ID, sa.Meta.Owner) {
 			return notVisible("service-account", k.Spec.Principal.ID)
 		}
-		k.Meta.Owner = meta.Owner{Kind: meta.OwnerProject, ID: sa.Spec.ProjectID}
+		if err := c.UserServiceAccountKey(ctx, sa.Meta.Owner); err != nil {
+			return err
+		}
+		k.Meta.Owner = sa.Meta.Owner
 	case key.PrincipalUser:
 		k.Meta.Owner = meta.Owner{Kind: meta.OwnerUser, ID: k.Spec.Principal.ID}
 		if err := StampOwnerID(ctx, &k.Meta.Owner); err != nil {
@@ -378,11 +378,57 @@ func (c Checker) KeyOwner(ctx context.Context, k *key.Key) error {
 	return nil
 }
 
-// ServiceAccount re-derives the owner from spec.projectId and checks the
-// project.
+// UserServiceAccountKey refuses minting a credential of a service account owned by owner, a user, to anyone but that user and an admin: the key runs under the user's personal account and reaches what the user owns, as a key of the user's own, which no one else may create either.
+func (c Checker) UserServiceAccountKey(ctx context.Context, owner meta.Owner) error {
+	if owner.Kind != meta.OwnerUser {
+		return nil
+	}
+	if _, scoped := c.Authz.(authz.Scoper); !scoped || authz.Admin(ctx, c.Authz) {
+		return nil
+	}
+	if a := actor.From(ctx); a == nil || a.UserID == owner.ID {
+		return nil
+	}
+	return forbidden(fmt.Errorf("%w: a key of a user's service account is created and rotated by that user or an admin", authz.ErrForbidden))
+}
+
+// KeyOwnedByPrincipal refuses a key whose owner is not the one KeyOwner gives its principal: a write that would move a key's row out of its principal's scope while it keeps running in the principal's lane.
+func (c Checker) KeyOwnedByPrincipal(ctx context.Context, k *key.Key) error {
+	want := meta.Owner{Kind: meta.OwnerUser, ID: k.Spec.Principal.ID}
+	if k.Spec.Principal.Kind == key.PrincipalServiceAccount {
+		if c.Rows.ServiceAccount == nil {
+			return nil
+		}
+		sa := c.Rows.ServiceAccount(ctx, k.Spec.Principal.ID)
+		if sa == nil {
+			return notVisible("service-account", k.Spec.Principal.ID)
+		}
+		want = sa.Meta.Owner
+	}
+	if k.Meta.Owner != want {
+		from, to := c.scopeText(ctx, want), c.scopeText(ctx, k.Meta.Owner)
+		if to == from {
+			to = "a different " + string(k.Meta.Owner.Kind)
+		}
+		return badRequest("a key is owned by its principal's scope, %s; it cannot move to %s. Leave metadata.owner out, or create a key for another principal", from, to)
+	}
+	return nil
+}
+
+// ServiceAccount stamps the owner (metadata.owner, or the project
+// spec.projectId names) and checks the project, team or user it names.
 func (c Checker) ServiceAccount(ctx context.Context, sa *serviceaccount.ServiceAccount) error {
 	sa.StampOwner()
-	return c.projectRef(ctx, sa.Spec.ProjectID)
+	if o := sa.Meta.Owner; o.Kind == meta.OwnerUser && c.Rows.MissingUsers != nil {
+		missing, err := c.Rows.MissingUsers(ctx, []string{o.ID})
+		if err != nil {
+			return &Error{Status: http.StatusInternalServerError, Msg: err.Error(), Err: err}
+		}
+		if len(missing) > 0 {
+			return badRequest("user %q does not exist", o.ID)
+		}
+	}
+	return c.ownerScopeRef(ctx, sa.Meta.Owner)
 }
 
 // Project re-derives the owner from spec.teamId and checks the team.
@@ -407,7 +453,7 @@ func (c Checker) Group(ctx context.Context, g *group.Group) error {
 	return nil
 }
 
-// Policy checks the pools, rate limits and budgets a policy draws on, and that every binding using it may use its pools.
+// Policy checks the pools, rate limits and budgets a policy draws on, and that every account naming it may use its pools.
 func (c Checker) Policy(ctx context.Context, p *policy.Policy) error {
 	if err := c.linksOnPolicy(ctx, p); err != nil {
 		return err
@@ -438,7 +484,7 @@ func PolicyLinks(p *policy.Policy) map[string]bool {
 	return out
 }
 
-// Account checks the host a provider account is held at and, for a shared account, its real account and receiver. Caller accounts are made with their team, project, user, service account or membership, never written as new rows.
+// Account checks the host a provider account is held at and, for a shared account, its real account and receiver. Caller accounts are made with their team, project, user, service account or membership, never written as new rows. The policy the account names is AccountPolicy's.
 func (c Checker) Account(ctx context.Context, a *account.Account) error {
 	if !a.IsProvider() {
 		return nil
@@ -452,8 +498,13 @@ func (c Checker) Account(ctx context.Context, a *account.Account) error {
 	return nil
 }
 
-// KeyAccount checks the key's default lane against account.TakesKeysOf, and refuses a closed one. An empty accountId takes the principal's own account (Rows.DefaultAccount), made on first use.
+// KeyAccount checks the key's default lane against account.TakesKeysOf, and refuses a closed one. An empty accountId takes the principal's own account (Rows.DefaultAccount), made on first use. A key of a user's service account is refused while that user's personal account is off, as a key in the personal account is: the service account's lane is closed then.
 func (c Checker) KeyAccount(ctx context.Context, k *key.Key) error {
+	if k.Spec.Principal.Kind == key.PrincipalServiceAccount && k.Meta.Owner.Kind == meta.OwnerUser {
+		if off, name := c.personalAccountOff(ctx, k.Meta.Owner.ID); off {
+			return personalAccountOffError("personal accounts are turned off for %s, so a key of their service account cannot run; use a team or project key", name)
+		}
+	}
 	if k.Spec.AccountID == "" {
 		if c.Rows.DefaultAccount == nil {
 			return nil
@@ -519,6 +570,17 @@ func (c Checker) personalAccountOff(ctx context.Context, userID string) (bool, s
 	return off, name
 }
 
+// ServiceAccountOwnerOn refuses owner as a service account's owner while it is a user whose personal account is turned off: the service account's lane is closed then, as KeyAccount and a share with it find.
+func (c Checker) ServiceAccountOwnerOn(ctx context.Context, owner meta.Owner) error {
+	if owner.Kind != meta.OwnerUser {
+		return nil
+	}
+	if off, name := c.personalAccountOff(ctx, owner.ID); off {
+		return personalAccountOffError("personal accounts are turned off for %s, so a service account they own cannot run; let a team or project own it", name)
+	}
+	return nil
+}
+
 // PersonalProviderAccount refuses a provider account owned by a user whose personal account is turned off: it would serve nothing.
 func (c Checker) PersonalProviderAccount(ctx context.Context, a *account.Account) error {
 	if !a.IsProvider() || a.Meta.Owner.Kind != meta.OwnerUser {
@@ -543,7 +605,7 @@ func (c Checker) principalKeys(ctx context.Context, p key.Principal) string {
 	return c.userPossessive(ctx, p.ID) + " keys"
 }
 
-// AccountPayloadLogging refuses a change to a caller account's payloadLogging by the user it constrains, since it decides whether their request bodies are kept. A personal account's is an admin's to set; a team, project, member or service account's is its scope admin's (the caller already passed accounts.update there), never the member account's own holder.
+// AccountPayloadLogging refuses a change to a caller account's payloadLogging by the user it constrains, since it decides whether their request bodies are kept. A personal account's, and that of a service account a user owns, whose lane's value comes before the personal account's, is an admin's to set; a team, project, member or service account's is its scope admin's (the caller already passed accounts.update there), never the member account's own holder.
 func (c Checker) AccountPayloadLogging(ctx context.Context, existing, incoming *account.Account) error {
 	if existing.IsProvider() || existing.Spec.PayloadLogging == incoming.Spec.PayloadLogging {
 		return nil
@@ -555,6 +617,8 @@ func (c Checker) AccountPayloadLogging(ctx context.Context, existing, incoming *
 	switch kind := existing.DerivedKind(); {
 	case kind == account.KindPersonal:
 		return forbidden(fmt.Errorf("%w: spec.payloadLogging of a personal account is set by an admin", authz.ErrForbidden))
+	case kind == account.KindService && existing.Meta.Owner.Kind == meta.OwnerUser:
+		return forbidden(fmt.Errorf("%w: spec.payloadLogging of a personal service account's account is set by an admin", authz.ErrForbidden))
 	case kind == account.KindMember && a != nil && a.UserID == existing.Spec.Holder.ID:
 		return forbidden(fmt.Errorf("%w: spec.payloadLogging of your own member account is set by an admin of its %s", authz.ErrForbidden, existing.Meta.Owner.Kind))
 	}
@@ -630,57 +694,6 @@ func (c Checker) Role(ctx context.Context, r *role.Role) error {
 	for _, rb := range bindings {
 		if err := authz.CheckGrant(ctx, c.Authz, r, rb.Spec.Scope); err != nil {
 			return forbidden(err)
-		}
-	}
-	return nil
-}
-
-// PolicyBinding checks the owning scope, the policy, and the accounts, each of which must sit inside that scope and be held by no other binding.
-func (c Checker) PolicyBinding(ctx context.Context, pb *policybinding.PolicyBinding) error {
-	if err := c.ownerScopeRef(ctx, pb.Meta.Owner); err != nil {
-		return err
-	}
-	if err := c.BindablePolicy(ctx, pb.Spec.PolicyID, pb.Meta.Owner); err != nil {
-		return err
-	}
-	if err := c.accountsInScope(ctx, pb); err != nil {
-		return err
-	}
-	return c.accountsUnbound(ctx, pb)
-}
-
-// CodeDuplicateBinding is the error code of a binding naming an account another binding already holds.
-const CodeDuplicateBinding = "duplicate_binding"
-
-// accountsUnbound refuses an account another binding already holds: an account has one policy, with no priority between two.
-func (c Checker) accountsUnbound(ctx context.Context, pb *policybinding.PolicyBinding) error {
-	if c.Rows.PolicyBindings == nil || len(pb.Spec.AccountIDs) == 0 {
-		return nil
-	}
-	all, err := c.Rows.PolicyBindings(ctx)
-	if err != nil {
-		return &Error{Status: http.StatusInternalServerError, Msg: err.Error(), Err: err}
-	}
-	for _, other := range all {
-		if other.Meta.ID == pb.Meta.ID {
-			continue
-		}
-		for _, held := range other.Spec.AccountIDs {
-			if !slices.Contains(pb.Spec.AccountIDs, held) {
-				continue
-			}
-			by := "another policy binding"
-			if Visible(ctx, c.Authz, "policy-binding", other.Meta.ID, other.Meta.Owner) {
-				by = fmt.Sprintf("policy binding %q", label(other.Meta))
-			}
-			what := "account " + held
-			if c.Rows.Account != nil {
-				if a := c.Rows.Account(ctx, held); a != nil {
-					what = c.rowText(ctx, "account", a.Meta)
-				}
-			}
-			return &Error{Status: http.StatusConflict, Code: CodeDuplicateBinding, Msg: fmt.Sprintf(
-				"%s is already bound by %s: an account is bound to one policy. Remove it from that binding first, or edit that binding instead.", what, by)}
 		}
 	}
 	return nil

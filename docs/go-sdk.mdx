@@ -103,6 +103,17 @@ References take the forms `gpt-4o`, `openai/gpt-4o` and `gpt-4o@<host>`. `Cost()
 
 `client.OpenAI`, `client.OpenAIResponses`, `client.Anthropic` and `client.Gemini` build a client for a base URL you give, with no catalog lookup and no pricing. An empty key falls back to `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, or `GEMINI_API_KEY` then `GOOGLE_API_KEY`.
 
+### Upstreams that read the shape differently
+
+DeepSeek, Moonshot AI and Ollama take a model's prior reasoning back on the assistant messages of a Chat Completions request, each under its own field; DeepSeek rejects a thinking-mode request with tools without it. Any other upstream is sent no reasoning. Some upstreams reject or ignore a system message after the start of the conversation; those get it as a user turn wrapped in `<system>` markers. On the Anthropic Messages shape it is the other way round: only the Claude models Anthropic lists get a mid-conversation system message as a `role: "system"` message in place, with no check of where it stands, so placing it where Anthropic accepts it is up to you (see [System messages](/reference/inference-api#system-messages)). `sdk/wirerules` lists these upstreams by catalog host name and by base URL host, some rows only for certain models. A Chat Completions or Anthropic Messages client built by `client.For` uses the row of its catalog host, else of its base URL's host; one built by `client.OpenAI`, `client.Anthropic` or `client.New` uses the row of its base URL's host. The row is picked for each request's model. For an address the table can't know, such as a self-hosted Ollama or a gateway in front of Anthropic, set the rules yourself; `v1.WireRules{}` turns them off:
+
+```go
+c := client.OpenAI("http://gpu-box:11434", key, client.WithWireRules(v1.WireRules{ReasoningField: "reasoning", UserTurnRequired: true}))
+c := client.Anthropic("https://claude-gateway.example", key, client.WithWireRules(v1.WireRules{SystemInPlace: true}))
+```
+
+On a client built by `client.For`, pass it as `client.WithClient(client.WithWireRules(...))`. Rules on a client whose wire shape can't apply them fail every call.
+
 ## Choosing where calls go
 
 `client.ForMode` builds one of three clients from a single switch, so the same code can run through Relay in one deployment and straight to the provider in another:

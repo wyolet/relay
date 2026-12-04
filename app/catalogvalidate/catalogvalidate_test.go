@@ -63,6 +63,13 @@ func serviceAccount(name, projectName string) manifest.Document {
 	}}
 }
 
+func teamServiceAccount(name, teamName string) manifest.Document {
+	return manifest.Document{ServiceAccount: &manifest.ServiceAccountDTO{
+		Metadata: manifest.WireMeta{Name: name, Owner: manifest.WireOwner{Kind: "team", Name: teamName}},
+		Spec:     manifest.ServiceAccountSpec{Team: teamName},
+	}}
+}
+
 func key(name, principalKind, principalName string) manifest.Document {
 	return manifest.Document{Key: &manifest.KeyDTO{
 		Metadata: manifest.WireMeta{Name: name},
@@ -107,10 +114,10 @@ func pricing(name string, owner manifest.WireOwner, targets ...string) manifest.
 	}}
 }
 
-func policyBinding(name string, owner manifest.WireOwner, pol string, accounts ...string) manifest.Document {
-	return manifest.Document{PolicyBinding: &manifest.PolicyBindingDTO{
-		Metadata: manifest.WireMeta{Name: name, Owner: owner},
-		Spec:     manifest.PolicyBindingSpec{Policy: pol, Accounts: accounts},
+func accountWithPolicy(owner manifest.WireOwner, pol string) manifest.Document {
+	return manifest.Document{Account: &manifest.AccountDTO{
+		Metadata: manifest.WireMeta{Name: "pa", Owner: owner},
+		Spec:     manifest.AccountSpec{Host: "openai-host", Policy: pol},
 	}}
 }
 
@@ -173,6 +180,15 @@ var graphCases = []struct {
 		d[3].HostBinding.Spec.Pricing = "list"
 	}},
 	{name: "binding adapter that is no upstream shape", edit: func(d []manifest.Document) { d[3].HostBinding.Spec.Adapter = "canonical" }},
+	{name: "binding upstream name for a one-snapshot model", edit: func(d []manifest.Document) { d[3].HostBinding.Spec.UpstreamName = "global.openai.gpt-x-v1:0" }},
+	{name: "binding upstream name for several snapshots", edit: func(d []manifest.Document) {
+		d[2].Model.Spec.Snapshots = append(d[2].Model.Spec.Snapshots, model.Snapshot{Name: "gpt-x-2026-01-01"})
+		d[3].HostBinding.Spec.UpstreamName = "global.openai.gpt-x-v1:0"
+	}},
+	{name: "binding upstream name for the one snapshot it lists", edit: func(d []manifest.Document) {
+		d[2].Model.Spec.Snapshots = append(d[2].Model.Spec.Snapshots, model.Snapshot{Name: "gpt-x-2026-01-01"})
+		d[3].HostBinding.Spec.UpstreamName, d[3].HostBinding.Spec.Snapshots = "global.openai.gpt-x-v1:0", []string{"gpt-x"}
+	}},
 
 	// Pricing.
 	{name: "pricing for a missing model at a missing host", add: []manifest.Document{
@@ -197,6 +213,15 @@ var graphCases = []struct {
 		budget("bd", inSearch),
 	}},
 	{name: "service account in a missing project, and in none", add: []manifest.Document{serviceAccount("indexer", "ghost"), serviceAccount("drifter", "")}},
+	{name: "service account of a present team", add: []manifest.Document{teamServiceAccount("deployer", "platform")}},
+	{name: "service account of a user, and of a team and a user", add: []manifest.Document{
+		{ServiceAccount: &manifest.ServiceAccountDTO{Metadata: manifest.WireMeta{Name: "alice-bot"}, Spec: manifest.ServiceAccountSpec{User: "alice"}}},
+		{ServiceAccount: &manifest.ServiceAccountDTO{Metadata: manifest.WireMeta{Name: "both-owners"}, Spec: manifest.ServiceAccountSpec{Team: "platform", User: "alice"}}},
+	}},
+	{name: "service account of a missing team, and of a project and a team", add: []manifest.Document{
+		teamServiceAccount("deployer", "ghost-team"),
+		{ServiceAccount: &manifest.ServiceAccountDTO{Metadata: manifest.WireMeta{Name: "both"}, Spec: manifest.ServiceAccountSpec{Project: "ml-search", Team: "platform"}}},
+	}},
 	{name: "keys of a present, a missing and a user principal", add: []manifest.Document{
 		serviceAccount("indexer", "ml-search"),
 		key("indexer-prod", "serviceaccount", "indexer"),
@@ -254,7 +279,7 @@ var graphCases = []struct {
 	}},
 }
 
-// policyScopes are the policies a binding may or may not use, by who owns them.
+// policyScopes are the policies an account may or may not name, by who owns them.
 func policyScopes() []manifest.Document {
 	return []manifest.Document{
 		team("other-team"),
@@ -269,32 +294,27 @@ func policyScopes() []manifest.Document {
 	}
 }
 
-// bindingCases mirror the control-plane rule: a binding uses a policy of its
-// own scope, an ancestor of it, the system, or a host (a tier preset); a
-// personal policy is bound by its owner or a team or project.
-var bindingCases = []struct {
+// accountPolicyCases mirror the control-plane rule: an account uses a policy
+// of its own scope, an ancestor of it, the system, or a host (a tier preset);
+// a personal policy governs its owner's accounts or a team's or project's.
+var accountPolicyCases = []struct {
 	name string
 	doc  manifest.Document
 }{
-	{"own project policy", policyBinding("pb", inSearch, "mine", "acct")},
-	{"shared policy", policyBinding("pb", inSearch, "shared", "acct")},
-	{"team policy from one of its projects", policyBinding("pb", inSearch, "team-pol", "acct")},
-	{"team policy from the team itself", policyBinding("pb", inTeam, "team-pol", "acct")},
-	{"host tier policy", policyBinding("pb", inSearch, "tier", "acct")},
-	{"another project's policy", policyBinding("pb", inSearch, "theirs", "acct")},
-	{"a project's policy from its team", policyBinding("pb", inTeam, "mine", "acct")},
-	{"another team's policy", policyBinding("pb", inSearch, "other-team-pol", "acct")},
-	{"operator's ownerless shared policy", policyBinding("pb", inSearch, "operator", "acct")},
-	{"a project binding a person's policy", policyBinding("pb", inSearch, "personal", "acct")},
-	{"the system binding a person's policy", policyBinding("pb", system, "personal", "acct")},
-	{"a person binding their own policy", policyBinding("pb", alice, "personal", "acct")},
-	{"a person binding another's policy", policyBinding("pb", manifest.WireOwner{Kind: "user", Name: "bob"}, "personal", "acct")},
-	{"a binding naming no account", policyBinding("pb", system, "shared")},
-	{"a binding naming no policy", policyBinding("pb", system, "", "acct")},
-	{"a binding of a missing policy", policyBinding("pb", system, "ghost", "acct")},
-	{"a binding in a missing project", policyBinding("pb", manifest.WireOwner{Kind: "project", Name: "ghost"}, "shared", "acct")},
-	{"a binding in a missing team", policyBinding("pb", manifest.WireOwner{Kind: "team", ID: "ghost"}, "shared", "acct")},
-	{"a binding owned by a host", policyBinding("pb", atOpenAI, "shared", "acct")},
+	{"own project policy", accountWithPolicy(inSearch, "mine")},
+	{"shared policy", accountWithPolicy(inSearch, "shared")},
+	{"team policy from one of its projects", accountWithPolicy(inSearch, "team-pol")},
+	{"team policy from the team itself", accountWithPolicy(inTeam, "team-pol")},
+	{"host tier policy", accountWithPolicy(inSearch, "tier")},
+	{"another project's policy", accountWithPolicy(inSearch, "theirs")},
+	{"a project's policy from its team", accountWithPolicy(inTeam, "mine")},
+	{"another team's policy", accountWithPolicy(inSearch, "other-team-pol")},
+	{"operator's ownerless shared policy", accountWithPolicy(inSearch, "operator")},
+	{"a project account naming a person's policy", accountWithPolicy(inSearch, "personal")},
+	{"a system account naming a person's policy", accountWithPolicy(system, "personal")},
+	{"a person's account naming their own policy", accountWithPolicy(alice, "personal")},
+	{"a person's account naming another's policy", accountWithPolicy(manifest.WireOwner{Kind: "user", Name: "bob"}, "personal")},
+	{"an account naming a missing policy", accountWithPolicy(system, "ghost")},
 }
 
 func TestValidateGraph(t *testing.T) {
@@ -307,9 +327,9 @@ func TestValidateGraph(t *testing.T) {
 			checkReport(t, tc.name, ValidateGraph(docs))
 		})
 	}
-	for _, tc := range bindingCases {
+	for _, tc := range accountPolicyCases {
 		t.Run(tc.name, func(t *testing.T) {
-			checkReport(t, "binding: "+tc.name, ValidateGraph(append(append(fixture(), policyScopes()...), tc.doc)))
+			checkReport(t, "account policy: "+tc.name, ValidateGraph(append(append(fixture(), policyScopes()...), tc.doc)))
 		})
 	}
 }
@@ -335,7 +355,7 @@ var wantReports = map[string][]string{
 		"error ref_missing Account/acct.spec.host → Host/ghost-host: host \"ghost-host\" not found",
 	},
 	"binding adapter that is no upstream shape": {
-		"error invariant HostBinding/gpt-x-openai-host.spec.adapter: adapter \"canonical\" is not a valid upstream binding (want one of [openai anthropic gemini openai_responses])",
+		"error invariant HostBinding/gpt-x-openai-host.spec.adapter: adapter \"canonical\" is not a valid upstream binding (want one of [openai anthropic vertex_anthropic gemini vertex_gemini openai_responses])",
 	},
 	"binding naming neither model nor host": {
 		"error incomplete HostBinding/gpt-x-openai-host.spec.host: host is required",
@@ -355,47 +375,37 @@ var wantReports = map[string][]string{
 	"binding to missing pricing": {
 		"error ref_missing HostBinding/gpt-x-openai-host.spec.pricing → Pricing/ghost-price: pricing \"ghost-price\" not found",
 	},
-	"binding to present pricing": nil,
-	"binding: a binding in a missing project": {
-		"error ref_missing PolicyBinding/pb.metadata.owner → Project/ghost: project \"ghost\" not found",
+	"binding to present pricing":                     nil,
+	"binding upstream name for a one-snapshot model": nil,
+	"binding upstream name for several snapshots": {
+		"warning invariant HostBinding/gpt-x-openai-host.spec.upstreamName: upstreamName \"global.openai.gpt-x-v1:0\" has no effect: the binding serves 2 snapshots of model \"gpt-x\"; list the one it names in spec.snapshots",
 	},
-	"binding: a binding in a missing team": {
-		"error ref_missing PolicyBinding/pb.metadata.owner → Team/ghost: team \"ghost\" not found",
+	"binding upstream name for the one snapshot it lists": nil,
+	"account policy: an account naming a missing policy": {
+		"error ref_missing Account/pa.spec.policy → Policy/ghost: policy \"ghost\" not found",
 	},
-	"binding: a binding naming no account": {
-		"error incomplete PolicyBinding/pb.spec.accounts: a policy binding binds at least one account",
+	"account policy: a person's account naming another's policy": {
+		"error invariant Account/pa.spec.policy → Policy/personal: policy \"personal\" is personal: it governs its owner's own accounts, or a team's or project's",
 	},
-	"binding: a binding naming no policy": {
-		"error incomplete PolicyBinding/pb.spec.policy: policy is required",
+	"account policy: a person's account naming their own policy": nil,
+	"account policy: a project account naming a person's policy": nil,
+	"account policy: a project's policy from its team": {
+		"error invariant Account/pa.spec.policy → Policy/mine: policy \"mine\" belongs to project \"ml-search\", outside this account's team scope",
 	},
-	"binding: a binding of a missing policy": {
-		"error ref_missing PolicyBinding/pb.spec.policy → Policy/ghost: policy \"ghost\" not found",
+	"account policy: another project's policy": {
+		"error invariant Account/pa.spec.policy → Policy/theirs: policy \"theirs\" belongs to project \"other\", outside this account's project scope",
 	},
-	"binding: a binding owned by a host": {
-		"error incomplete PolicyBinding/pb.metadata.owner: a policy binding is owned by a project, a team, a user or the system",
+	"account policy: another team's policy": {
+		"error invariant Account/pa.spec.policy → Policy/other-team-pol: policy \"other-team-pol\" belongs to team \"other-team\", outside this account's project scope",
 	},
-	"binding: a person binding another's policy": {
-		"error invariant PolicyBinding/pb.spec.policy → Policy/personal: policy \"personal\" is personal: its owner binds it to their own accounts, or a team or project binds it",
-	},
-	"binding: a person binding their own policy":   nil,
-	"binding: a project binding a person's policy": nil,
-	"binding: a project's policy from its team": {
-		"error invariant PolicyBinding/pb.spec.policy → Policy/mine: policy \"mine\" belongs to project \"ml-search\", outside this binding's team scope",
-	},
-	"binding: another project's policy": {
-		"error invariant PolicyBinding/pb.spec.policy → Policy/theirs: policy \"theirs\" belongs to project \"other\", outside this binding's project scope",
-	},
-	"binding: another team's policy": {
-		"error invariant PolicyBinding/pb.spec.policy → Policy/other-team-pol: policy \"other-team-pol\" belongs to team \"other-team\", outside this binding's project scope",
-	},
-	"binding: host tier policy":                     nil,
-	"binding: operator's ownerless shared policy":   nil,
-	"binding: own project policy":                   nil,
-	"binding: shared policy":                        nil,
-	"binding: team policy from one of its projects": nil,
-	"binding: team policy from the team itself":     nil,
-	"binding: the system binding a person's policy": {
-		"error invariant PolicyBinding/pb.spec.policy → Policy/personal: policy \"personal\" is personal: its owner binds it to their own accounts, or a team or project binds it",
+	"account policy: host tier policy":                     nil,
+	"account policy: operator's ownerless shared policy":   nil,
+	"account policy: own project policy":                   nil,
+	"account policy: shared policy":                        nil,
+	"account policy: team policy from one of its projects": nil,
+	"account policy: team policy from the team itself":     nil,
+	"account policy: a system account naming a person's policy": {
+		"error invariant Account/pa.spec.policy → Policy/personal: policy \"personal\" is personal: it governs its owner's own accounts, or a team's or project's",
 	},
 	"clean fixture": nil,
 	"host key in an account held at another host": {
@@ -482,8 +492,16 @@ var wantReports = map[string][]string{
 	},
 	"rows owned by a present project": nil,
 	"service account in a missing project, and in none": {
-		"error incomplete ServiceAccount/drifter.spec.project: project is required",
+		"error incomplete ServiceAccount/drifter.spec: exactly one of project, team and user is required",
 		"error ref_missing ServiceAccount/indexer.spec.project → Project/ghost: project \"ghost\" not found",
+	},
+	"service account of a present team": nil,
+	"service account of a user, and of a team and a user": {
+		"error incomplete ServiceAccount/both-owners.spec: exactly one of project, team and user is required",
+	},
+	"service account of a missing team, and of a project and a team": {
+		"error incomplete ServiceAccount/both.spec: exactly one of project, team and user is required",
+		"error ref_missing ServiceAccount/deployer.spec.team → Team/ghost-team: team \"ghost-team\" not found",
 	},
 	"tier policy linking pools": {
 		"error invariant Policy/tier.spec.pools: a host-owned tier policy links no pools",

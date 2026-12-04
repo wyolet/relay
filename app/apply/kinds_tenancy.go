@@ -4,13 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 
-	"github.com/wyolet/relay/app/account"
 	"github.com/wyolet/relay/app/authz"
 	"github.com/wyolet/relay/app/key"
 	"github.com/wyolet/relay/app/manifest"
-	"github.com/wyolet/relay/app/policybinding"
 	"github.com/wyolet/relay/app/project"
 	"github.com/wyolet/relay/app/refcheck"
 	"github.com/wyolet/relay/app/rolebinding"
@@ -69,13 +66,13 @@ func (b *builder) planKeys(ctx context.Context, keyDocs []*manifest.KeyDTO) erro
 // an update keeps it. The hash, prefix and principal are immutable, as the
 // control API's update keeps them: a document may omit them or repeat the
 // stored value, and is refused if it declares another.
-// checkServiceAccount refuses moving a stored service account to another project, as the control API does, then runs the reference checks.
+// checkServiceAccount refuses moving a stored service account to another owner, as the control API does, then runs the reference checks.
 func (b *builder) checkServiceAccount() func(context.Context, *serviceaccount.ServiceAccount) error {
 	refs := refsFor(b, refcheck.Checker.ServiceAccount)
 	return func(ctx context.Context, sa *serviceaccount.ServiceAccount) error {
 		for _, prev := range b.rows.ServiceAccounts {
-			if prev.Meta.ID == sa.Meta.ID && prev.Spec.ProjectID != sa.Spec.ProjectID {
-				return fmt.Errorf("spec.project cannot change: the service account's account and keys belong to the project it was made in; declare a new service account")
+			if prev.Meta.ID == sa.Meta.ID && prev.Meta.Owner != sa.Meta.Owner {
+				return fmt.Errorf("spec.project, spec.team and spec.user cannot change: the service account's account and keys belong to the owner it was made under; declare a new service account")
 			}
 		}
 		if refs == nil {
@@ -126,7 +123,7 @@ func (b *builder) checkPrunedTenancy(ctx context.Context) error {
 	visible := func(kind string, m meta.Metadata) bool { return b.visible(ctx, kind, m.ID, m.Owner) }
 	under := project.Rows{
 		ServiceAccounts: b.rows.ServiceAccounts, Keys: b.rows.Keys, Policies: b.rows.Policies,
-		HostKeys: b.rows.HostKeys, RateLimits: b.rows.RateLimits, PolicyBindings: b.rows.PolicyBindings,
+		HostKeys: b.rows.HostKeys, RateLimits: b.rows.RateLimits,
 		Accounts: b.rows.Accounts, Pools: b.rows.Pools, Budgets: b.rows.Budgets,
 	}
 	for _, kind := range b.deletes {
@@ -149,7 +146,7 @@ func (b *builder) checkPrunedTenancy(ctx context.Context) error {
 	return b.checkDocsAtPrunedScopes(ctx)
 }
 
-// serviceAccountDependents names, as "Kind/name", the rows deleting service account id would change through the foreign keys: its keys and its account, which go with it, and the role bindings naming it and the policy bindings naming its account, which lose them. Bindings are read as this run leaves them, since its writes land before its deletes.
+// serviceAccountDependents names, as "Kind/name", the rows deleting service account id would change through the foreign keys: its keys, which go with it, and the role bindings naming it, which lose it. Its account and the shares it holds go with it, policy and all. Role bindings are read as this run leaves them, since its writes land before its deletes.
 func (b *builder) serviceAccountDependents(id string, gone project.Gone, visible project.Visible) (named []string, hidden int) {
 	add := func(kind string, m meta.Metadata) {
 		switch {
@@ -170,21 +167,6 @@ func (b *builder) serviceAccountDependents(id string, gone project.Gone, visible
 	for _, rb := range afterRun(b, b.rows.RoleBindings, func(x *rolebinding.RoleBinding) *meta.Metadata { return &x.Meta }) {
 		if namesSubject(rb.Spec.Subjects, subject) {
 			add("RoleBinding", rb.Meta)
-		}
-	}
-	// Its own account and the shares it holds go with it.
-	var held []string
-	for _, a := range b.rows.Accounts {
-		if h := a.Spec.Holder; h != nil && h.Kind == account.HolderServiceAccount && h.ID == id {
-			held = append(held, a.Meta.ID)
-		}
-	}
-	if len(held) == 0 {
-		return named, hidden
-	}
-	for _, pb := range afterRun(b, b.rows.PolicyBindings, func(x *policybinding.PolicyBinding) *meta.Metadata { return &x.Meta }) {
-		if slices.ContainsFunc(pb.Spec.AccountIDs, func(aid string) bool { return slices.Contains(held, aid) }) {
-			add("PolicyBinding", pb.Meta)
 		}
 	}
 	return named, hidden
@@ -222,7 +204,7 @@ var errPrincipalPruned = errors.New("its service account is pruned in the same a
 // errOwnerPruned refuses a Policy, HostKey or RateLimit document owned by a project this run prunes, directly or with its team. Their owner lives only in metadata, so no delete takes them along: they would be written and left owned by a project that no longer exists.
 var errOwnerPruned = errors.New("its project or the project's team is pruned in the same apply, which would leave it owned by a project that no longer exists; drop the document or keep its team and project")
 
-// checkDocsAtPrunedScopes refuses a document this run writes into a team or project it also prunes, or into a project of a pruned team, and a Key of a service account it prunes. A Project, ServiceAccount, Key, RoleBinding or PolicyBinding goes with the delete, so it would be written and then lost; a Policy, HostKey or RateLimit would outlive its owner.
+// checkDocsAtPrunedScopes refuses a document this run writes into a team or project it also prunes, or into a project of a pruned team, and a Key of a service account it prunes. A Project, ServiceAccount, Key or RoleBinding goes with the delete, so it would be written and then lost; a Policy, HostKey or RateLimit would outlive its owner.
 func (b *builder) checkDocsAtPrunedScopes(ctx context.Context) error {
 	gone := map[meta.Owner]bool{}
 	goneAccounts := map[string]bool{}
@@ -251,7 +233,7 @@ func (b *builder) checkDocsAtPrunedScopes(ctx context.Context) error {
 		var err error
 		switch e.Kind {
 		case "Project", "RoleBinding", "ServiceAccount":
-			// The owner mirrors the team, the scope, and the project.
+			// The owner mirrors the team, the scope, and the project or team.
 			if gone[e.owner] {
 				err = authmanifest.ErrScopePruned
 			}
@@ -260,18 +242,14 @@ func (b *builder) checkDocsAtPrunedScopes(ctx context.Context) error {
 				err = errOwnerPruned
 			}
 		case "Key":
-			// The key goes with its service account, so its scope is the account's project, whatever the document's owner says.
+			// The key goes with its service account, so its scope is the account's owner, whatever the document's owner says.
 			k, _ := b.declared[e.ID].(*key.Key)
 			if k != nil && k.Spec.Principal.Kind == key.PrincipalServiceAccount {
-				if sa := serviceAccount(ctx, k.Spec.Principal.ID); sa != nil && gone[meta.Owner{Kind: meta.OwnerProject, ID: sa.Spec.ProjectID}] {
+				if sa := serviceAccount(ctx, k.Spec.Principal.ID); sa != nil && gone[sa.Meta.Owner] {
 					err = authmanifest.ErrScopePruned
 				} else if goneAccounts[k.Spec.Principal.ID] {
 					err = errPrincipalPruned
 				}
-			}
-		case "PolicyBinding":
-			if pb, _ := b.declared[e.ID].(*policybinding.PolicyBinding); pb != nil && gone[pb.Meta.Owner] {
-				err = authmanifest.ErrScopePruned
 			}
 		}
 		if err != nil {

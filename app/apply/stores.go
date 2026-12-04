@@ -14,7 +14,6 @@ import (
 	"github.com/wyolet/relay/app/hostkey"
 	"github.com/wyolet/relay/app/key"
 	"github.com/wyolet/relay/app/overlay"
-	"github.com/wyolet/relay/app/policybinding"
 	apppool "github.com/wyolet/relay/app/pool"
 	"github.com/wyolet/relay/app/project"
 	"github.com/wyolet/relay/app/role"
@@ -57,7 +56,6 @@ type Stores struct {
 	Group          *group.Store
 	Role           *role.Store
 	RoleBinding    *rolebinding.Store
-	PolicyBinding  *policybinding.Store
 	Overlay        *overlay.Store
 
 	// User resolves the usernames group members, subjects and user-principal
@@ -66,19 +64,24 @@ type Stores struct {
 }
 
 // NewStores wires every store against pool. sec writes stored-mode HostKey
-// values through the same secret stack the server uses; nil wires one with no
-// master key, so stored-mode rows fail loudly.
+// values through the same secret stack the server uses, and its OAuth, when
+// set, checks new oauth values; nil wires one with no master key, so
+// stored-mode rows fail loudly.
 func NewStores(pool *pgxpool.Pool, sec *appsecret.Secrets) *Stores {
 	q := gen.New(pool)
 	if sec == nil {
 		// Without master keys Wire has nothing to refuse.
 		sec, _ = appsecret.Wire(pool, nil)
 	}
+	hostKeys := hostkey.NewStore(pool, sec.Registry, sec.Stored)
+	if sec.OAuth != nil {
+		hostKeys.UseOAuth(sec.OAuth)
+	}
 	return &Stores{
 		Provider:    catalogstore.NewProviderStore(q),
 		Host:        catalogstore.NewHostStore(q),
 		RateLimit:   catalogstore.NewRateLimitStore(q),
-		HostKey:     hostkey.NewStore(pool, sec.Registry, sec.Stored),
+		HostKey:     hostKeys,
 		Model:       catalogstore.NewModelStore(q),
 		Policy:      catalogstore.NewPolicyStore(pool),
 		Pricing:     catalogstore.NewPricingStore(pool),
@@ -94,7 +97,6 @@ func NewStores(pool *pgxpool.Pool, sec *appsecret.Secrets) *Stores {
 		Group:          group.NewStore(pool),
 		Role:           role.NewStore(pool),
 		RoleBinding:    rolebinding.NewStore(pool),
-		PolicyBinding:  policybinding.NewStore(pool),
 		Overlay:        overlay.NewStore(q),
 
 		User: user.NewStore(pool),
@@ -123,7 +125,6 @@ type Rows struct {
 	Groups          []*group.Group
 	Roles           []*role.Role
 	RoleBindings    []*rolebinding.RoleBinding
-	PolicyBindings  []*policybinding.PolicyBinding
 	Overlays        []*overlay.Overlay
 
 	Users []*user.User
@@ -205,9 +206,6 @@ func rowStates(r *Rows) map[string]map[string]rowState {
 	for _, x := range r.RoleBindings {
 		add("RoleBinding", &x.Meta)
 	}
-	for _, x := range r.PolicyBindings {
-		add("PolicyBinding", &x.Meta)
-	}
 	// Accounts carry no metadata envelope; their username and last write stand in for it.
 	for _, u := range r.Users {
 		add("User", &meta.Metadata{Name: u.Username, UpdatedAt: u.UpdatedAt})
@@ -272,9 +270,6 @@ func Load(ctx context.Context, s *Stores) (*Rows, error) {
 	}
 	if r.RoleBindings, err = s.RoleBinding.List(ctx); err != nil {
 		return nil, fmt.Errorf("apply: list rolebindings: %w", err)
-	}
-	if r.PolicyBindings, err = s.PolicyBinding.List(ctx); err != nil {
-		return nil, fmt.Errorf("apply: list policybindings: %w", err)
 	}
 	if s.Overlay != nil {
 		if r.Overlays, err = s.Overlay.List(ctx); err != nil {

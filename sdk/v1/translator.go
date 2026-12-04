@@ -32,6 +32,25 @@ type Translator interface {
 	NewFromCanonicalStream() func(chunk []byte) ([]byte, error)
 }
 
+// WireRules are how one upstream reads a wire shape differently from the shape's own definition, for the parts a Translator renders into a request. The zero value renders the shape as defined.
+type WireRules struct {
+	// ReasoningField is the assistant-message field, spelled as the shape names it, that carries prior reasoning back to the upstream. Empty sends no reasoning.
+	ReasoningField string
+	// EmptyReasoning sends ReasoningField with an empty value on an assistant message that has no reasoning. Ignored when ReasoningField is empty.
+	EmptyReasoning bool
+	// SystemAsUser sends every system or developer message other than the request's first message as a user turn holding its text in the WrapSystemMarker form, for an upstream that rejects or ignores a system message past the start of the conversation. Whether a message is wrapped depends only on what precedes it, so it renders the same in every later request.
+	SystemAsUser bool
+	// UserTurnRequired ends a request made of system messages only with a user turn repeating the last one in the WrapSystemMarker form, for an upstream that answers such a request with nothing. The system messages keep their form; the added turn is dropped once the conversation has a turn of its own, so the prefix before it still matches.
+	UserTurnRequired bool
+	// SystemInPlace sends every system or developer message past the start of the conversation as the shape's own system message where it stands, for an upstream model that takes one in a shape whose definition has none: Anthropic Messages without it sends the message as a user turn in the WrapSystemMarker form. The form depends only on the upstream model, so it never changes for a message already sent; a position the upstream refuses is its error to return. Chat Completions keeps such a message in place without it. Contradicts SystemAsUser.
+	SystemInPlace bool
+}
+
+// WireRulesSerializer is an optional companion to Translator for shapes whose request rendering depends on WireRules. A rule the shape cannot apply is an error, never ignored. SerializeRequestWithRules with zero rules equals SerializeRequest.
+type WireRulesSerializer interface {
+	SerializeRequestWithRules(req *Request, rules WireRules) ([]byte, error)
+}
+
 // RequestAwareStream is an optional companion to Translator for wire shapes whose outbound stream cannot be rendered from the canonical events alone — the shape of an item can depend on how the matching tool was DEFINED on the request. Callers holding the canonical request should prefer it; the seed becomes per-stream closure state, so the Translator value stays stateless.
 type RequestAwareStream interface {
 	NewFromCanonicalStreamFor(req *Request) func(chunk []byte) ([]byte, error)
