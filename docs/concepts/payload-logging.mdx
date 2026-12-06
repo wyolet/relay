@@ -60,7 +60,6 @@ The settings write replaces the whole section: `enabled`, `backend`, `maxBytes`,
 
 - Requests whose ladder has `payloadLogging: off` nearest, or sets none while the relay key has no `payloadLoggingEnabled`, and any request while the section is off.
 - Anonymous proxy traffic, which has no relay key.
-- Batch items.
 - Usage events themselves: `/api/usage/*` and `/api/logs` never carry bodies, only the detail endpoint below does.
 
 Message content reported over OpenTelemetry follows its own switch; see [Message content](/concepts/otlp-receiver#message-content).

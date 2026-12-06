@@ -12,7 +12,7 @@ Events wait in a bounded in-memory queue for the store (`RELAY_USAGE_QUEUE_SIZE`
 | Field | Meaning |
 | --- | --- |
 | `request_id` | Relay's request id, also returned as `X-Relay-Request-ID`. A caller's own `X-Request-ID` is kept in `extras.client_request_id`. |
-| `source` | The runner that handled the request: `pipeline` (normal mode), `proxy` ([proxy mode](/concepts/proxy-mode)), `ws` (WebSocket frame), `batch`, `count` (a count-tokens request) or `otlp` ([reported usage](/concepts/otlp-receiver)). |
+| `source` | The runner that handled the request: `pipeline` (normal mode), `proxy` ([proxy mode](/concepts/proxy-mode)), `ws` (WebSocket frame), `count` (a count-tokens request) or `otlp` ([reported usage](/concepts/otlp-receiver)). |
 | `ts`, `duration_ms` | Request start, and total time until the response body closed. |
 | `status`, `error_kind`, `error_message` | The HTTP status the caller received: the provider's, or Relay's own when Relay refused the request. `0` when Relay failed it before any provider answered for another reason. See [Failed requests](#failed-requests). |
 | `refusal` | Set when Relay refused the request itself: `model_not_allowed`, `host_not_reachable` or `no_capacity`. See [Failed requests](#failed-requests). |

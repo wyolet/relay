@@ -84,7 +84,6 @@ helm template relay chart -f values-prod.yaml | kubectl apply --dry-run=client -
 | `relay.terminationGracePeriodSeconds` | `""` | The pod's grace period; empty is `preStopSleepS` + the shutdown deadline + 10 (30 by default). |
 | `relay.healthzDeadlineMs` | `"500"` | Sets `RELAY_HEALTHZ_DEADLINE_MS`, which has no effect. |
 | `relay.eventlogDir` | `/var/lib/relay/eventlog` | ClickHouse usage write-ahead directory (`RELAY_EVENTLOG_DIR`), on the pod's `emptyDir`. |
-| `relay.batchPayloadDir` | `/var/lib/relay/batch-payloads` | Batch payload directory (`RELAY_BATCH_PAYLOAD_DIR`), on the pod's `emptyDir`. See the caveats below. |
 | `relay.settingsDir` | `/var/lib/relay/settings` | Where the settings ConfigMap is mounted (`RELAY_SETTINGS_DIR`). |
 | `relay.pgMaxConns`, `relay.pgMinConns` | `""` | Postgres pool size per pod; empty keeps relay's 10 / 2. Keep `pgMaxConns` × replicas below Postgres `max_connections` (100 on the bundled one). |
 | `relay.redisPoolSize`, `relay.redisMinIdleConns` | `""` | Store client pool size and idle floor; empty keeps relay's 25 connections per CPU and no idle floor. |
@@ -246,5 +245,4 @@ Charts before Dragonfly bundled Valkey. Upgrading with the new defaults replaces
 - **Bundled Postgres and ClickHouse are single-node**, each with one PVC. For high availability, point `external.pgDsn` / `external.chDsn` at managed or replicated stores and set the bundled toggles to `false`.
 - **Settings are seeded once.** The `payload-logging` and `usage-logging` values are written only while those sections have no stored value; after that, change them through the control API.
 - **Write-ahead segments are per pod.** The relay container runs with a read-only root filesystem; the ClickHouse write-ahead segments live on an emptyDir, so segments not yet written to ClickHouse are lost when a pod is deleted.
-- **Batch with more than one replica.** Batch inputs and results are files in `relay.batchPayloadDir`, on each pod's own emptyDir, while any pod may run a batch item or serve its results. With more than one replica a batch item can fail on a pod that does not hold its input. The chart has no value for mounting shared storage there.
 - **No traces.** Relay emits Prometheus metrics, JSON logs and the request log (`/api/logs`), not traces.
