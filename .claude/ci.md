@@ -20,7 +20,7 @@ Two workflows, so a run lists only the jobs its tier has: `.github/workflows/ci-
 | Event | Runs |
 |---|---|
 | PR into `dev` (or any branch other than `main`) | one `dev` job: gofmt, golangci-lint, the codebase-rule checks, the build, unit tests without `-race` |
-| … that touches `migrations/`, `internal/storage/`, `pkg/kv/` or a kv consumer with store tests, `app/pipeline/`, `jobq/`, the ClickHouse sinks or `integration/` | the above, plus the integration tests the change can reach |
+| … that touches `migrations/`, `internal/storage/`, `pkg/kv/` or a kv consumer with store tests, `app/pipeline/`, the ClickHouse sinks or `integration/` | the above, plus the integration tests the change can reach |
 | … that touches `chart/` or `versions.env` | the above, plus `helm lint` or the boot smoke |
 | PR into `main`, push to `main`, full run on `dev` | everything: unit tests under `-race` with coverage, Postgres/Dragonfly and ClickHouse integration tests, fuzzing, the allocation gate, govulncheck, trivy, CodeQL |
 | weekly schedule on `main` | the security scans |
@@ -88,7 +88,7 @@ Configuration: the `DEV_FIXER_RELAY_KEY` secret (a relay key dedicated to the fi
 
 Every day `.github/workflows/review-dev.yml` reviews the code that changed on `dev` since the `ai-reviewed` tag (or, before the first run, since the latest release). The schedule only dispatches the workflow on `dev`, so the review runs in dev's context.
 
-- `plan` splits the range into units with `scripts/review-units.sh`: one per area (a Go package; the `auth`, `sdk`, `jobq` and `secret` modules as one each; `migrations/`, `.github/` and `chart/`), large areas split by file, and one approach unit per PR that touched reviewed code.
+- `plan` splits the range into units with `scripts/review-units.sh`: one per area (a Go package; the `auth`, `sdk` and `secret` modules as one each; `migrations/`, `.github/` and `chart/`), large areas split by file, and one approach unit per PR that touched reviewed code.
 - `review` runs one unit per matrix job through `scripts/review-run.sh`: a bare `claude -p` with only Read and read-only Bash, no GitHub token, and a final answer validated against `scripts/review-schema.json`. Area units get the changed files, the area's diff and the PRs' descriptions; approach units judge one PR's approach (`fine` unless an alternative wins on a named, concrete criterion). Then `cross` makes one pass over the interactions between areas.
 - `report` (`scripts/review-report.sh`) files the issues. A high- or medium-severity finding with at least medium confidence, or one that needs a design call (`needs-decision`), gets an issue labelled `ai-review` plus `severity:<level>`. If an open `ai-review` issue already covers the same file and kind, it gets a comment instead. Everything else goes into one digest issue per run, along with the approach verdicts and the units that didn't complete. The tag moves only when every unit completed.
 

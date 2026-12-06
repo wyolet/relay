@@ -94,7 +94,7 @@ type EventQuery struct {
 	PrincipalID   []string
 	ModelID       []string
 	HostID        []string
-	Source        []string // "pipeline" | "proxy" | "ws" | "batch" | "count" | "otlp"
+	Source        []string // "pipeline" | "proxy" | "ws" | "count" | "otlp"
 	FinishReason  []string
 	ErrorKind     []string
 	Refusal       []string

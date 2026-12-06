@@ -2,7 +2,6 @@ package inference
 
 import (
 	"context"
-	"errors"
 	"log/slog"
 	"net/http"
 	"time"
@@ -103,43 +102,6 @@ func wsReadLimit(maxBody int64) int64 {
 		maxBody = httpmw.DefaultMaxRequestBytes
 	}
 	return maxBody + wsFrameEnvelopeBytes
-}
-
-// Recheck resolves a credential admitted earlier (the submitter of a queued batch item) against the current plans: a key by the hash it presented, a token by its user's version, its expiry, the revoked set and the project it acts in. laneID is the account the submission switched into, empty for the credential's default. The error says why it no longer authenticates; the caller ladder's own refusal (a disabled team among them) is the caller's to check.
-func (a *Auth) Recheck(keyHash, userID, projectID, jti string, tokenVer int, tokenExp int64, laneID string, now time.Time) (*Principal, error) {
-	root := a.root()
-	if root == nil {
-		return nil, errors.New("plans not loaded")
-	}
-	if keyHash != "" {
-		kp := root.Keys.Lookup(keyHash, now)
-		if kp == nil {
-			return nil, errors.New("api key no longer valid")
-		}
-		p, refused := keyPrincipalIn(root, kp, keyHash, laneID)
-		if refused != nil {
-			return nil, refused
-		}
-		return p, nil
-	}
-	up := root.Users.Lookup(userID)
-	cp, refused := root.TokenLane(userID, projectID, laneID)
-	switch {
-	case tokenExp > 0 && tokenExp <= now.Unix():
-		return nil, errors.New("token expired")
-	case up == nil || up.TokenVersion != tokenVer:
-		return nil, errors.New(msgTokenRevoked)
-	case a.Revoked.Revoked(jti, now):
-		return nil, errors.New("token revoked")
-	case refused != nil:
-		return nil, refused
-	default:
-		return &Principal{
-			UserID: userID, ProjectID: cp.Project().ID(), TeamID: cp.Team().ID(),
-			CredentialKind: CredentialToken, CredentialID: jti, TokenExp: tokenExp, TokenVer: tokenVer,
-			Caller: cp, SwitchedLaneID: laneID,
-		}, nil
-	}
 }
 
 // reauthenticate resolves an admitted principal's credential again against the current plans, without the bearer: a key by the hash it presented, a token by the claims it verified to, each in the lane the upgrade switched into. Reports false after writing the response; a lane refusal is recorded against rec.

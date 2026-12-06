@@ -35,20 +35,16 @@ echo "Rule 4 & 5 — only the composition root (cmd/relay, internal/adapterspecs
 hits=$(grep -rnE '"github\.com/wyolet/relay/sdk/adapters/[^"]+"' app/ pkg/ internal/ cmd/ integration/ --include='*.go' | grep -vE '^(cmd/relay|internal/adapterspecs)/' || true)
 if [ -n "$hits" ]; then note "a vendor adapter imported outside the composition root (get it from internal/adapterspecs):"; echo "$hits"; else ok "clean"; fi
 
-echo "jobq purity — the jobq module imports nothing from app/, internal/, or sdk/:"
-hits=$(grep -rnE 'wyolet/relay/(app|internal|sdk)/' jobq/ --include='*.go' || true)
-if [ -n "$hits" ]; then note "jobq imports relay server code (must stay standalone):"; echo "$hits"; else ok "clean"; fi
-
-echo "auth purity — the auth module imports nothing from relay's root module, app/, internal/, pkg/, sdk/, or jobq/:"
+echo "auth purity — the auth module imports nothing from relay's root module, app/, internal/, pkg/, or sdk/:"
 hits=$(grep -rnE '"github\.com/wyolet/relay[/"]' auth/ --include='*.go' | grep -vE '"github\.com/wyolet/relay/auth[/"]' || true)
 if [ -n "$hits" ]; then note "auth imports relay code (must stay standalone):"; echo "$hits"; else ok "clean"; fi
 
-echo "secret purity — the secret module imports nothing from relay's root module, app/, internal/, pkg/, sdk/, jobq/, or auth/:"
+echo "secret purity — the secret module imports nothing from relay's root module, app/, internal/, pkg/, sdk/, or auth/:"
 hits=$(grep -rnE '"github\.com/wyolet/relay[/"]' secret/ --include='*.go' | grep -vE '"github\.com/wyolet/relay/secret[/"]' || true)
 if [ -n "$hits" ]; then note "secret imports relay code (must stay standalone):"; echo "$hits"; else ok "clean"; fi
 
-echo "secret consumers — auth/, sdk/ and jobq/ import nothing from the secret module:"
-hits=$(grep -rnE '"github\.com/wyolet/relay/secret[/"]' auth/ sdk/ jobq/ --include='*.go' || true)
+echo "secret consumers — auth/ and sdk/ import nothing from the secret module:"
+hits=$(grep -rnE '"github\.com/wyolet/relay/secret[/"]' auth/ sdk/ --include='*.go' || true)
 if [ -n "$hits" ]; then note "a standalone module imports the secret module (only relay depends on it):"; echo "$hits"; else ok "clean"; fi
 
 echo "license boundary — app/ never imports the verifier (it receives app/license.Checker):"

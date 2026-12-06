@@ -107,7 +107,7 @@ func TestEmitter_FansOutToEverySink(t *testing.T) {
 		{RequestID: "r1", Source: "pipeline", Status: 200, DurationMs: 42, Upstream: &UpstreamTiming{Start: 3, ResponseStart: 7, ResponseEnd: 9},
 			Tokens: map[string]int64{"input": 5}, CostNanos: &cost, Tags: map[string]string{"k": "v"}},
 		{RequestID: "r2", Source: "proxy", Status: 429, ErrorKind: "upstream_error", ErrorMessage: "upstream returned 429", Upstream: &UpstreamTiming{Start: 2}},
-		{RequestID: "r3", Source: "batch", Status: 502, ErrorKind: "upstream_error", Upstream: &UpstreamTiming{Start: 1}},
+		{RequestID: "r3", Source: "ws", Status: 502, ErrorKind: "upstream_error", Upstream: &UpstreamTiming{Start: 1}},
 	}
 	failing, batching, single := parkedSink(), openSink(), openSink()
 	failing.err = errors.New("sink down")

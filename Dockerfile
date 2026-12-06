@@ -58,11 +58,10 @@ FROM golang:1.27-alpine@sha256:eb61c3873c97416fff0116553fff65d67a3549f72e11d9758
 WORKDIR /src
 # Copy the workspace + every locally-replaced module's go.mod/go.sum before
 # download so the module-cache layer stays warm across source edits. go.mod
-# replaces ./sdk, ./jobq, ./auth and ./secret, so their manifests must exist for `go mod download`.
+# replaces ./sdk, ./auth and ./secret, so their manifests must exist for `go mod download`.
 COPY go.work go.work.sum ./
 COPY go.mod go.sum ./
 COPY sdk/go.mod sdk/go.sum ./sdk/
-COPY jobq/go.mod jobq/go.sum ./jobq/
 COPY auth/go.mod auth/go.sum ./auth/
 COPY secret/go.mod secret/go.sum ./secret/
 # GO_CACHE_MOUNTS=0 (published images, see docker-bake.hcl) skips the cache
