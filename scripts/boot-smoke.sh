@@ -65,7 +65,6 @@ RELAY_ADMIN_TOKEN=$admin_token \
 RELAY_ADMIN_PASSWORD=$(openssl rand -hex 16) \
 RELAY_CATALOG_VERSION=$CATALOG_VERSION \
 RELAY_EVENTLOG_DIR=$work \
-RELAY_BATCH_PAYLOAD_DIR=$work/batch \
   "$work/relay" >"$work/relay.log" 2>&1 &
 pid=$!
 

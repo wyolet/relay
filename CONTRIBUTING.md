@@ -48,7 +48,7 @@ The ClickHouse sink tests run only when `RELAY_TEST_CH_DSN` names a server; test
 
 `make smoke-mock` replays recorded OpenAI fixtures through relay against a local spec-mock-openai server; `RELAY_MOCK_BASE_URL` (e.g. `http://localhost:5180`) must be set or the target exits immediately with an error.
 
-The repo is a **multi-module monorepo**: the server module (`github.com/wyolet/relay`) plus four standalone modules it depends on — the public, vendorable SDK (`github.com/wyolet/relay/sdk`), the job engine (`github.com/wyolet/relay/jobq`), the general-purpose auth primitives (`github.com/wyolet/relay/auth`), and the secret references and encryption primitives (`github.com/wyolet/relay/secret`). A repo-root `go.work` wires them for local dev. The dependency direction is **server → module, never the reverse**: the standalone modules import nothing from the server module.
+The repo is a **multi-module monorepo**: the server module (`github.com/wyolet/relay`) plus three standalone modules it depends on — the public, vendorable SDK (`github.com/wyolet/relay/sdk`), the general-purpose auth primitives (`github.com/wyolet/relay/auth`), and the secret references and encryption primitives (`github.com/wyolet/relay/secret`). A repo-root `go.work` wires them for local dev. The dependency direction is **server → module, never the reverse**: the standalone modules import nothing from the server module.
 
 ## Repository layout
 
@@ -112,7 +112,7 @@ A column added to the usage or payload tables (ClickHouse or Postgres) must carr
 
 ## Branches, CI & releases
 
-`dev` collects the work for the next release; `main` holds released code. Open PRs against `dev`; they're squash-merged and run lint, the build and the unit tests, plus the integration tests when they touch storage, kv, migrations, the pipeline or jobq. The full suite runs on PRs into `main`, on `main` itself, and every three hours on `dev`. A `vX.Y.Z` tag on `main` publishes the images to Docker Hub and GHCR and the Helm chart to `oci://ghcr.io/wyolet/charts/relay`.
+`dev` collects the work for the next release; `main` holds released code. Open PRs against `dev`; they're squash-merged and run lint, the build and the unit tests, plus the integration tests when they touch storage, kv, migrations or the pipeline. The full suite runs on PRs into `main`, on `main` itself, and every three hours on `dev`. A `vX.Y.Z` tag on `main` publishes the images to Docker Hub and GHCR and the Helm chart to `oci://ghcr.io/wyolet/charts/relay`.
 
 The tiers, the scheduled run, what to do when it fails, releasing, hotfixes, the pinned UI and catalog, and the branch rules are in [`.claude/ci.md`](.claude/ci.md).
 

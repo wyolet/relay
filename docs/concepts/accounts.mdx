@@ -98,7 +98,7 @@ A key may switch into exactly the accounts it could be saved in (the table above
 {"error": {"type": "invalid_request_error", "code": "account_not_held", "refusal": "model_not_allowed", "message": "account_not_held: no account acme-ml held by user:<id>"}}
 ```
 
-A WebSocket connection keeps the lane it opened in for every frame, and a [batch](/batch) submitted in a switched lane runs each item in that lane. The usage event of every request records the lane in `lane_account_id`; see [Usage](/concepts/usage).
+A WebSocket connection keeps the lane it opened in for every frame. The usage event of every request records the lane in `lane_account_id`; see [Usage](/concepts/usage).
 
 ## Payload logging
 

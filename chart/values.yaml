@@ -63,9 +63,6 @@ relay:
   healthzDeadlineMs: "500"
   # -- Writable dir for the ClickHouse WAL segments (emptyDir-backed).
   eventlogDir: /var/lib/relay/eventlog
-  # -- Writable dir for the batch payload store (emptyDir-backed; readOnlyRootFs
-  # makes the relative default uncreatable).
-  batchPayloadDir: /var/lib/relay/batch-payloads
   # -- Dir that settings-configmap.yaml is mounted into; relay seeds each
   # <section>.yaml here on first boot (seed-if-absent). Runtime PUT /settings
   # stays authoritative once a section exists.
@@ -215,7 +212,7 @@ auth:
     password: ""
     # -- Where the User YAML is mounted + RELAY_CONFIG_DIR points. Under the
     # writable state emptyDir so the subPath mountpoint is creatable under
-    # readOnlyRootFilesystem (a sibling of eventlog/batch-payloads, not walked).
+    # readOnlyRootFilesystem (a sibling of eventlog, not walked).
     configDir: /var/lib/relay/users
 
 # ----------------------------------------------------------------------------

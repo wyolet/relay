@@ -40,7 +40,7 @@ Buckets run from 100 µs to 500 ms. The value depends on your deployment: the ro
 
 ## Request flow
 
-All are labelled by `source`, the runner that handled the request: `pipeline` (normal mode), `proxy`, `ws` (a WebSocket frame), `batch` or `count` (a count-tokens request).
+All are labelled by `source`, the runner that handled the request: `pipeline` (normal mode), `proxy`, `ws` (a WebSocket frame) or `count` (a count-tokens request).
 
 | Metric | Type | Labels | What it answers |
 | --- | --- | --- | --- |
@@ -49,7 +49,7 @@ All are labelled by `source`, the runner that handled the request: `pipeline` (n
 | `relay_overhead_seconds` | histogram | `source` | Relay's own time; see [above](#measuring-relay-overhead). Buckets 100 µs to 500 ms. |
 | `relay_admission_seconds` | histogram | `source` | Time from the start of dispatch to the upstream handoff of the attempt that succeeded: routing, rate-limit reservation, key selection, and earlier failed attempts. Observed only when an upstream was reached. Buckets 100 µs to 250 ms. |
 | `relay_post_flight_seconds` | histogram | _(none)_ | Duration of the background work after each response: token extraction, usage, payload and metric recording, rate-limit and host-health commits. It never delays the response. |
-| `relay_inflight_requests` | gauge | `source` | Requests currently open. A streamed request counts until its body closes. Batch items are not counted. |
+| `relay_inflight_requests` | gauge | `source` | Requests currently open. A streamed request counts until its body closes. |
 | `relay_inflight_limit` | gauge | _(none)_ | The per-pod in-flight hard cap, `RELAY_MAX_INFLIGHT` (default derived from `GOMEMLIMIT`, see [Configuration](/configuration#request-handling)). |
 | `relay_inflight_adaptive_limit` | gauge | _(none)_ | The in-flight limit requests are shed at: the hard cap, lowered while the process is CPU-saturated (see `RELAY_INFLIGHT_SCHED_P99`). Equal to `relay_inflight_limit` when the adaptive limit is off. |
 | `relay_process_cpu_share` | gauge | _(none)_ | Process CPU time (user and system) over the last 100 ms window as a share of `GOMAXPROCS`; at `0.9` or above the window counts as overloaded. `0` when the adaptive limit is off. |

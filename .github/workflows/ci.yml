@@ -110,7 +110,6 @@ jobs:
           set -a; . ./build.env; set +a
           go build ./...
           (cd sdk && go build ./...)
-          (cd jobq && go build ./...)
           (cd auth && go build ./...)
           (cd secret && go build ./...)
 

@@ -25,7 +25,7 @@ import (
 type Event struct {
 	// Identity / trace
 	RequestID string    `json:"request_id" doc:"Request id."`
-	Source    string    `json:"source"     enum:"pipeline,proxy,ws,batch,count,otlp" doc:"Which path served the request: pipeline (relay-routed), proxy (caller's own upstream credential), ws (WebSocket), batch, count (token counting), or otlp (reported by a client)."` // "pipeline" | "proxy" | "ws" | "batch" | "count" | "otlp"
+	Source    string    `json:"source"     enum:"pipeline,proxy,ws,count,otlp" doc:"Which path served the request: pipeline (relay-routed), proxy (caller's own upstream credential), ws (WebSocket), count (token counting), or otlp (reported by a client)."` // "pipeline" | "proxy" | "ws" | "count" | "otlp"
 	Timestamp time.Time `json:"ts"         doc:"When the request started."`
 
 	// Outcome

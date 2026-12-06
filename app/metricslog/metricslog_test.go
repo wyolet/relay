@@ -103,7 +103,7 @@ func TestRequestFlowMetrics(t *testing.T) {
 
 // PreFlight raises the inflight gauge and arms the Metadata note; Collect
 // lowers it only when the note is present — a request that never ran
-// pre-flight (batch) must not drive the gauge negative.
+// pre-flight must not drive the gauge negative.
 func TestInflightPairing(t *testing.T) {
 	h := New()
 	gauge := metrics.InflightRequests.WithLabelValues("pipeline")

@@ -2,8 +2,8 @@
 // It owns no metrics of its own — it reads the per-request lifecycle
 // Context + outcome and forwards them to the one-liner emitters in
 // pkg/metrics. Registering it is the entire wiring for the request-flow
-// metrics (Q1–Q2, Q5); no runner (pipeline/proxy/ws/
-// batch) changes, because every runner already feeds the lifecycle spine.
+// metrics (Q1–Q2, Q5); no runner (pipeline/proxy/ws)
+// changes, because every runner already feeds the lifecycle spine.
 //
 // It registers on four seams: pre-flight (inflight gauge up), the
 // post-flight Hook (request-flow histograms for buffered requests), a
@@ -27,7 +27,7 @@ import (
 
 // inflightKey marks (in lc.Metadata, the documented cross-hook channel)
 // that THIS request incremented the inflight gauge. The decrement is
-// gated on it so a runner that never ran pre-flight (batch today) can't
+// gated on it so a runner that never ran pre-flight can't
 // drive the gauge negative.
 const inflightKey = "metrics.inflight"
 

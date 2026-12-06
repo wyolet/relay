@@ -38,9 +38,6 @@ error.log
 # symbol MCP plugin local index cache
 .symbol/
 
-# Local batch payload store (jobq FileStore default dir)
-relay-batch-payloads/
-
 # stray go-build artifacts of cmd/*
 /modelsdev-import
 /catalog-embed
