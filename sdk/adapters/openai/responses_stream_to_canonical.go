@@ -18,10 +18,7 @@ func (ResponsesTranslator) NewToCanonicalStream() func(chunk []byte) ([]byte, er
 // responsesToCanonicalStream converts Responses SSE events to canonical SSE frames.
 // The Responses stream already uses item-based events closely aligned with canonical.
 type responsesToCanonicalStream struct {
-	responseID string
-	model      string
-	created    int64
-	started    bool
+	started bool
 	// reasoningSummary accumulates streamed reasoning-summary text per reasoning
 	// item id, so the item's terminal output_item.done (which arrives with an
 	// empty summary on gpt-5.5) can be backfilled with what was streamed.
@@ -56,19 +53,17 @@ func (s *responsesToCanonicalStream) translateEvent(event, data []byte) ([]byte,
 		if err := json.Unmarshal(data, &ev); err != nil {
 			return nil, fmt.Errorf("responses stream: created event: %w", err)
 		}
+		if s.started {
+			return nil, nil
+		}
+		s.started = true
+		var created v1.GenerationCreatedEvent
 		if ev.Response != nil {
-			s.responseID = ev.Response.ID
-			s.model = ev.Response.Model
-			s.created = ev.Response.CreatedAt
+			created.ID = ev.Response.ID
+			created.Model = ev.Response.Model
 		}
-		if !s.started {
-			s.started = true
-			createdData, _ := json.Marshal(v1.GenerationCreatedEvent{
-				ID:    s.responseID,
-				Model: s.model,
-			})
-			frames = append(frames, v1.SSEFrame{Event: v1.EventGenerationCreated, Data: createdData})
-		}
+		createdData, _ := json.Marshal(created)
+		frames = append(frames, v1.SSEFrame{Event: v1.EventGenerationCreated, Data: createdData})
 
 	case ResponsesEventInProgress:
 		// canonical: response.in_progress dropped — a status snapshot carrying
@@ -124,26 +119,14 @@ func (s *responsesToCanonicalStream) translateEvent(event, data []byte) ([]byte,
 		if err := json.Unmarshal(data, &ev); err != nil {
 			return nil, fmt.Errorf("responses stream: output_text.delta: %w", err)
 		}
-		deltaData, _ := json.Marshal(v1.ItemDeltaEvent{
-			ItemID: ev.ItemID,
-			Index:  ev.OutputIndex,
-			Kind:   v1.DeltaKindText,
-			Delta:  ev.Delta,
-		})
-		frames = append(frames, v1.SSEFrame{Event: v1.EventItemDelta, Data: deltaData})
+		frames = append(frames, canonicalDeltaFrame(ev.ItemID, ev.OutputIndex, v1.DeltaKindText, ev.Delta))
 
 	case ResponsesEventFunctionCallArgumentsDelta:
 		var ev ResponsesFunctionCallArgumentsDeltaEvent
 		if err := json.Unmarshal(data, &ev); err != nil {
 			return nil, fmt.Errorf("responses stream: function_call_arguments.delta: %w", err)
 		}
-		deltaData, _ := json.Marshal(v1.ItemDeltaEvent{
-			ItemID: ev.ItemID,
-			Index:  ev.OutputIndex,
-			Kind:   v1.DeltaKindArguments,
-			Delta:  ev.Delta,
-		})
-		frames = append(frames, v1.SSEFrame{Event: v1.EventItemDelta, Data: deltaData})
+		frames = append(frames, canonicalDeltaFrame(ev.ItemID, ev.OutputIndex, v1.DeltaKindArguments, ev.Delta))
 
 	// Canonical arguments of a custom call are {"input":"<text>"}, so the freeform deltas stream as the escaped body of that string.
 	case ResponsesEventCustomToolCallInputDelta:
@@ -160,13 +143,7 @@ func (s *responsesToCanonicalStream) translateEvent(event, data []byte) ([]byte,
 			s.customInputOpen[ev.ItemID] = struct{}{}
 			delta = `{"` + responsesCustomInputArg + `":"` + delta
 		}
-		deltaData, _ := json.Marshal(v1.ItemDeltaEvent{
-			ItemID: ev.ItemID,
-			Index:  ev.OutputIndex,
-			Kind:   v1.DeltaKindArguments,
-			Delta:  delta,
-		})
-		frames = append(frames, v1.SSEFrame{Event: v1.EventItemDelta, Data: deltaData})
+		frames = append(frames, canonicalDeltaFrame(ev.ItemID, ev.OutputIndex, v1.DeltaKindArguments, delta))
 
 	case ResponsesEventCustomToolCallInputDone:
 		var ev ResponsesCustomToolCallInputDoneEvent
@@ -180,26 +157,14 @@ func (s *responsesToCanonicalStream) translateEvent(event, data []byte) ([]byte,
 			args, _ := json.Marshal(map[string]string{responsesCustomInputArg: ev.Input})
 			delta = string(args)
 		}
-		deltaData, _ := json.Marshal(v1.ItemDeltaEvent{
-			ItemID: ev.ItemID,
-			Index:  ev.OutputIndex,
-			Kind:   v1.DeltaKindArguments,
-			Delta:  delta,
-		})
-		frames = append(frames, v1.SSEFrame{Event: v1.EventItemDelta, Data: deltaData})
+		frames = append(frames, canonicalDeltaFrame(ev.ItemID, ev.OutputIndex, v1.DeltaKindArguments, delta))
 
 	case ResponsesEventReasoningTextDelta:
 		var ev ResponsesReasoningTextDeltaEvent
 		if err := json.Unmarshal(data, &ev); err != nil {
 			return nil, fmt.Errorf("responses stream: reasoning_text.delta: %w", err)
 		}
-		deltaData, _ := json.Marshal(v1.ItemDeltaEvent{
-			ItemID: ev.ItemID,
-			Index:  ev.OutputIndex,
-			Kind:   v1.DeltaKindReasoning,
-			Delta:  ev.Delta,
-		})
-		frames = append(frames, v1.SSEFrame{Event: v1.EventItemDelta, Data: deltaData})
+		frames = append(frames, canonicalDeltaFrame(ev.ItemID, ev.OutputIndex, v1.DeltaKindReasoning, ev.Delta))
 
 	// Reasoning summary deltas are the ONLY reasoning text a summary-mode model
 	// streams as plaintext (raw reasoning_text is encrypted on gpt-5.5). Map them
@@ -214,13 +179,7 @@ func (s *responsesToCanonicalStream) translateEvent(event, data []byte) ([]byte,
 			s.reasoningSummary = map[string][]byte{}
 		}
 		s.reasoningSummary[ev.ItemID] = append(s.reasoningSummary[ev.ItemID], ev.Delta...)
-		deltaData, _ := json.Marshal(v1.ItemDeltaEvent{
-			ItemID: ev.ItemID,
-			Index:  ev.OutputIndex,
-			Kind:   v1.DeltaKindReasoning,
-			Delta:  ev.Delta,
-		})
-		frames = append(frames, v1.SSEFrame{Event: v1.EventItemDelta, Data: deltaData})
+		frames = append(frames, canonicalDeltaFrame(ev.ItemID, ev.OutputIndex, v1.DeltaKindReasoning, ev.Delta))
 
 	// R-2: refusal deltas map to text deltas (canonical rule 9: refusal is text +
 	// finish_reason, not a separate item type).
@@ -229,13 +188,7 @@ func (s *responsesToCanonicalStream) translateEvent(event, data []byte) ([]byte,
 		if err := json.Unmarshal(data, &ev); err != nil {
 			return nil, fmt.Errorf("responses stream: refusal.delta: %w", err)
 		}
-		deltaData, _ := json.Marshal(v1.ItemDeltaEvent{
-			ItemID: ev.ItemID,
-			Index:  ev.OutputIndex,
-			Kind:   v1.DeltaKindText,
-			Delta:  ev.Delta,
-		})
-		frames = append(frames, v1.SSEFrame{Event: v1.EventItemDelta, Data: deltaData})
+		frames = append(frames, canonicalDeltaFrame(ev.ItemID, ev.OutputIndex, v1.DeltaKindText, ev.Delta))
 
 	case ResponsesEventRefusalDone:
 		// The done event carries no new content — the refusal text was streamed
@@ -252,42 +205,31 @@ func (s *responsesToCanonicalStream) translateEvent(event, data []byte) ([]byte,
 		}
 		frames = append(frames, frame)
 
-	case ResponsesEventCompleted, ResponsesEventIncomplete:
+	case ResponsesEventCompleted, ResponsesEventIncomplete, ResponsesEventFailed:
+		failed := string(event) == ResponsesEventFailed
 		resp, err := parseStreamTerminalResponse(data)
 		if err != nil {
-			return nil, fmt.Errorf("responses stream: %s: %w", event, err)
-		}
-		cr := responsesResponseToCanonical(resp)
-		completedData, _ := json.Marshal(v1.GenerationCompletedEvent{
-			ID:                cr.ID,
-			Status:            cr.Status,
-			FinishReason:      cr.FinishReason,
-			Usage:             cr.Usage,
-			IncompleteDetails: cr.IncompleteDetails,
-			ServiceTier:       cr.ServiceTier,
-		})
-		frames = append(frames, v1.SSEFrame{Event: v1.EventGenerationCompleted, Data: completedData})
-
-	// R-2: response.failed means the generation terminated with an error; emit
-	// generation.completed with StatusFailed so the consumer isn't left hanging.
-	case ResponsesEventFailed:
-		resp, err := parseStreamTerminalResponse(data)
-		if err != nil {
-			// An unparseable failure still ends the stream as a failure, not a skipped frame.
+			if !failed {
+				return nil, fmt.Errorf("responses stream: %s: %w", event, err)
+			}
+			// An unparseable failure still ends the stream.
 			errData, _ := json.Marshal(v1.ErrorEvent{Code: "response_failed", Message: "response failed"})
 			frames = append(frames, v1.SSEFrame{Event: v1.EventError, Data: errData})
 			break
 		}
 		cr := responsesResponseToCanonical(resp)
-		// The upstream error is the failure's terminal frame: canonical error ends the stream, so no generation.completed follows it.
-		if cr.Error != nil {
-			errData, _ := json.Marshal(v1.ErrorEvent{Code: cr.Error.Code, Message: cr.Error.Message})
-			frames = append(frames, v1.SSEFrame{Event: v1.EventError, Data: errData})
-			break
+		if failed {
+			// A canonical error is terminal, so no generation.completed follows it.
+			if cr.Error != nil {
+				errData, _ := json.Marshal(v1.ErrorEvent{Code: cr.Error.Code, Message: cr.Error.Message})
+				frames = append(frames, v1.SSEFrame{Event: v1.EventError, Data: errData})
+				break
+			}
+			cr.Status = v1.StatusFailed
 		}
 		completedData, _ := json.Marshal(v1.GenerationCompletedEvent{
 			ID:                cr.ID,
-			Status:            v1.StatusFailed,
+			Status:            cr.Status,
 			FinishReason:      cr.FinishReason,
 			Usage:             cr.Usage,
 			IncompleteDetails: cr.IncompleteDetails,
@@ -333,4 +275,7 @@ func (s *responsesToCanonicalStream) translateEvent(event, data []byte) ([]byte,
 	return marshalCanonicalFrames(frames), nil
 }
 
-// --- canonical → Responses stream ---
+func canonicalDeltaFrame(itemID string, index int, kind v1.DeltaKind, delta string) v1.SSEFrame {
+	data, _ := json.Marshal(v1.ItemDeltaEvent{ItemID: itemID, Index: index, Kind: kind, Delta: delta})
+	return v1.SSEFrame{Event: v1.EventItemDelta, Data: data}
+}

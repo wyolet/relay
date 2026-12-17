@@ -94,7 +94,7 @@ func (s *anthropicToCanonicalStream) handleContentBlockStart(data []byte) ([]byt
 		started.ProviderData = b.redacted.ProviderData
 	}
 	startData, _ := json.Marshal(started)
-	return marshalCanonFrames([]v1.SSEFrame{{Event: v1.EventItemStarted, Data: startData}}), nil
+	return (v1.SSEFrame{Event: v1.EventItemStarted, Data: startData}).Bytes(), nil
 }
 
 func (s *anthropicToCanonicalStream) handleContentBlockDelta(data []byte) ([]byte, error) {
@@ -150,7 +150,7 @@ func (s *anthropicToCanonicalStream) handleContentBlockDelta(data []byte) ([]byt
 		Kind:   kind,
 		Delta:  deltaText,
 	})
-	return marshalCanonFrames([]v1.SSEFrame{{Event: v1.EventItemDelta, Data: deltaData}}), nil
+	return (v1.SSEFrame{Event: v1.EventItemDelta, Data: deltaData}).Bytes(), nil
 }
 
 func (s *anthropicToCanonicalStream) handleContentBlockStop(_ []byte) ([]byte, error) {
@@ -209,7 +209,7 @@ func (s *anthropicToCanonicalStream) handleContentBlockStop(_ []byte) ([]byte, e
 		Index:  b.outputIndex,
 		Item:   completedItem,
 	})
-	return marshalCanonFrames([]v1.SSEFrame{{Event: v1.EventItemCompleted, Data: completedData}}), nil
+	return (v1.SSEFrame{Event: v1.EventItemCompleted, Data: completedData}).Bytes(), nil
 }
 
 // functionCallStatus reports the terminal status for a streamed function

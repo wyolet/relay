@@ -1,6 +1,7 @@
 package openai
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 
@@ -40,37 +41,30 @@ func (s *canonicalToResponsesStream) itemDoneFrames(data []byte) ([]ResponsesSSE
 	}
 
 	var frames []ResponsesSSEFrame
+	var item ResponsesItem
 
 	switch st.itemType {
 	case v1.ItemTypeMessage:
 		text := string(st.textBuf)
 		finalPart := &ResponsesOutputTextPart{Text: text}
-		textDoneData, _ := json.Marshal(ResponsesOutputTextDoneEvent{
+		frames = append(frames, responsesFrame(ResponsesEventOutputTextDone, ResponsesOutputTextDoneEvent{
 			ItemID:       itemID,
 			OutputIndex:  st.outputIndex,
 			ContentIndex: 0,
 			Text:         text,
-		})
-		frames = append(frames, ResponsesSSEFrame{Event: ResponsesEventOutputTextDone, Data: textDoneData})
-		partDoneData, _ := json.Marshal(ResponsesContentPartDoneEvent{
+		}))
+		frames = append(frames, responsesFrame(ResponsesEventContentPartDone, ResponsesContentPartDoneEvent{
 			ItemID:       itemID,
 			OutputIndex:  st.outputIndex,
 			ContentIndex: 0,
 			Part:         finalPart,
-		})
-		frames = append(frames, ResponsesSSEFrame{Event: ResponsesEventContentPartDone, Data: partDoneData})
-		finalMsg := &ResponsesMessage{
+		}))
+		item = &ResponsesMessage{
 			ID:      itemID,
 			Role:    ResponsesRoleAssistant,
 			Status:  done.Status,
 			Content: []ResponsesPart{finalPart},
 		}
-		itemDoneData, _ := json.Marshal(ResponsesOutputItemDoneEvent{
-			OutputIndex: st.outputIndex,
-			Item:        finalMsg,
-		})
-		frames = append(frames, ResponsesSSEFrame{Event: ResponsesEventOutputItemDone, Data: itemDoneData})
-		s.closedItems = append(s.closedItems, finalMsg)
 
 	case v1.ItemTypeFunctionCall:
 		// R-3: patch callID and name from the completed item payload if available,
@@ -83,78 +77,54 @@ func (s *canonicalToResponsesStream) itemDoneFrames(data []byte) ([]ResponsesSSE
 			Name      string `json:"name"`
 			Arguments string `json:"arguments"`
 		}
-		if len(evHeader.Item) > 0 {
-			if json.Unmarshal(evHeader.Item, &fcProbe) == nil {
-				if fcProbe.CallID != "" {
-					callID = fcProbe.CallID
-				}
-				if fcProbe.Name != "" {
-					name = fcProbe.Name
-				}
-				if fcProbe.Arguments != "" {
-					args = fcProbe.Arguments
-				}
-			}
+		if len(evHeader.Item) > 0 && json.Unmarshal(evHeader.Item, &fcProbe) == nil {
+			callID = cmp.Or(fcProbe.CallID, callID)
+			name = cmp.Or(fcProbe.Name, name)
+			args = cmp.Or(fcProbe.Arguments, args)
 		}
 		if st.custom {
 			input := responsesCustomToolInput(args)
-			deltaData, _ := json.Marshal(ResponsesCustomToolCallInputDeltaEvent{
+			frames = append(frames, responsesFrame(ResponsesEventCustomToolCallInputDelta, ResponsesCustomToolCallInputDeltaEvent{
 				ItemID:      itemID,
 				OutputIndex: st.outputIndex,
 				Delta:       input,
-			})
-			frames = append(frames, ResponsesSSEFrame{Event: ResponsesEventCustomToolCallInputDelta, Data: deltaData})
-			doneData, _ := json.Marshal(ResponsesCustomToolCallInputDoneEvent{
+			}))
+			frames = append(frames, responsesFrame(ResponsesEventCustomToolCallInputDone, ResponsesCustomToolCallInputDoneEvent{
 				ItemID:      itemID,
 				OutputIndex: st.outputIndex,
 				Input:       input,
-			})
-			frames = append(frames, ResponsesSSEFrame{Event: ResponsesEventCustomToolCallInputDone, Data: doneData})
-			finalCall := &ResponsesCustomToolCall{
+			}))
+			item = &ResponsesCustomToolCall{
 				ID:     itemID,
 				CallID: callID,
 				Name:   name,
 				Input:  input,
 				Status: done.Status,
 			}
-			itemDoneData, _ := json.Marshal(ResponsesOutputItemDoneEvent{
-				OutputIndex: st.outputIndex,
-				Item:        finalCall,
-			})
-			frames = append(frames, ResponsesSSEFrame{Event: ResponsesEventOutputItemDone, Data: itemDoneData})
-			s.closedItems = append(s.closedItems, finalCall)
 			break
 		}
-		argsDoneData, _ := json.Marshal(ResponsesFunctionCallArgumentsDoneEvent{
+		frames = append(frames, responsesFrame(ResponsesEventFunctionCallArgumentsDone, ResponsesFunctionCallArgumentsDoneEvent{
 			ItemID:      itemID,
 			OutputIndex: st.outputIndex,
 			CallID:      callID,
 			Arguments:   args,
-		})
-		frames = append(frames, ResponsesSSEFrame{Event: ResponsesEventFunctionCallArgumentsDone, Data: argsDoneData})
-		finalFC := &ResponsesFunctionCall{
+		}))
+		item = &ResponsesFunctionCall{
 			ID:        itemID,
 			CallID:    callID,
 			Name:      name,
 			Arguments: args,
 			Status:    done.Status,
 		}
-		itemDoneData, _ := json.Marshal(ResponsesOutputItemDoneEvent{
-			OutputIndex: st.outputIndex,
-			Item:        finalFC,
-		})
-		frames = append(frames, ResponsesSSEFrame{Event: ResponsesEventOutputItemDone, Data: itemDoneData})
-		s.closedItems = append(s.closedItems, finalFC)
 
 	case v1.ItemTypeReasoning:
 		text := string(st.textBuf)
-		textDoneData, _ := json.Marshal(ResponsesReasoningTextDoneEvent{
+		frames = append(frames, responsesFrame(ResponsesEventReasoningTextDone, ResponsesReasoningTextDoneEvent{
 			ItemID:       itemID,
 			OutputIndex:  st.outputIndex,
 			ContentIndex: 0,
 			Text:         text,
-		})
-		frames = append(frames, ResponsesSSEFrame{Event: ResponsesEventReasoningTextDone, Data: textDoneData})
+		}))
 		finalR := &ResponsesReasoning{
 			ID:      itemID,
 			Status:  done.Status,
@@ -170,13 +140,12 @@ func (s *canonicalToResponsesStream) itemDoneFrames(data []byte) ([]ResponsesSSE
 		if json.Unmarshal(done.ProviderData, &pd) == nil {
 			finalR.EncryptedContent = pd.EncryptedContent
 		}
-		itemDoneData, _ := json.Marshal(ResponsesOutputItemDoneEvent{
-			OutputIndex: st.outputIndex,
-			Item:        finalR,
-		})
-		frames = append(frames, ResponsesSSEFrame{Event: ResponsesEventOutputItemDone, Data: itemDoneData})
-		s.closedItems = append(s.closedItems, finalR)
+		item = finalR
+	default:
+		return nil, nil
 	}
+	frames = append(frames, responsesFrame(ResponsesEventOutputItemDone, ResponsesOutputItemDoneEvent{OutputIndex: st.outputIndex, Item: item}))
+	s.closedItems = append(s.closedItems, item)
 
 	return frames, nil
 }

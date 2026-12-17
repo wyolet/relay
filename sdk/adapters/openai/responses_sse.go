@@ -1,9 +1,8 @@
 package openai
 
 import (
-	"bytes"
-
 	"github.com/wyolet/relay/sdk/internal/sse"
+	v1 "github.com/wyolet/relay/sdk/v1"
 )
 
 // ResponsesSSEFrame is one Responses API server-sent event ready for the wire:
@@ -18,16 +17,7 @@ type ResponsesSSEFrame struct {
 //
 //	event: <name>\ndata: <json>\n\n
 func (f ResponsesSSEFrame) Bytes() []byte {
-	var b bytes.Buffer
-	if f.Event != "" {
-		b.WriteString("event: ")
-		b.WriteString(f.Event)
-		b.WriteByte('\n')
-	}
-	b.WriteString("data: ")
-	b.Write(f.Data)
-	b.WriteString("\n\n")
-	return b.Bytes()
+	return v1.SSEFrame(f).Bytes()
 }
 
 // ParseResponsesSSEChunk extracts event and data from a raw SSE chunk (one frame,

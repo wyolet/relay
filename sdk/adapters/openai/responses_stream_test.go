@@ -305,3 +305,27 @@ func TestParseResponsesSSEChunk(t *testing.T) {
 		})
 	}
 }
+
+func TestResponsesFromCanonicalStream_SkipsUnknownItem(t *testing.T) {
+	frames := respStream(t, ResponsesTranslator{}.NewFromCanonicalStream(),
+		[]byte(": ping\n\n"),
+		canonicalChunk(v1.EventItemStarted, v1.ItemStartedEvent{ItemID: "other", ItemType: "future"}),
+		sseEvent(v1.EventItemCompleted, `{"item_id":"other","item":{}}`),
+		canonicalChunk(v1.EventGenerationCompleted, v1.GenerationCompletedEvent{Status: v1.StatusCompleted}),
+	)
+	if got := respEvents(frames); !slices.Equal(got, []string{ResponsesEventCompleted}) {
+		t.Fatalf("events = %v", got)
+	}
+	respJSONEq(t, respTerminal(t, frames[0].Data)["output"], `[]`)
+}
+
+func TestResponsesFromCanonicalStream_Refusal(t *testing.T) {
+	frames := respStream(t, ResponsesTranslator{}.NewFromCanonicalStream(),
+		canonicalChunk(v1.EventItemStarted, v1.ItemStartedEvent{ItemID: "msg", ItemType: v1.ItemTypeMessage, Index: 2}),
+		canonicalChunk(v1.EventItemDelta, v1.ItemDeltaEvent{ItemID: "msg", Kind: v1.DeltaKindText, Delta: "no"}),
+		sseEvent(v1.EventItemCompleted, `{"item_id":"msg","item":{"status":"completed"}}`),
+		canonicalChunk(v1.EventGenerationCompleted, v1.GenerationCompletedEvent{Status: v1.StatusCompleted, FinishReason: v1.FinishReasonRefusal}),
+	)
+	respJSONEq(t, respData(t, frames, ResponsesEventOutputTextDone), `{"type":"response.output_text.done","sequence_number":3,"item_id":"msg","output_index":2,"content_index":0,"text":"no"}`)
+	respJSONEq(t, respTerminal(t, respData(t, frames, ResponsesEventCompleted))["output"], `[{"type":"message","id":"msg","role":"assistant","status":"completed","content":[{"type":"refusal","refusal":"no"}]}]`)
+}
