@@ -25,7 +25,7 @@ func Render(docs []Document, schemaBase string) ([]byte, error) {
 	var buf bytes.Buffer
 	first := true
 	for _, d := range docs {
-		body := d.Payload()
+		kind, body := d.unpack()
 		if body == nil && d.User == nil {
 			continue
 		}
@@ -42,14 +42,14 @@ func Render(docs []Document, schemaBase string) ([]byte, error) {
 			buf.Write(out)
 			continue
 		}
-		buf.WriteString(SchemaRef(d.Kind(), schemaBase))
+		buf.WriteString(SchemaRef(kind, schemaBase))
 		enc := yaml.NewEncoder(&buf)
 		enc.SetIndent(2)
 		if err := enc.Encode(body); err != nil {
-			return nil, fmt.Errorf("manifest: render %s: %w", d.Kind(), err)
+			return nil, fmt.Errorf("manifest: render %s: %w", kind, err)
 		}
 		if err := enc.Close(); err != nil {
-			return nil, fmt.Errorf("manifest: render %s: %w", d.Kind(), err)
+			return nil, fmt.Errorf("manifest: render %s: %w", kind, err)
 		}
 	}
 	return buf.Bytes(), nil
@@ -65,7 +65,13 @@ func SchemaRef(kind, base string) string {
 // empty document. Render-side callers use it to rewrite owner references
 // from ids to names.
 func (d Document) Meta() *WireMeta {
-	switch v := d.Payload().(type) {
+	return PayloadMeta(d.Payload())
+}
+
+// PayloadMeta provides the same metadata to the renderer and the apply
+// planner, which already has the concrete DTO. It returns nil for other values.
+func PayloadMeta(payload any) *WireMeta {
+	switch v := payload.(type) {
 	case *ProviderDTO:
 		return &v.Metadata
 	case *HostDTO:
@@ -112,46 +118,6 @@ func (d Document) Meta() *WireMeta {
 // document is empty or of a kind that is never rendered (Setting's spec is a
 // raw node the settings store owns).
 func (d Document) Payload() any {
-	switch {
-	case d.Provider != nil:
-		return d.Provider
-	case d.Host != nil:
-		return d.Host
-	case d.Model != nil:
-		return d.Model
-	case d.HostKey != nil:
-		return d.HostKey
-	case d.Policy != nil:
-		return d.Policy
-	case d.Account != nil:
-		return d.Account
-	case d.Pool != nil:
-		return d.Pool
-	case d.Budget != nil:
-		return d.Budget
-	case d.RateLimit != nil:
-		return d.RateLimit
-	case d.Key != nil:
-		return d.Key
-	case d.Pricing != nil:
-		return d.Pricing
-	case d.HostBinding != nil:
-		return d.HostBinding
-	case d.Team != nil:
-		return d.Team
-	case d.Project != nil:
-		return d.Project
-	case d.ServiceAccount != nil:
-		return d.ServiceAccount
-	case d.Group != nil:
-		return d.Group
-	case d.Role != nil:
-		return d.Role
-	case d.RoleBinding != nil:
-		return d.RoleBinding
-	case d.Overlay != nil:
-		return d.Overlay
-	default:
-		return nil
-	}
+	_, payload := d.unpack()
+	return payload
 }
