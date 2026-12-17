@@ -2,6 +2,7 @@ package lifecycle
 
 import (
 	"io"
+	"sync"
 	"time"
 )
 
@@ -112,4 +113,29 @@ func (f *firstByteReader) Read(p []byte) (int, error) {
 		f.c.Timing.Upstream.ResponseEnd = f.c.sinceStart()
 	}
 	return n, err
+}
+
+// ResponseBody ties delivery timing and completion to the same close, even
+// if multiple callers close the result. Preserve the end time an inline
+// usage echo already sent. Bookkeeping time belongs to post-flight.
+func (c *Context) ResponseBody(src io.Reader, finish func() error) io.ReadCloser {
+	return &responseBody{Reader: c.FirstByteReader(src), lc: c, finish: finish}
+}
+
+type responseBody struct {
+	io.Reader
+	lc     *Context
+	once   sync.Once
+	finish func() error
+}
+
+func (b *responseBody) Close() (err error) {
+	b.once.Do(func() {
+		if b.lc != nil && b.lc.Timing.End == 0 {
+			b.lc.MarkEnd()
+		}
+		err = b.finish()
+		b.finish = nil
+	})
+	return err
 }

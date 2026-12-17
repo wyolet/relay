@@ -12,6 +12,7 @@ import (
 	"github.com/wyolet/relay/internal/config"
 	storagemod "github.com/wyolet/relay/internal/storage"
 	"github.com/wyolet/relay/jobq"
+	"github.com/wyolet/relay/pkg/lifecycle"
 )
 
 // subcommands maps each operator command to its runner; any other first argument starts the server.
@@ -104,7 +105,7 @@ func waitForStop(inferErr, ctrlErr, pprofErr <-chan error) int {
 	return exitCode
 }
 
-func shutdown(cfg *config.Config, ctrlSrv, inferSrv, pprofSrv *http.Server, cancelListener context.CancelFunc, batchQueue *jobq.Queue) {
+func shutdown(cfg *config.Config, ctrlSrv, inferSrv, pprofSrv *http.Server, cancelListener context.CancelFunc, batchQueue *jobq.Queue, registry *lifecycle.Registry) {
 	deadline := time.Duration(cfg.ShutdownDeadlineS) * time.Second
 	if deadline == 0 {
 		deadline = 15 * time.Second
@@ -123,4 +124,7 @@ func shutdown(cfg *config.Config, ctrlSrv, inferSrv, pprofSrv *http.Server, canc
 	// without this the process exits mid-handler and interrupted jobs sit
 	// `running` until the rescuer discards them (MaxAttempts=1).
 	batchQueue.Wait()
+	if err := registry.Drain(shutCtx); err != nil {
+		slog.Warn("relay: shutdown deadline reached before post-flight drained", "err", err)
+	}
 }

@@ -247,10 +247,10 @@ func (d Deps) fireFailure(ctx context.Context, ev *lifecycle.PostFlightEvent) {
 
 // finalizeDetached ends lc with ev off the caller's goroutine: the response is about to be written and telemetry must not hold it.
 func finalizeDetached(reg *lifecycle.Registry, lc *lifecycle.Context, ev *lifecycle.PostFlightEvent) {
-	go func() {
+	reg.PostFlight(func() {
 		lc.MarkEnd()
 		reg.Finalize(context.Background(), lc, ev)
-	}()
+	})
 }
 
 // recordRefusal writes the usage row of a request whose credential authenticated but whose lane refused it, as a route refusal writes one; r is the request, nil records nothing. Only relay refusals are recorded, never a bad or missing credential.

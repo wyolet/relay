@@ -33,7 +33,9 @@ make lint                     # golangci-lint over every module
 go vet ./...
 ```
 
-Relay builds and tests with `GOEXPERIMENT=jsonv2`: `encoding/json` keeps its v1 API and results but runs on the faster v2 engine. `build.env` sets it for the Makefile, CI and the Dockerfile. A bare `go build` or `go test` runs on the classic engine and still passes (allocation pins that differ per engine are picked by the `goexperiment.jsonv2` build tag); set `GOEXPERIMENT=jsonv2` to test what ships. `make bench-gate` measures against a v2-only baseline.
+The SDK's live client tests require the `live` build tag. Set `OPENAI_API_KEY` or `OLLAMA_BASE_URL` and run `go test -tags=live -count=1 -run '^TestLive_' ./sdk/client` to contact the corresponding providers. Provider charges may apply.
+
+Go 1.27 uses the v2 JSON engine by default. The Makefile, CI and Docker builds share [build.env](build.env). Run `make bench-gate` against the matching allocation baseline.
 
 `make lint` needs [golangci-lint](https://golangci-lint.run/) v2 on `PATH` (CI pins the version in `.github/workflows/ci.yml`); the enabled linters live in `.golangci.yml`.
 
@@ -93,6 +95,15 @@ on every commit.
 ## Hot-path discipline
 
 The request path is performance-critical. In particular: no Postgres calls on the request path (reads come from the in-memory snapshot); token counts come from the provider response, not relay-side tokenization; usage and payload emits are async via bounded channels with drop-on-full — never block the response.
+
+## Request completion
+
+- Before execution, the inference handler records its own refusals. Once a runner accepts the request, it owns the outcome. Always close a returned response body, including when translation fails or a client disconnects.
+- A provider can perform billable work even if delivery fails. Keep its usage and credential health separate from the error the client sees. Failover ends when response bytes start flowing.
+- A stream session observes each upstream frame once. Inline usage and durable logging consume the same result. `Registry.Finalize` invokes collectors on every call, so only the completion owner may invoke it.
+- Start detached accounting work with `Registry.PostFlight`. Shutdown stops HTTP and batch producers, cancels upgraded connections, then waits for pending work within the remaining shutdown deadline. Settlement and logging queues close before their stores.
+
+Run `go test -race ./pkg/lifecycle ./app/pipeline ./app/proxy ./app/httpapi/inference` after changing these boundaries. Exercise failure cases through the dispatcher and check the client response, the number of collector calls, and the final charge.
 
 ## Schema changes
 

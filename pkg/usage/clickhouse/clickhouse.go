@@ -11,6 +11,7 @@ import (
 	"github.com/ClickHouse/clickhouse-go/v2"
 	"github.com/wyolet/relay/pkg/chttl"
 	"github.com/wyolet/relay/pkg/usage"
+	"github.com/wyolet/relay/pkg/wal"
 	sdkusage "github.com/wyolet/relay/sdk/usage"
 )
 
@@ -224,13 +225,15 @@ type Sink struct {
 	// serves one query at a time. Nil for an HTTP DSN, whose inserts go
 	// through conn's pool.
 	native chan *nativeInserter
-	wal    *segmentQueue
+	wal    *wal.Writer[usage.Event]
 	log    *slog.Logger
 }
 
 // New opens a ClickHouse connection, ensures the schema exists, constructs
 // the WAL segment queue, and drains any segments left from a previous run.
-func New(cfg Config) (*Sink, error) {
+func New(cfg Config) (*Sink, error) { return new(Builder).Build(cfg) }
+
+func (b *Builder) Build(cfg Config) (*Sink, error) {
 	cfg.applyDefaults()
 
 	opts, err := clickhouse.ParseDSN(cfg.DSN)
@@ -289,20 +292,11 @@ func New(cfg Config) (*Sink, error) {
 		}
 	}
 
-	wal, err := newSegmentQueue(
-		cfg.WALDir,
-		cfg.MaxLines,
-		cfg.FlushInterval,
-		cfg.MaxSegments,
-		s.log,
-		s.insertBatch,
-	)
+	s.wal, err = b.stream.Open(walConfig(cfg, s.log), s.insertBatch)
 	if err != nil {
 		_ = conn.Close()
 		return nil, err
 	}
-	s.wal = wal
-	s.wal.Recover()
 
 	return s, nil
 }
@@ -323,7 +317,7 @@ func (s *Sink) Close() error {
 	if err := s.wal.Close(); err != nil {
 		s.log.Warn("usage/clickhouse: wal close", "err", err)
 	}
-	// The WAL is closed, so no flush holds an inserter.
+	// After shutdown or handoff no flush holds an old inserter.
 	for range cap(s.native) {
 		(<-s.native).close()
 	}

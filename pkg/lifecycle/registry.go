@@ -15,6 +15,10 @@ import (
 // Safe for concurrent Register* / Run* / Finalize calls. Registration is
 // typically a boot-time operation; the hot side is the dispatch methods.
 type Registry struct {
+	pending      sync.WaitGroup
+	upgrades     context.Context
+	stopUpgrades context.CancelFunc
+
 	mu               sync.RWMutex
 	preFlight        []PreFlightMiddleware
 	hooks            []Hook
@@ -25,7 +29,50 @@ type Registry struct {
 
 // New returns an empty Registry.
 func New() *Registry {
-	return &Registry{}
+	ctx, cancel := context.WithCancel(context.Background())
+	return &Registry{upgrades: ctx, stopUpgrades: cancel}
+}
+
+// PostFlight starts detached work, including any response tail drain and
+// settlement. Register before returning to the handler that produced it.
+func (r *Registry) PostFlight(f func()) {
+	if r == nil {
+		go f()
+		return
+	}
+	r.pending.Go(f)
+}
+
+// TrackUpgrade transfers responsibility for a connection from net/http
+// to the registry. Call before hijacking it and release after its last
+// frame handler returns, so those handlers can still enqueue post-flight.
+func (r *Registry) TrackUpgrade(parent context.Context) (context.Context, func()) {
+	if r == nil || r.upgrades == nil {
+		return parent, func() {}
+	}
+	r.pending.Add(1)
+	ctx, cancel := context.WithCancel(parent)
+	stop := context.AfterFunc(r.upgrades, cancel)
+	return ctx, func() { stop(); cancel(); r.pending.Done() }
+}
+
+// Drain runs once HTTP and batch have stopped admitting requests. Upgraded
+// connections outlive Server.Shutdown and must stop producing work too.
+func (r *Registry) Drain(ctx context.Context) error {
+	if r.stopUpgrades != nil {
+		r.stopUpgrades()
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	done := make(chan struct{})
+	go func() { r.pending.Wait(); close(done) }()
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 // --- registration ---
@@ -144,6 +191,27 @@ func (r *Registry) Finalize(ctx context.Context, lc *Context, ev *PostFlightEven
 		defer func() { obs(time.Since(start)) }()
 	}
 
+	// A refusal discovered during upload takes priority over a broken copy.
+	// Keep the provider body for extraction even on delivery failure.
+	if lc != nil && lc.DeliveryFailure != nil && ev != nil && ev.ErrorKind == "" {
+		failure := *lc.DeliveryFailure
+		failure.ResponseBody = ev.ResponseBody
+		ev = &failure
+	}
+
+	// Stream observers and usage echo can finish before the last client
+	// write. Reconcile their outcome before publishing, without replaying
+	// hooks or changing the usage and timing already sent to the caller.
+	if lc != nil && lc.filled && ev != nil && ev.ErrorKind != "" {
+		for _, value := range lc.collected {
+			if outcome, ok := value.(interface{ SetDeliveryFailure(int, string, string) }); ok {
+				func() {
+					defer recoverLifecycle(lc, "delivery outcome")
+					outcome.SetDeliveryFailure(ev.Status, ev.ErrorKind, ev.ErrorMessage)
+				}()
+			}
+		}
+	}
 	r.Fill(lc, ev)
 
 	r.mu.RLock()

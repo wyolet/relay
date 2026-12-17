@@ -75,11 +75,12 @@ func endsWithTerminalEvent(canon []byte) bool {
 	return event == v1.EventGenerationCompleted || event == v1.EventError
 }
 
-// incompleteStreamFrame is the canonical error event that ends a stream whose terminal event was among the dropped frames, so the caller cannot read the truncated output as a complete response.
-func incompleteStreamFrame() []byte {
-	data, _ := json.Marshal(v1.ErrorEvent{
-		Code:    "translate_stream",
-		Message: "relay could not translate part of the upstream stream; the response is incomplete",
-	})
+// Keep transport details out of the client-facing error.
+func incompleteStreamFrame(code string) []byte {
+	message := "relay could not translate part of the upstream stream; the response is incomplete"
+	if code == "read_response" {
+		message = "relay could not read the upstream stream; the response is incomplete"
+	}
+	data, _ := json.Marshal(v1.ErrorEvent{Code: code, Message: message})
 	return v1.SSEFrame{Event: v1.EventError, Data: data}.Bytes()
 }

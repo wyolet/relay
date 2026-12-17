@@ -72,8 +72,7 @@ func (f *frameDropWriter) write(b []byte) error {
 	if len(b) == 0 {
 		return nil
 	}
-	_, err := f.w.Write(b)
-	return err
+	return writeResponse(f.w, b)
 }
 
 // Flush lets streamCopy flush through the filter.

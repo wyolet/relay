@@ -74,6 +74,7 @@ type Config struct {
 // Queue is the WAL for records of type T.
 type Queue[T any] struct {
 	cfg   Config
+	dir   os.FileInfo
 	flush func([]T) error
 	log   *slog.Logger
 
@@ -113,10 +114,46 @@ type Queue[T any] struct {
 // segments left by a previous run — the constructor does not, so callers can
 // finish wiring the sink in between.
 func Open[T any](cfg Config, flush func([]T) error) (*Queue[T], error) {
+	dir, err := prepareDir(cfg)
+	if err != nil {
+		return nil, err
+	}
+	return openQueue(cfg, dir, flush)
+}
+
+func prepareDir(cfg Config) (os.FileInfo, error) {
 	if err := os.MkdirAll(cfg.Dir, 0o755); err != nil {
 		return nil, fmt.Errorf("wal/%s: mkdir: %w", cfg.Kind, err)
 	}
+	return os.Stat(cfg.Dir)
+}
+
+// Usage and payload can be configured independently, but their segment
+// filenames are identical. Reject a second owner even through a path alias.
+// Each process still needs its own volume or directory.
+var owners = struct {
+	sync.Mutex
+	dirs map[os.FileInfo]struct{}
+}{dirs: make(map[os.FileInfo]struct{})}
+
+func releaseDir(dir os.FileInfo) {
+	owners.Lock()
+	delete(owners.dirs, dir)
+	owners.Unlock()
+}
+
+func openQueue[T any](cfg Config, dir os.FileInfo, flush func([]T) error) (*Queue[T], error) {
+	owners.Lock()
+	for owned := range owners.dirs {
+		if os.SameFile(owned, dir) {
+			owners.Unlock()
+			return nil, fmt.Errorf("wal/%s: directory %q already in use", cfg.Kind, cfg.Dir)
+		}
+	}
+	owners.dirs[dir] = struct{}{}
+	owners.Unlock()
 	q := &Queue[T]{
+		dir:          dir,
 		cfg:          cfg,
 		flush:        flush,
 		log:          cfg.Logger.With("wal", cfg.Kind),
@@ -127,6 +164,7 @@ func Open[T any](cfg Config, flush func([]T) error) (*Queue[T], error) {
 	}
 	q.encoder = json.NewEncoder(&q.line)
 	if err := q.openActive(); err != nil {
+		releaseDir(dir)
 		return nil, err
 	}
 	q.ticker = time.NewTicker(cfg.FlushInterval)
@@ -334,6 +372,12 @@ func (q *Queue[T]) background() {
 // StopBackground stops the rotate/flush ticker without a final flush — the
 // crash-equivalent shutdown. Close is the normal path.
 func (q *Queue[T]) StopBackground() {
+	q.stopTicker()
+	_ = q.active.Close()
+	releaseDir(q.dir)
+}
+
+func (q *Queue[T]) stopTicker() {
 	q.ticker.Stop()
 	close(q.stop)
 	<-q.done
@@ -343,17 +387,19 @@ func (q *Queue[T]) StopBackground() {
 // a final flush pass. Unacknowledged segments remain on disk for the next
 // boot to recover.
 func (q *Queue[T]) Close() error {
-	q.StopBackground()
+	q.stopTicker()
+	defer releaseDir(q.dir)
 
 	q.mu.Lock()
 	err := q.rotateLocked()
+	closeErr := q.active.Close()
 	q.mu.Unlock()
 	if err != nil {
 		q.log.Warn("wal: close rotate", "err", err)
 	}
 
 	q.FlushPending()
-	return nil
+	return closeErr
 }
 
 // Dropped returns the number of segments dropped due to MaxSegments

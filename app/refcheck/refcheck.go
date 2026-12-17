@@ -22,6 +22,7 @@ import (
 	"github.com/wyolet/relay/app/budget"
 	"github.com/wyolet/relay/app/group"
 	"github.com/wyolet/relay/app/hostkey"
+	"github.com/wyolet/relay/app/internal/relationship"
 	"github.com/wyolet/relay/app/key"
 	"github.com/wyolet/relay/app/pool"
 	"github.com/wyolet/relay/app/project"
@@ -458,28 +459,24 @@ func (c Checker) Policy(ctx context.Context, p *policy.Policy) error {
 	if err := c.linksOnPolicy(ctx, p); err != nil {
 		return err
 	}
-	if err := c.poolRefs(ctx, p.Spec.PoolIDs, p.Meta.Owner); err != nil {
+	if err := c.poolRefs(ctx, relationship.Pools.IDs(p), p.Meta.Owner); err != nil {
 		return err
 	}
-	for _, l := range p.Spec.RateLimits {
-		if err := c.RateLimitRef(ctx, l.RateLimitID, p.Meta.Owner); err != nil {
+	for id := range relationship.RateLimits.IDs(p) {
+		if err := c.RateLimitRef(ctx, id, p.Meta.Owner); err != nil {
 			return err
 		}
 	}
-	return c.budgetRefs(ctx, p.BudgetIDs(), p.Meta.Owner)
+	return c.budgetRefs(ctx, relationship.Budgets.IDs(p), p.Meta.Owner)
 }
 
 // PolicyLinks is the ids of the pools, rate limits and budgets p links, for Checker.Held.
 func PolicyLinks(p *policy.Policy) map[string]bool {
 	out := map[string]bool{}
-	for _, id := range p.Spec.PoolIDs {
-		out[id] = true
-	}
-	for _, l := range p.Spec.RateLimits {
-		out[l.RateLimitID] = true
-	}
-	for _, id := range p.BudgetIDs() {
-		out[id] = true
+	for _, field := range [...]relationship.PolicyField{relationship.Pools, relationship.RateLimits, relationship.Budgets} {
+		for id := range field.IDs(p) {
+			out[id] = true
+		}
 	}
 	return out
 }

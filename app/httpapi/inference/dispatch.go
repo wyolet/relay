@@ -98,7 +98,7 @@ func Dispatch(d Deps, w http.ResponseWriter, r *http.Request, in DispatchInput) 
 	// later via applyPlanIdentity.
 	cls := ClassificationFrom(ctx)
 	profile := clientprofile.FromContext(ctx)
-	// A profile may hand its client model ids reshaped for that client's own model picker; map them back before anything reads the name — the lifecycle stamp, the host pin and routing (including the alias probe, which matches the caller's raw string) all take it from here. Only ModelName needs it: the body's `model` field is replaced with each hop's upstream name on every path (plan.RouteHop.UpstreamModel: runBytePass rewrites it, the canonical path re-serializes with it, HopBodyFor sets it per hop on failover).
+	// A profile may hand its client model ids reshaped for that client's own model picker; map them back before anything reads the name — the lifecycle stamp, the host pin and routing (including the alias probe, which matches the caller's raw string) all take it from here. Only ModelName needs it: the body's `model` field is replaced with each hop's upstream name on every path (plan.RouteHop.UpstreamModel: bytePassBody rewrites it, the canonical path re-serializes with it, HopBodyFor sets it per hop on failover).
 	if namer, ok := profile.(clientprofile.ModelNamer); ok {
 		in.ModelName = namer.Inbound(in.ModelName)
 	}
@@ -183,20 +183,37 @@ func Dispatch(d Deps, w http.ResponseWriter, r *http.Request, in DispatchInput) 
 		return
 	}
 
-	// Byte-pass shapes (e.g. Embeddings) skip all translation and use the
-	// inbound spec's own adapter regardless of upstream binding.
-	if inboundSpec.BytePass {
-		upstreamAdapter := d.Specs.PipelineAdapter(in.Inbound)
-		if upstreamAdapter == nil {
-			d.fireUsageFailure(ctx, "no_adapter", "no adapter registered for "+string(in.Inbound))
-			writeAPIError(w, http.StatusInternalServerError, "server_error", "no_adapter",
-				"no adapter registered for "+string(in.Inbound))
-			return
-		}
-		// Embeddings inbound requires an OpenAI-compatible upstream adapter.
-		// Anthropic hosts don't expose /v1/embeddings. This guard is permanent
-		// (Anthropic has no embeddings API to translate to).
-		hops := keepHops(route.Hops, func(h *plan.RouteHop) bool { return h.Binding.Spec.Adapter == adapters.OpenAI })
+	// Native and byte-pass paths use the inbound adapter for every hop.
+	// Otherwise each hop uses its binding, within the family or translator
+	// group that can serve the same request body.
+	native := inboundSpec.IsNativePath
+	fixed := inboundSpec.BytePass || native != nil && native(first.Binding, first.Host)
+	upstreamName := first.Binding.Spec.Adapter
+	if fixed {
+		upstreamName = in.Inbound
+	}
+	specs := d.Specs
+	upstreamSpec := specs.Spec(upstreamName)
+	if upstreamSpec == nil {
+		msg := "no adapter spec registered for upstream " + string(upstreamName)
+		d.fireUsageFailure(ctx, "no_spec", msg)
+		writeAPIError(w, http.StatusInternalServerError, "server_error", "no_spec", msg)
+		return
+	}
+	upstreamAdapter := specs.PipelineAdapter(upstreamName)
+	if upstreamAdapter == nil {
+		msg := "no adapter registered for " + string(upstreamName)
+		d.fireUsageFailure(ctx, "no_adapter", msg)
+		writeAPIError(w, http.StatusInternalServerError, "server_error", "no_adapter", msg)
+		return
+	}
+
+	shape := in.Inbound
+	family := upstreamSpec.FamilyName()
+	var hops []plan.RouteHop
+	switch {
+	case inboundSpec.BytePass:
+		hops = keepHops(route.Hops, func(h *plan.RouteHop) bool { return h.Binding.Spec.Adapter == adapters.OpenAI })
 		if len(hops) == 0 {
 			d.fireUsageFailure(ctx, "embeddings_unsupported_host", "host does not support OpenAI-compatible embeddings")
 			writeAPIError(w, http.StatusBadRequest, "invalid_request_error", "embeddings_unsupported_host",
@@ -204,71 +221,40 @@ func Dispatch(d Deps, w http.ResponseWriter, r *http.Request, in DispatchInput) 
 					" (adapter="+string(first.Binding.Spec.Adapter)+") which does not support OpenAI-compatible embeddings")
 			return
 		}
-		runBytePass(d, w, r, in, route, hops, upstreamAdapter, inboundSpec.Translator, inboundSpec, false)
-		return
-	}
-
-	// Native-path check: does the first hop's host natively speak this inbound
-	// shape? If so, byte-pass using the inbound spec's own adapter (which
-	// posts to the correct upstream path, e.g. /v1/responses), over the hops
-	// that speak it too.
-	if native := inboundSpec.IsNativePath; native != nil && native(first.Binding, first.Host) {
-		upstreamAdapter := d.Specs.PipelineAdapter(in.Inbound)
-		if upstreamAdapter == nil {
-			d.fireUsageFailure(ctx, "no_adapter", "no adapter registered for "+string(in.Inbound))
-			writeAPIError(w, http.StatusInternalServerError, "server_error", "no_adapter",
-				"no adapter registered for "+string(in.Inbound))
-			return
-		}
-		hops := keepHops(route.Hops, func(h *plan.RouteHop) bool { return native(h.Binding, h.Host) })
-		runBytePass(d, w, r, in, route, hops, upstreamAdapter, inboundSpec.Translator, inboundSpec, false)
-		return
-	}
-
-	// Standard dispatch: look up the upstream spec and determine whether
-	// this is a same-shape pass (inbound is the upstream's shape or its
-	// family) or a cross-shape canonical translation. The body is built
-	// once, so failover keeps to the hops that body serves, each called with
-	// its own binding's adapter.
-	upstreamName := first.Binding.Spec.Adapter
-	upstreamSpec := d.Specs.Spec(upstreamName)
-	if upstreamSpec == nil {
-		d.fireUsageFailure(ctx, "no_spec", "no adapter spec registered for upstream "+string(upstreamName))
-		writeAPIError(w, http.StatusInternalServerError, "server_error", "no_spec",
-			"no adapter spec registered for upstream "+string(upstreamName))
-		return
-	}
-	upstreamAdapter := d.Specs.PipelineAdapter(upstreamName)
-	if upstreamAdapter == nil {
-		d.fireUsageFailure(ctx, "no_adapter", "no adapter registered for "+string(upstreamName))
-		writeAPIError(w, http.StatusInternalServerError, "server_error", "no_adapter",
-			"no adapter registered for "+string(upstreamName))
-		return
-	}
-	specs := d.Specs
-	if family := upstreamSpec.FamilyName(); in.Inbound == upstreamName || in.Inbound == family {
-		hops := keepHops(route.Hops, func(h *plan.RouteHop) bool {
+	case fixed:
+		hops = keepHops(route.Hops, func(h *plan.RouteHop) bool { return native(h.Binding, h.Host) })
+	case in.Inbound == upstreamName || in.Inbound == family:
+		hops = keepHops(route.Hops, func(h *plan.RouteHop) bool {
 			return h.Binding.Spec.Adapter == upstreamName || specs.Spec(h.Binding.Spec.Adapter).FamilyName() == family
 		})
-		runBytePass(d, w, r, in, route, hops, upstreamAdapter, upstreamSpec.Translator, inboundSpec, true)
-		return
+	default:
+		if inboundSpec.Translator == nil || upstreamSpec.Translator == nil {
+			msg := "missing canonical translator for " + string(in.Inbound) + " or " + string(upstreamName)
+			d.fireUsageFailure(ctx, "no_translator", msg)
+			writeAPIError(w, http.StatusInternalServerError, "server_error", "no_translator", msg)
+			return
+		}
+		shape = upstreamName
+		group := specs.TranslatorGroup(upstreamName)
+		hops = keepHops(route.Hops, func(h *plan.RouteHop) bool {
+			return h.Binding.Spec.Adapter == upstreamName || group != 0 && specs.TranslatorGroup(h.Binding.Spec.Adapter) == group
+		})
 	}
 
-	// Cross-shape: both sides must have canonical translators.
-	inboundV1 := inboundSpec.Translator
-	upstreamV1 := upstreamSpec.Translator
-	if inboundV1 == nil || upstreamV1 == nil {
-		d.fireUsageFailure(ctx, "no_translator", "missing canonical translator for "+string(in.Inbound)+" or "+string(upstreamName))
-		writeAPIError(w, http.StatusInternalServerError, "server_error", "no_translator",
-			"missing canonical translator for "+string(in.Inbound)+" or "+string(upstreamName))
-		return
+	req := pipelineRequest(r, in, route, hops, upstreamAdapter, shape, lc, specs, !fixed)
+	var canon *v1.Request
+	var hideUsage bool
+	if shape == in.Inbound {
+		req.Body, hideUsage = bytePassBody(d, w, in, req, inboundSpec)
+	} else {
+		canon = prepareCanonical(ctx, d, w, in.Body, req, inboundSpec.Translator, upstreamSpec.Translator)
+		if canon == nil {
+			return
+		}
 	}
-	group := specs.TranslatorGroup(upstreamName)
-	hops := keepHops(route.Hops, func(h *plan.RouteHop) bool {
-		return h.Binding.Spec.Adapter == upstreamName || group != 0 && specs.TranslatorGroup(h.Binding.Spec.Adapter) == group
-	})
-
-	dispatchCanonical(d, w, r, in, route, hops, upstreamAdapter, inboundV1, upstreamV1)
+	applyRouteIdentity(lc, route, hops, principal)
+	lc.Translator = upstreamSpec.Translator
+	serveResponse(d, w, r, in, req, canon, hideUsage)
 }
 
 // runPreFlight runs the lifecycle pre-flight phase (the in-flight cap among it) for a request in inbound's shape whose lc is already on ctx. Every path past a true return must end in a Finalize — success and runner failures fire it themselves; pre-runner rejections go through fireUsageFailure — so pre-flight and post-flight stay paired. A shed is the one false return with no Finalize. On false the response is written.
@@ -295,15 +281,8 @@ func (d Deps) runPreFlight(ctx context.Context, w http.ResponseWriter, lc *lifec
 	return false
 }
 
-// runBytePass handles same-shape or byte-pass dispatch: forward the body
-// (with model field rewritten to the upstream model name) to the upstream
-// and stream or buffer the response back. paramPaths is the inbound spec's
-// param→JSON-path map (the body stays inbound-shaped on every byte-pass
-// variant), used to strip params the routed model declares unsupported.
-// With perHop set each hop is called with its own binding's adapter.
-func runBytePass(d Deps, w http.ResponseWriter, r *http.Request, in DispatchInput, route *plan.Route, hops []plan.RouteHop, upstreamAdapter pipeline.Adapter, upstreamV1 v1.Translator, inboundSpec *adapter.Spec, perHop bool) {
-	ctx := r.Context()
-
+// bytePassBody reports whether relay requested a usage frame the caller didn't.
+func bytePassBody(d Deps, w http.ResponseWriter, in DispatchInput, upstream *pipeline.Request, inboundSpec *adapter.Spec) ([]byte, bool) {
 	wireBody, usageRequested := in.Body, false
 	req := in.Request
 	if req == nil {
@@ -318,43 +297,15 @@ func runBytePass(d Deps, w http.ResponseWriter, r *http.Request, in DispatchInpu
 				usageRequested = true
 			}
 		}
-		if u := route.Model.Spec.Capabilities.UnsupportedParams; len(u) > 0 {
+		if u := upstream.Model.Spec.Capabilities.UnsupportedParams; len(u) > 0 {
 			var dropped []string
 			edits, dropped = req.stripParams(edits, u, inboundSpec.ParamPaths)
-			surfaceDroppedParams(w, route.Model.Meta.Name, dropped, metrics.DropUnsupportedByModel)
+			surfaceDroppedParams(w, upstream.Model.Meta.Name, dropped, metrics.DropUnsupportedByModel)
 		}
-		wireBody = req.upstreamBody(hops[0].UpstreamModel, edits)
+		wireBody = req.upstreamBody(upstream.UpstreamModel, edits)
 	}
 
-	lc := lifecycle.FromContext(ctx)
-	applyRouteIdentity(lc, route, hops, PrincipalFrom(ctx))
-	if lc != nil {
-		lc.Translator = upstreamV1
-	}
-	result, err := d.Pipeline.Run(ctx, pipelineRequest(r, in, route, hops, upstreamAdapter, wireBody, in.Inbound, lc, d.Specs, perHop))
-	if err != nil {
-		mapRunErr(w, inboundSpec, err)
-		return
-	}
-	defer result.Body.Close()
-
-	ForwardUpstreamHeaders(w.Header(), result.Headers)
-	surfaceDroppedParams(w, route.Model.Meta.Name, result.BodyDropped, metrics.DropSupersededByRename)
-	w.WriteHeader(result.Status)
-	// Byte-pass is same-shape / vendor-native — relay_usage is canonical-only,
-	// so nothing is injected here; the upstream body streams through verbatim.
-	dst, stop := keepAliveWriter(d, w, r, in)
-	defer stop()
-	if !usageRequested {
-		_, _ = streamCopy(dst, result.Body)
-		return
-	}
-	// Relay asked for the usage frame, not the caller: keep it out of the
-	// caller's stream (the pipeline tee has already counted it).
-	filter := &frameDropWriter{w: dst, drop: inboundSpec.StreamUsage.IsUsageFrame}
-	if _, err := streamCopy(filter, result.Body); err == nil {
-		_ = filter.writeHeld()
-	}
+	return wireBody, usageRequested
 }
 
 // keepAliveWriter wraps w so relay emits the inbound shape's no-op frame while the upstream is silent, returning the writer to stream through and the stop func the caller must defer.
@@ -373,10 +324,6 @@ func keepAliveWriter(d Deps, w http.ResponseWriter, r *http.Request, in Dispatch
 	return ka, ka.Stop
 }
 
-// dispatchCanonical handles cross-shape dispatch via the canonical v1 chain.
-// inboundV1 parses the inbound body and serializes the response back to the
-// inbound wire shape. upstreamV1 serializes the canonical request and parses
-// the upstream response.
 // applyOutputDefaults seeds the canonical request's max-output-tokens from the
 // catalog model when the caller left it unset. Vendor-neutral and rule-4 clean:
 // Anthropic *requires* max_tokens on the wire (its adapter otherwise falls back
@@ -421,88 +368,101 @@ func effectiveModelOpts(req *v1.Request) *v1.ModelOpts {
 	return o
 }
 
-func dispatchCanonical(d Deps, w http.ResponseWriter, r *http.Request, in DispatchInput, route *plan.Route, hops []plan.RouteHop, upstreamAdapter pipeline.Adapter, inboundV1, upstreamV1 v1.Translator) {
-	ctx := r.Context()
-
-	canonReq, err := inboundV1.ParseRequest(in.Body)
+func prepareCanonical(ctx context.Context, d Deps, w http.ResponseWriter, body []byte, req *pipeline.Request, inboundV1, upstreamV1 v1.Translator) *v1.Request {
+	canonReq, err := inboundV1.ParseRequest(body)
 	if err != nil {
 		d.fireUsageFailure(ctx, "translate_request", err.Error())
 		writeAPIError(w, http.StatusBadRequest, "invalid_request_error", "translate_request", err.Error())
-		return
+		return nil
 	}
-	canonReq.Model = v1.ModelRefs{hops[0].UpstreamModel}
-	applyOutputDefaults(canonReq, route.Model.Spec.MaxOutputTokens)
-	if u := route.Model.Spec.Capabilities.UnsupportedParams; len(u) > 0 {
-		surfaceDroppedParams(w, route.Model.Meta.Name, stripCanonicalParams(canonReq, u), metrics.DropUnsupportedByModel)
+	canonReq.Model = v1.ModelRefs{req.UpstreamModel}
+	applyOutputDefaults(canonReq, req.Model.Spec.MaxOutputTokens)
+	if u := req.Model.Spec.Capabilities.UnsupportedParams; len(u) > 0 {
+		surfaceDroppedParams(w, req.Model.Meta.Name, stripCanonicalParams(canonReq, u), metrics.DropUnsupportedByModel)
 	}
 
-	rules := hopWireRules(d.Specs, &hops[0])
+	rules := hopWireRules(d.Specs, &req.Hops[0])
 	wireBody, err := serializeWithRules(upstreamV1, canonReq, rules)
 	if err != nil {
 		d.fireUsageFailure(ctx, "marshal_request", err.Error())
 		if errors.Is(err, v1.ErrUnsupportedRequest) {
 			writeAPIError(w, http.StatusBadRequest, "invalid_request_error", "unsupported_request", err.Error())
-			return
+			return nil
 		}
 		writeAPIError(w, http.StatusInternalServerError, "server_error", "marshal_request", err.Error())
-		return
+		return nil
 	}
 
-	lc := lifecycle.FromContext(ctx)
-	applyRouteIdentity(lc, route, hops, PrincipalFrom(ctx))
-	if lc != nil {
-		lc.Translator = upstreamV1
-	}
-	preq := pipelineRequest(r, in, route, hops, upstreamAdapter, wireBody, hops[0].Binding.Spec.Adapter, lc, d.Specs, true)
-	preq.HopBody = hopBodyWithRules(preq.HopBody, d.Specs, hops, rules, upstreamV1, canonReq)
-	result, pErr := d.Pipeline.Run(ctx, preq)
-	if pErr != nil {
-		mapRunErr(w, d.Specs.Spec(in.Inbound), pErr)
+	req.Body = wireBody
+	req.HopBody = hopBodyWithRules(req.HopBody, d.Specs, req.Hops, rules, upstreamV1, canonReq)
+	return canonReq
+}
+
+// Once Run accepts a response, Close alone completes the request. Record
+// delivery failures before handing the body and lifecycle to post-flight.
+func serveResponse(d Deps, w http.ResponseWriter, r *http.Request, in DispatchInput, req *pipeline.Request, canon *v1.Request, hideUsage bool) {
+	spec := d.Specs.Spec(in.Inbound)
+	result, err := d.Pipeline.Run(r.Context(), req)
+	if err != nil {
+		mapRunErr(w, spec, err)
 		return
 	}
 	defer result.Body.Close()
-	surfaceDroppedParams(w, route.Model.Meta.Name, result.BodyDropped, metrics.DropSupersededByRename)
-
 	ForwardUpstreamHeaders(w.Header(), result.Headers)
+	surfaceDroppedParams(w, req.ModelName, result.BodyDropped, metrics.DropSupersededByRename)
 
-	// Upstream rejected pre-first-byte (4xx/5xx). Forward its error body
-	// verbatim with the upstream status, mirroring the byte-pass path. The
-	// provider's message (e.g. "...use /v1/responses instead") is the
-	// actionable signal; running the success-shaped ParseResponse/SSE-scan on
-	// an error body discards it and emits a generic translate failure or an
-	// empty body — the bug this guards against. Errors are exempt from the
-	// canonical-only output rule: the diagnostic beats the shape, and this is
-	// the same uniform handling stream and buffered both need (no mid-stream
-	// failover concern since no bytes have flowed yet).
-	if result.Status >= 400 {
-		forwardUpstreamError(w, result.Body, result.Status)
-		return
-	}
-	// The body is re-serialized by the canonical chain (and may be
-	// usage-injected), so any upstream content coding/length no longer
-	// describes what we emit. Drop them — leaving Content-Encoding: gzip on a
-	// plain translated body makes the caller's gunzip fail ("invalid header").
-	// Byte-pass forwards the encoded body verbatim and keeps these (runBytePass).
-	w.Header().Del("Content-Encoding")
-	w.Header().Del("Content-Length")
-	// relay_usage echo is canonical-only: a vendor-shaped response (openai/
-	// anthropic) never carries it — those callers get a clean vendor body.
-	// Only a canonical caller (/v1/*, adapters.Canonical) gets relay's usage,
-	// on the typed field (buffered) or the terminal event (stream).
-	echo := usageEchoRequested(r) && in.Inbound == adapters.Canonical
-	// Reasoning timing is stamped from canonical events, so it's only
-	// available when the caller speaks canonical (input shape canonical,
-	// any upstream); vendor-inbound and non-stream get no reasoning span.
-	trackReasoning := in.Inbound == adapters.Canonical
-	if in.Stream {
+	lc := req.Lifecycle
+	if canon == nil {
 		w.WriteHeader(result.Status)
 		dst, stop := keepAliveWriter(d, w, r, in)
 		defer stop()
-		shapes := streamShapes{upstream: hops[0].Binding.Spec.Adapter, inbound: in.Inbound}
-		streamCanonical(d, dst, r, result.Body, echo, trackReasoning, shapes, upstreamV1.NewToCanonicalStream(), fromCanonicalStream(inboundV1, canonReq))
-		return
+		var filter *frameDropWriter
+		if hideUsage {
+			// The pipeline tee has already counted the relay-requested usage.
+			filter = &frameDropWriter{w: dst, drop: spec.StreamUsage.IsUsageFrame}
+			dst = filter
+		}
+		if _, kind, err := copyResponse(dst, result.Body); err != nil {
+			lc.DeliveryFailure = &lifecycle.PostFlightEvent{ErrorKind: kind, ErrorMessage: err.Error()}
+		} else if filter != nil {
+			lc.DeliveryFailure = writeFailure(filter.writeHeld())
+		}
+	} else if result.Status >= 400 {
+		// Preserve the provider's diagnostic, even for translated streams.
+		lc.DeliveryFailure = forwardUpstreamError(w, result.Body, result.Status)
+	} else {
+		w.Header().Del("Content-Encoding")
+		w.Header().Del("Content-Length")
+		canonical := in.Inbound == adapters.Canonical
+		echo := canonical && usageEchoRequested(r)
+		if in.Stream {
+			w.WriteHeader(result.Status)
+			dst, stop := keepAliveWriter(d, w, r, in)
+			defer stop()
+			shapes := streamShapes{upstream: req.BodyShape, inbound: in.Inbound}
+			lc.DeliveryFailure = streamCanonical(d, dst, r, result.Body, echo, canonical, shapes, lc.Translator.NewToCanonicalStream(), fromCanonicalStream(spec.Translator, canon))
+		} else {
+			lc.DeliveryFailure = bufferCanonical(d, w, r, result.Body, result.Status, echo, canon, lc.Translator, spec.Translator)
+		}
 	}
-	bufferCanonical(d, w, r, result.Body, result.Status, echo, canonReq, upstreamV1, inboundV1)
+	if failure := lc.DeliveryFailure; failure != nil && failure.Status == 0 {
+		failure.Status = result.Status // already committed
+	}
+}
+
+func writeResponse(w io.Writer, b []byte) error {
+	n, err := w.Write(b)
+	if err == nil && n != len(b) {
+		return io.ErrShortWrite
+	}
+	return err
+}
+
+func writeFailure(err error) *lifecycle.PostFlightEvent {
+	if err == nil {
+		return nil
+	}
+	return &lifecycle.PostFlightEvent{ErrorKind: "write_response", ErrorMessage: err.Error()}
 }
 
 // fromCanonicalStream builds the inbound shape's per-stream serializer, handing it the request when the shape needs it (v1.RequestAwareStream) — the buffered path already gets it via SerializeResponse.
@@ -513,20 +473,10 @@ func fromCanonicalStream(inboundV1 v1.Translator, canonReq *v1.Request) func([]b
 	return inboundV1.NewFromCanonicalStream()
 }
 
-// streamCanonical chains upstream→canonical→inbound per-chunk transforms.
-// toCanon converts upstream SSE chunks to canonical SSE.
-// fromCanon converts canonical SSE chunks to inbound SSE.
-//
-// When echo is set (canonical caller + X-WR-Usage: full), it drives a
-// lifecycle StreamSession over the raw upstream frames and, at end-of-stream,
-// splices relay_usage into the terminal frame (the canonical
-// generation.completed event) — never as a standalone frame, so the canonical
-// client reads it off the event it already parses. One-frame lookahead lets
-// us reach "the last frame" before flushing it.
-// w is an io.Writer (not the ResponseWriter) so the keepalive wrapper can sit in between; the status line is already written by the caller.
-//
-// A frame either translator rejects is skipped and counted (streamDrops); if the stream then ends without a terminal event, a canonical error closes it.
-func streamCanonical(d Deps, w io.Writer, r *http.Request, body io.ReadCloser, echo, trackReasoning bool, shapes streamShapes, toCanon, fromCanon func([]byte) ([]byte, error)) {
+// streamCanonical translates raw frames into the caller's shape. The pipeline
+// tee owns observation. Echo holds one frame to splice usage into the terminal
+// event, and may finish the session early only after a successful scan.
+func streamCanonical(d Deps, w io.Writer, r *http.Request, body io.ReadCloser, echo, trackReasoning bool, shapes streamShapes, toCanon, fromCanon func([]byte) ([]byte, error)) *lifecycle.PostFlightEvent {
 	flusher, _ := w.(http.Flusher)
 	scanner := bufio.NewScanner(body)
 	sbufp := scannerBufPool.Get().(*[]byte)
@@ -539,47 +489,44 @@ func streamCanonical(d Deps, w io.Writer, r *http.Request, body io.ReadCloser, e
 	if (echo || trackReasoning) && d.Lifecycle != nil {
 		lc = lifecycle.FromContext(r.Context())
 	}
-	// The pipeline already created the stream session and tees the raw
-	// upstream frames into it (incremental usage/payload/token extraction),
-	// so this path does NOT observe frames itself — it only Finishes the
-	// session early, before the terminal frame is written, so relay_usage can
-	// be spliced in. Double-observing would double-count.
 	if echo && lc != nil {
 		sess = lc.StreamSession()
 	}
 
 	// One Write per frame, separator included: each Write through the keepalive wrapper is its own flush, i.e. a chunk and a syscall. The writer copies the bytes before returning, so buf is reused across frames.
 	var buf []byte
-	writeFrame := func(f []byte) {
+	writeFrame := func(f []byte) error {
 		buf = append(append(buf[:0], f...), '\n', '\n')
-		_, _ = w.Write(buf)
+		if err := writeResponse(w, buf); err != nil {
+			return err
+		}
 		if flusher != nil {
 			flusher.Flush()
 		}
+		return nil
 	}
 
-	var held []byte // one-frame lookahead so the terminal frame can carry relay_usage
-	emit := func(out []byte) {
+	var held []byte
+	emit := func(out []byte) error {
 		out = bytes.TrimRight(out, "\n")
 		if sess != nil {
-			if held != nil {
-				writeFrame(held)
+			out, held = held, out
+			if out == nil {
+				return nil
 			}
-			held = out
-			return
 		}
-		writeFrame(out)
+		return writeFrame(out)
 	}
 
 	drops := streamDrops{ctx: r.Context(), shapes: shapes}
-	var lastCanon []byte // last canonical bytes passed on; read only when frames were dropped
+	var lastCanon []byte // detect an existing terminal event on failure
 	for scanner.Scan() {
 		// The raw upstream frame is observed via the pipeline tee (into the
 		// session), not here — see above. We only translate + forward it.
 		frame := v1.NormalizeSSELineEnds(scanner.Bytes())
 		chunk := append(append(make([]byte, 0, len(frame)+2), frame...), '\n', '\n')
 
-		var out []byte
+		out := chunk
 		if toCanon != nil {
 			translated, err := toCanon(chunk)
 			if err != nil {
@@ -587,13 +534,8 @@ func streamCanonical(d Deps, w io.Writer, r *http.Request, body io.ReadCloser, e
 				continue
 			}
 			out = translated
-		} else {
-			out = chunk
 		}
 
-		// out is canonical here (toCanon ran). Time the reasoning span off
-		// the canonical reasoning events the adapter emitted — start on the
-		// first reasoning frame, end on the last.
 		if trackReasoning && lc != nil && toCanon != nil {
 			for _, f := range splitCanonFrames(out) {
 				if v1.IsReasoningFrame(f) {
@@ -622,37 +564,50 @@ func streamCanonical(d Deps, w io.Writer, r *http.Request, body io.ReadCloser, e
 		if len(out) == 0 {
 			continue
 		}
-		emit(out)
+		if err := emit(out); err != nil {
+			return writeFailure(err)
+		}
 	}
 
-	if drops.count > 0 {
-		drops.logTotal()
-		if !endsWithTerminalEvent(lastCanon) {
-			closing := incompleteStreamFrame()
-			if fromCanon != nil {
-				translated, err := fromCanon(closing)
-				if err != nil {
-					drops.record(directionFromCanonical, err)
-				}
-				closing = translated
+	drops.logTotal()
+	var failure *lifecycle.PostFlightEvent
+	if err := scanner.Err(); err != nil {
+		failure = &lifecycle.PostFlightEvent{ErrorKind: "read_response", ErrorMessage: err.Error()}
+	} else if drops.count > 0 && !endsWithTerminalEvent(lastCanon) {
+		failure = &lifecycle.PostFlightEvent{ErrorKind: "translate_stream", ErrorMessage: "incomplete upstream stream"}
+	}
+	if failure != nil && !endsWithTerminalEvent(lastCanon) {
+		closing := incompleteStreamFrame(failure.ErrorKind)
+		if fromCanon != nil {
+			translated, err := fromCanon(closing)
+			if err != nil {
+				drops.record(directionFromCanonical, err)
+				translated = nil
 			}
-			if len(closing) > 0 {
-				emit(closing)
+			closing = translated
+		}
+		if len(closing) > 0 {
+			if err := emit(closing); err != nil {
+				return writeFailure(err)
 			}
 		}
 	}
 
-	if sess == nil {
-		return
-	}
-	lc.MarkEnd()
-	sess.Finish()
 	if held != nil {
-		if ru := usagelog.EchoFromContext(lc); ru != nil {
-			held = injectRelayUsageSSE(held, ru)
+		// A failed scan can leave usage in the unread tail. Close will
+		// drain it before finishing the session.
+		if failure == nil {
+			lc.MarkEnd()
+			sess.Finish()
+			if ru := usagelog.EchoFromContext(lc); ru != nil {
+				held = injectRelayUsageSSE(held, ru)
+			}
 		}
-		writeFrame(held)
+		if err := writeFrame(held); err != nil {
+			return writeFailure(err)
+		}
 	}
+	return failure
 }
 
 // forwardUpstreamError relays an upstream error response (4xx/5xx) to the
@@ -662,32 +617,34 @@ func streamCanonical(d Deps, w io.Writer, r *http.Request, body io.ReadCloser, e
 // sent no body (or it can't be read), a structured relay error envelope is
 // synthesized so the caller never receives a bodiless status — the exact
 // failure this guards against.
-func forwardUpstreamError(w http.ResponseWriter, body io.ReadCloser, status int) {
+func forwardUpstreamError(w http.ResponseWriter, body io.ReadCloser, status int) *lifecycle.PostFlightEvent {
 	raw, err := io.ReadAll(body)
 	if err != nil || len(bytes.TrimSpace(raw)) == 0 {
 		writeAPIError(w, status, "upstream_error", "upstream_error",
 			fmt.Sprintf("upstream returned status %d with no body", status))
-		return
+		if err != nil {
+			return &lifecycle.PostFlightEvent{ErrorKind: "read_response", ErrorMessage: err.Error()}
+		}
+		return nil
 	}
 	w.Header().Del("Content-Encoding")
 	w.Header().Del("Content-Length")
 	w.WriteHeader(status)
-	_, _ = w.Write(raw)
+	return writeFailure(writeResponse(w, raw))
 }
 
 // bufferCanonical handles the sync (non-streaming) canonical cross-shape
 // response. It owns the status write so it can drop the upstream
 // Content-Length (the translated — and optionally usage-injected — body
 // differs in length) and optionally inject the relay_usage echo block.
-// Upstream non-2xx responses never reach here — dispatchCanonical forwards
+// Upstream non-2xx responses never reach here — serveResponse forwards
 // them verbatim via forwardUpstreamError — so status is always a success.
-func bufferCanonical(d Deps, w http.ResponseWriter, r *http.Request, body io.ReadCloser, status int, echo bool, canonReq *v1.Request, upstreamV1, inboundV1 v1.Translator) {
+func bufferCanonical(d Deps, w http.ResponseWriter, r *http.Request, body io.ReadCloser, status int, echo bool, canonReq *v1.Request, upstreamV1, inboundV1 v1.Translator) *lifecycle.PostFlightEvent {
 	ctx := r.Context()
 	raw, err := io.ReadAll(body)
 	if err != nil {
-		d.fireUsageFailure(ctx, "read_response", err.Error())
 		writeAPIError(w, http.StatusBadGateway, "upstream_error", "read_response", err.Error())
-		return
+		return &lifecycle.PostFlightEvent{Status: http.StatusBadGateway, ErrorKind: "read_response", ErrorMessage: err.Error()}
 	}
 
 	// Canonical contract: this caller asked for canonical and must receive
@@ -697,9 +654,8 @@ func bufferCanonical(d Deps, w http.ResponseWriter, r *http.Request, body io.Rea
 	// canonical client can't decode). See codebase rule 11.
 	canResp, perr := upstreamV1.ParseResponse(raw)
 	if perr != nil {
-		d.fireUsageFailure(ctx, "translate_response", perr.Error())
 		writeAPIError(w, http.StatusBadGateway, "upstream_error", "translate_response", perr.Error())
-		return
+		return &lifecycle.PostFlightEvent{Status: http.StatusBadGateway, ErrorKind: "translate_response", ErrorMessage: perr.Error()}
 	}
 	// The translation already decoded raw in full; post-flight reuses its Summary instead of reading the tee'd copy again.
 	lifecycle.FromContext(ctx).SetResponseSummary(v1.Summary{Tokens: canResp.Usage, FinishReason: canResp.FinishReason, ServiceTier: canResp.ServiceTier})
@@ -711,14 +667,13 @@ func bufferCanonical(d Deps, w http.ResponseWriter, r *http.Request, body io.Rea
 	// only ever true for canonical callers (see Dispatch).
 	out, serr := inboundV1.SerializeResponse(canResp, canonReq)
 	if serr != nil {
-		d.fireUsageFailure(ctx, "serialize_response", serr.Error())
 		writeAPIError(w, http.StatusInternalServerError, "server_error", "serialize_response", serr.Error())
-		return
+		return &lifecycle.PostFlightEvent{Status: http.StatusInternalServerError, ErrorKind: "serialize_response", ErrorMessage: serr.Error()}
 	}
 
 	w.Header().Del("Content-Length") // body length changed by translation
 	w.WriteHeader(status)
-	_, _ = w.Write(out)
+	return writeFailure(writeResponse(w, out))
 }
 
 // usageEchoRequested reports whether the caller opted into the inline

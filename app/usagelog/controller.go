@@ -2,10 +2,10 @@ package usagelog
 
 import (
 	"context"
-	"fmt"
 	"log/slog"
 	"sync"
 
+	"github.com/wyolet/relay/app/internal/logsink"
 	"github.com/wyolet/relay/app/settings"
 )
 
@@ -37,16 +37,15 @@ type SettingsSource interface {
 //
 // Unlike payload-logging there is no enable/maxbytes gate: logging is
 // constant. The swap closes the old sink after in-flight writes drain
-// (reloadableSink's RWMutex); the old reader (== old sink for ch/pg/valkey,
+// (the reloadable sink's RWMutex); the old reader (== old sink for ch/pg/valkey,
 // or a resource-less file reader) needs no separate close.
 type Controller struct {
 	src     SettingsSource
 	build   BackendBuilder
 	emitter *Emitter
-	rsink   *reloadableSink
+	rsink   *logsink.Reloadable[Event]
 	reader  *reloadableReader
 	log     *slog.Logger
-	kick    chan struct{}
 
 	mu      sync.Mutex
 	applied settings.UsageLogging
@@ -61,7 +60,7 @@ func NewController(src SettingsSource, build BackendBuilder, queue EmitterOption
 		log = slog.Default()
 	}
 	queue.Logger = log
-	rsink := &reloadableSink{}
+	rsink := logsink.New[Event](log, "events", nil)
 	return &Controller{
 		src:     src,
 		build:   build,
@@ -69,7 +68,6 @@ func NewController(src SettingsSource, build BackendBuilder, queue EmitterOption
 		rsink:   rsink,
 		reader:  &reloadableReader{},
 		log:     log,
-		kick:    make(chan struct{}, 1),
 	}
 }
 
@@ -94,27 +92,12 @@ func (c *Controller) ReaderReady() bool {
 // Subscribe registers the settings-change callback (cheap, non-blocking —
 // signals the kick channel; the rebuild runs on Run's goroutine).
 func (c *Controller) Subscribe() {
-	c.src.OnSettingsChange(settings.SectionUsageLogging, c.signal)
-}
-
-func (c *Controller) signal() {
-	select {
-	case c.kick <- struct{}{}:
-	default:
-	}
+	c.src.OnSettingsChange(settings.SectionUsageLogging, c.rsink.Signal)
 }
 
 // Run does the initial reconcile then reconciles on each kick until ctx ends.
 func (c *Controller) Run(ctx context.Context) {
-	c.reconcile(ctx)
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-c.kick:
-			c.reconcile(ctx)
-		}
-	}
+	c.rsink.Run(ctx, c.reconcile)
 }
 
 // Close drains the emitter (which closes the live sink).
@@ -134,8 +117,8 @@ func (c *Controller) reconcile(ctx context.Context) {
 		c.log.Error("usagelog: backend build failed; keeping previous", "err", err, "backend", cfg.Backend)
 		return // leave applied unchanged → retry on next kick
 	}
-	c.reader.swap(be.Reader)     // repoint reads (no close — see type doc)
-	c.rsink.swap(be.Sink, c.log) // install + close old sink after writes drain
+	c.reader.swap(be.Reader) // repoint reads (no close — see type doc)
+	c.rsink.Swap(be.Sink)    // install + close old sink after writes drain
 
 	c.mu.Lock()
 	c.applied, c.has = cfg, true
@@ -162,75 +145,9 @@ func (c *Controller) current() settings.UsageLogging {
 	return *u
 }
 
-// reloadableSink is the Emitter's sink: it delegates to a swappable inner
-// sink under an RWMutex so swap waits for in-flight writes before closing
-// the old sink.
-type reloadableSink struct {
-	mu  sync.RWMutex
-	cur Sink
-}
-
-func (r *reloadableSink) Write(ev Event) error {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-	if r.cur == nil {
-		return nil
-	}
-	return r.cur.Write(ev)
-}
-
-func (r *reloadableSink) WriteBatch(evs []Event) error {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-	if r.cur == nil {
-		return nil
-	}
-	if bw, ok := r.cur.(BatchWriter); ok {
-		return bw.WriteBatch(evs)
-	}
-	var firstErr error
-	failed := 0
-	for i := range evs {
-		if err := r.cur.Write(evs[i]); err != nil {
-			failed++
-			if firstErr == nil {
-				firstErr = err
-			}
-		}
-	}
-	if firstErr != nil {
-		return fmt.Errorf("%d of %d events failed: %w", failed, len(evs), firstErr)
-	}
-	return nil
-}
-
-func (r *reloadableSink) swap(s Sink, log *slog.Logger) {
-	r.mu.Lock()
-	old := r.cur
-	r.cur = s
-	r.mu.Unlock()
-	closeSink(old, log)
-}
-
-func (r *reloadableSink) Close() error {
-	r.swap(nil, slog.Default())
-	return nil
-}
-
-func closeSink(s Sink, log *slog.Logger) {
-	if s == nil {
-		return
-	}
-	if c, ok := s.(Closer); ok {
-		if err := c.Close(); err != nil {
-			log.Warn("usagelog: sink close failed", "err", err)
-		}
-	}
-}
-
 // reloadableReader delegates the read methods to a swappable inner reader
 // under an RWMutex. No close on swap: the inner reader is either the same
-// instance as the sink (closed via reloadableSink) or a resource-less file
+// instance as the sink (closed via the reloadable sink) or a resource-less file
 // reader.
 type reloadableReader struct {
 	mu  sync.RWMutex

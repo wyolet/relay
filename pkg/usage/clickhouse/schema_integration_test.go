@@ -14,6 +14,7 @@ import (
 	"os"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -247,5 +248,52 @@ func TestIntegration_InsertIntoTableWithNewerColumn(t *testing.T) {
 	}
 	if newer != "unset" || relayKey != "k1" {
 		t.Fatalf("got newer_col=%q relay_key=%q, want \"unset\" and \"k1\"", newer, relayKey)
+	}
+}
+
+// A retention reload can overlap the emitter's last write to the old sink.
+// Both that write and the first one on the new sink must survive a restart.
+func TestIntegration_RetentionReloadPreservesActiveWAL(t *testing.T) {
+	dsn := os.Getenv("RELAY_TEST_CH_DSN")
+	if dsn == "" {
+		t.Skip("RELAY_TEST_CH_DSN unset")
+	}
+	cfg := Config{DSN: scratchDatabase(t, dsn), WALDir: t.TempDir(), RetentionDays: 14, FlushInterval: time.Hour}
+	var builder Builder
+	build := func() (*Sink, func()) {
+		t.Helper()
+		s, err := builder.Build(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		closeSink := sync.OnceFunc(func() {
+			if err := s.Close(); err != nil {
+				t.Error(err)
+			}
+		})
+		t.Cleanup(closeSink)
+		return s, closeSink
+	}
+	write := func(s *Sink, id string) {
+		t.Helper()
+		if err := s.Write(usage.Event{RequestID: id, Source: "pipeline", Status: 200, Timestamp: time.Now().UTC()}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old, retire := build()
+	write(old, "before")
+	cfg.RetentionDays = 30
+	next, stop := build()
+	write(old, "during")
+	retire()
+	write(next, "after")
+	stop()
+	reopened, _ := build()
+	var ids []string
+	if err := reopened.conn.QueryRow(t.Context(), "SELECT arraySort(groupArray(request_id)) FROM "+chTable).Scan(&ids); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(ids, []string{"after", "before", "during"}) {
+		t.Fatalf("recovered IDs %v", ids)
 	}
 }
