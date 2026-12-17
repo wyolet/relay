@@ -298,9 +298,11 @@ type inUseFn func(ctx context.Context, kind, id, name string) (*droppedLinks, er
 type mergeOnUpdateFn[T any] func(existing, incoming *T)
 
 // Optional route behavior. A zero owner requires explicit ownership.
-// Directory and account writes use the same reads with custom mutation paths.
 type routeOptions[T any] struct {
-	store        entityStore[T]
+	// routeStore handles reads and writes when set. Slugs are always
+	// resolved on the underlying resource store.
+	routeStore   entityStore[T]
+	wrapGuard    func(mutationGuard[T]) mutationGuard[T]
 	defaultOwner meta.OwnerKind
 	filter       *filter.Schema[T]
 	usable       *usableFilter[T]
@@ -312,11 +314,14 @@ type routeOptions[T any] struct {
 }
 
 func registerKind[T any](api huma.API, protect huma.Middlewares, checks kindChecks[T], store entityStore[T], metaOf func(*T) *meta.Metadata, opts routeOptions[T]) kindRows {
+	if opts.wrapGuard != nil {
+		checks.guard = opts.wrapGuard(checks.guard)
+	}
 	plural, singular, authzr := checks.plural, checks.singular, checks.authz
 	base, tag := "/"+plural, plural
 	resolveSlug := listScanResolver(store, metaOf)
-	if opts.store != nil {
-		store = opts.store
+	if opts.routeStore != nil {
+		store = opts.routeStore
 	}
 
 	findRow := func(ctx context.Context, ref string) (*T, authz.Resource, error) {

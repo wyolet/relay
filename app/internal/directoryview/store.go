@@ -37,6 +37,9 @@ func (s *Store[R, T]) List(ctx context.Context) ([]*T, error) {
 	for _, row := range rows {
 		item, err := s.decode(row)
 		if err != nil {
+			if s.name == nil {
+				return nil, fmt.Errorf("%s.List: %w", s.kind, err)
+			}
 			return nil, fmt.Errorf("%s %s: %w", s.kind, s.name(row), err)
 		}
 		out = append(out, item)
@@ -44,6 +47,7 @@ func (s *Store[R, T]) List(ctx context.Context) ([]*T, error) {
 	return out, nil
 }
 
+// Get returns (nil, nil) when the id does not exist.
 func (s *Store[R, T]) Get(ctx context.Context, id string) (*T, error) {
 	row, err := s.rows.Get(ctx, id)
 	if err != nil {

@@ -82,8 +82,7 @@ func guardAccount(d Deps) mutationGuard[account.Account] {
 const policyRouteHint = "an account's policy is set with PUT /accounts/{ref}/policy; POST and PUT /accounts keep it as stored"
 
 // guardAccountRoute is guardAccount for POST and PUT /accounts, which refuse a spec.policyId other than the stored one with 422; an omitted one was kept as stored by mergeAccountServerFields.
-func guardAccountRoute(d Deps) mutationGuard[account.Account] {
-	guard := guardAccount(d)
+func guardAccountRoute(guard mutationGuard[account.Account]) mutationGuard[account.Account] {
 	return func(ctx context.Context, action string, existing, incoming *account.Account) error {
 		if incoming != nil {
 			stored := ""

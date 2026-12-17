@@ -33,7 +33,9 @@ type crudMount struct {
 }
 
 func (r resource[T]) mount(m crudMount, opts routeOptions[T]) {
-	opts.refuseInUse = m.d.refuseInUse
+	if opts.refuseInUse == nil {
+		opts.refuseInUse = m.d.refuseInUse
+	}
 	m.rows.add(registerKind(m.api, m.protect, r.checks(m.d), r.store(m.d.Stores), r.metaOf, opts))
 }
 
@@ -42,22 +44,22 @@ func registerCRUD(api huma.API, d Deps, protect huma.Middlewares) kindIndex {
 	dk := newDirectoryKinds(d, newDirectoryOps(d))
 	c := refs(d)
 	teamResource.mount(m, routeOptions[team.Team]{
-		filter: &teamFilter, store: dk.teams, defaultOwner: meta.OwnerOrganization,
+		filter: &teamFilter, routeStore: dk.teams, defaultOwner: meta.OwnerOrganization,
 	})
 	projectResource.mount(m, routeOptions[project.Project]{
-		filter: &projectFilter, store: dk.projects, defaultOwner: meta.OwnerTeam,
+		filter: &projectFilter, routeStore: dk.projects, defaultOwner: meta.OwnerTeam,
 	})
 	serviceAccountResource.mount(m, routeOptions[serviceaccount.ServiceAccount]{
-		filter: &serviceAccountFilter, store: dk.serviceAccounts, defaultOwner: meta.OwnerProject,
+		filter: &serviceAccountFilter, routeStore: dk.serviceAccounts, defaultOwner: meta.OwnerProject,
 	})
 	groupResource.mount(m, routeOptions[group.Group]{
-		filter: &groupFilter, store: dk.groups, defaultOwner: meta.OwnerOrganization,
+		filter: &groupFilter, routeStore: dk.groups, defaultOwner: meta.OwnerOrganization,
 	})
 	roleResource.mount(m, routeOptions[role.Role]{
-		filter: &roleFilter, store: dk.roles, defaultOwner: meta.OwnerOrganization,
+		filter: &roleFilter, routeStore: dk.roles, defaultOwner: meta.OwnerOrganization,
 	})
 	roleBindingResource.mount(m, routeOptions[rolebinding.RoleBinding]{
-		filter: &roleBindingFilter, store: dk.roleBindings,
+		filter: &roleBindingFilter, routeStore: dk.roleBindings,
 	})
 	providerResource.mount(m, routeOptions[provider.Provider]{filter: &providerFilter})
 	hostResource.mount(m, routeOptions[host.Host]{
@@ -91,14 +93,13 @@ func registerCRUD(api huma.API, d Deps, protect huma.Middlewares) kindIndex {
 	registerKeyCreate(api, d, protect)
 
 	// Direct account edits must also enforce the policy subresource rule.
-	ac := accountResource.checks(d)
-	ac.guard = guardAccountRoute(d)
-	m.rows.add(registerKind(api, protect, ac, d.Stores.Account, accountResource.metaOf, routeOptions[account.Account]{
-		store: accountRows{Store: d.Stores.Account, d: d}, defaultOwner: meta.OwnerUser, filter: &accountFilter,
+	accountResource.mount(m, routeOptions[account.Account]{
+		wrapGuard:  guardAccountRoute,
+		routeStore: accountRows{Store: d.Stores.Account, d: d}, defaultOwner: meta.OwnerUser, filter: &accountFilter,
 		enrich: d.enrichAccount, enrichList: d.enrichAccounts, refuseInUse: d.accountInUse,
 		mergeUpdate: mergeAccountServerFields,
 		usable:      usableFor(c, "pool", refcheck.Checker.UsablePoolAccount).or("host-key", refcheck.Checker.UsableHostKeyAccount),
-	}))
+	})
 	poolResource.mount(m, routeOptions[pool.Pool]{
 		filter: &poolFilter, defaultOwner: meta.OwnerUser, usable: usableFor(c, "policy", refcheck.Checker.UsablePool),
 	})

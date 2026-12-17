@@ -98,7 +98,8 @@ func interceptAuthAndForeign(index int, env *catalogmanifest.Envelope, node *yam
 		}
 		return toParsed(doc), true, nil
 	}
-	// User documents under other versions belong to the identity loader.
+	// Only User belongs to the identity loader. Passing other unknown kinds
+	// through here would silently skip misspelled kinds during seeding.
 	if env.Kind == authmanifest.KindUser {
 		return catalogmanifest.Document{Foreign: env.Kind}, true, nil
 	}

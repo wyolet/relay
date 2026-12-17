@@ -47,7 +47,7 @@ func planKind[D any, T any](ctx context.Context, b *builder, k kindWiring[D, T])
 
 	declared := make(map[string]bool, len(k.Docs))
 	for _, d := range k.Docs {
-		wm := manifest.PayloadMeta(d)
+		wm := docMeta(d)
 		name := wm.Name
 		if declared[name] {
 			return &DuplicateError{Kind: k.Kind, Name: name}

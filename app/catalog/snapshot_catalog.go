@@ -3,7 +3,6 @@ package catalog
 import (
 	"cmp"
 	"slices"
-	"sort"
 
 	"github.com/wyolet/relay/pkg/catalogkind/binding"
 	"github.com/wyolet/relay/pkg/catalogkind/host"
@@ -134,7 +133,7 @@ func (s *Snapshot) ModelsByProvider(providerID string) []*model.Model {
 			out = append(out, m)
 		}
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Meta.Name < out[j].Meta.Name })
+	slices.SortFunc(out, func(a, b *model.Model) int { return cmp.Compare(a.Meta.Name, b.Meta.Name) })
 	return out
 }
 
@@ -182,12 +181,7 @@ func (s *Snapshot) SystemRateLimitByName(name string) (*ratelimit.RateLimit, boo
 // Hosts returns all enabled Host rows. Stable order by slug. Used by
 // the /v1/proxy/hosts list endpoint.
 func (s *Snapshot) Hosts() []*host.Host {
-	out := make([]*host.Host, 0, len(s.hostsByID))
-	for _, h := range s.hostsByName {
-		out = append(out, h)
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Meta.Name < out[j].Meta.Name })
-	return out
+	return bySlug(s.hostsByName, func(row *host.Host) string { return row.Meta.Name })
 }
 
 // Pricing returns the enabled Pricing with this id, or false.

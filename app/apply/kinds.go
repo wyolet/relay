@@ -223,4 +223,10 @@ func (b *builder) run(ctx context.Context, docs []manifest.Document) error {
 	return nil
 }
 
-func docName[D any](d *D) string { return manifest.PayloadMeta(d).Name }
+func docName[D any](d *D) string { return docMeta(d).Name }
+func docMeta[D any](d *D) manifest.WireMeta {
+	if m := manifest.PayloadMeta(d); m != nil {
+		return *m
+	}
+	return manifest.WireMeta{}
+}
