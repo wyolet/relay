@@ -104,6 +104,7 @@ func (r *aggregateRow) extend(from, to *time.Time) {
 	}
 }
 
+// ReadSummary returns the summary and, for Postgres, its pending token merge.
 func (d Dialect) ReadSummary(rows Rows, groupBy, distinct string) (usage.SummaryResult, *TokenIndex, error) {
 	var result usage.SummaryResult
 	var index *TokenIndex
@@ -141,6 +142,7 @@ func (d Dialect) ReadSummary(rows Rows, groupBy, distinct string) (usage.Summary
 	return result, index, err
 }
 
+// ReadSeries orders series by request count and keeps each bucket in query order.
 func (d Dialect) ReadSeries(rows Rows, q usage.TimeSeriesQuery) (usage.TimeSeriesResult, *TokenIndex, error) {
 	result := usage.TimeSeriesResult{Interval: q.Interval.String()}
 	var index *TokenIndex
@@ -189,6 +191,8 @@ type pointKey struct {
 	group string
 	unix  int64
 }
+
+// TokenIndex joins Postgres token sums to the groups from the first query.
 type TokenIndex struct {
 	byPoint         map[pointKey]map[string]int64
 	grouped, series bool

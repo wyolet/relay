@@ -75,3 +75,29 @@ func TestGroupUsesBoundMapKeysAndAllowlistedDimensions(t *testing.T) {
 		}
 	}
 }
+
+func TestBoundsAndSearchBindings(t *testing.T) {
+	from := time.Unix(100, 0).UTC()
+	q := usage.EventQuery{From: from, Since: time.Hour, To: from.Add(time.Hour), Before: from.Add(time.Minute),
+		StatusMin: 200, StatusMax: 399, AttemptsMin: 2, DurationMsMin: 5, DurationMsMax: 10,
+		TTFTMsMin: 1, TTFTMsMax: 4, Streamed: new(false), ErrorsOnly: new(false), Q: "needle"}
+	for _, d := range []Dialect{Postgres, ClickHouse} {
+		g, err := d.Group(q, "model_id", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := []any{q.From, q.To, q.Before, int16(200), int16(399), false, int16(2), int64(5), int64(10), int64(1), int64(4), "%needle%"}
+		timing := "upstream_response_start IS NOT NULL"
+		if d == ClickHouse {
+			want[3], want[4], want[5], want[6] = uint16(200), uint16(399), uint8(0), uint16(2)
+			want = append(want, "%needle%", "%needle%", "%needle%")
+			timing = "upstream_response_start >= 0"
+		}
+		if diff := cmp.Diff(want, g.Args); diff != "" {
+			t.Errorf("%s args (-want +got): %s", d, diff)
+		}
+		if strings.Contains(g.Where, "now()") || !strings.Contains(g.Where, timing) || !strings.Contains(g.Where, "status < 400 AND error_kind = ''") || g.Label == "" || g.LabelTime == "" {
+			t.Errorf("%s: %+v", d, g)
+		}
+	}
+}

@@ -35,7 +35,7 @@ func (s *Sink) TimeSeries(ctx context.Context, q usage.TimeSeriesQuery) (usage.T
 		selLabel = g.Label + " AS lbl, " + g.LabelTime + " AS lbl_ts, "
 	}
 	sql := fmt.Sprintf(`
-SELECT %s%s%s AS bucket,`+aggregateColumns+`%s
+SELECT %s%s%s AS bucket,`+querysql.ClickHouseColumns+`%s
 FROM %s%s
 GROUP BY %sbucket
 ORDER BY %sbucket`,

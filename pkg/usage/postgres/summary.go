@@ -20,7 +20,8 @@ func (s *Sink) Summary(ctx context.Context, q usage.SummaryQuery) (usage.Summary
 	if err != nil {
 		return usage.SummaryResult{}, err
 	}
-	selGroup, groupClause, orderClause := "", ungroupedHaving, "ORDER BY requests DESC"
+	// HAVING removes the default aggregate row for an empty window.
+	selGroup, groupClause, orderClause := "", "HAVING count(*) > 0", "ORDER BY requests DESC"
 	subGroup := ""
 	if g.Expr != "" {
 		// Match the other readers' bytewise tiebreak.
@@ -34,7 +35,7 @@ func (s *Sink) Summary(ctx context.Context, q usage.SummaryQuery) (usage.Summary
 		selLabel = g.Label + " AS lbl,"
 	}
 	scalarSQL := fmt.Sprintf(`
-SELECT %s%s`+aggregateColumns+`%s
+SELECT %s%s`+querysql.PostgresColumns+`%s
 FROM %s%s
 %s
 %s`,

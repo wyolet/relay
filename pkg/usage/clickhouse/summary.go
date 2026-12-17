@@ -18,7 +18,8 @@ func (s *Sink) Summary(ctx context.Context, q usage.SummaryQuery) (usage.Summary
 	if err != nil {
 		return usage.SummaryResult{}, err
 	}
-	selGroup, groupClause, orderClause := "", ungroupedHaving, "ORDER BY requests DESC"
+	// HAVING removes the default aggregate row for an empty window.
+	selGroup, groupClause, orderClause := "", "HAVING count() > 0", "ORDER BY requests DESC"
 	if g.Expr != "" {
 		selGroup = g.Expr + " AS grp,"
 		groupClause = "GROUP BY grp"
@@ -29,7 +30,7 @@ func (s *Sink) Summary(ctx context.Context, q usage.SummaryQuery) (usage.Summary
 		selLabel = g.Label + " AS lbl,"
 	}
 	sql := fmt.Sprintf(`
-SELECT %s%s`+aggregateColumns+`%s
+SELECT %s%s`+querysql.ClickHouseColumns+`%s
 FROM %s%s
 %s
 %s`,
