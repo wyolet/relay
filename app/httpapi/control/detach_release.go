@@ -68,20 +68,20 @@ func (d Deps) referenceEdit(kind string, gone goneRows) referenceEditor {
 	case "pricing":
 		return rowEdit[pricing.Pricing]{
 			plural: "pricings", store: s.Pricing, validate: (*pricing.Pricing).Validate,
-			metaOf: func(p *pricing.Pricing) *meta.Metadata { return &p.Meta },
+			metaOf: pricingResource.metaOf,
 			drop:   func(p *pricing.Pricing) bool { return dropKeepingOne(&p.Spec.TargetModelIDs, gone.id) },
 		}
 	case "host-binding":
 		return rowEdit[binding.Binding]{
 			plural: "host-bindings", store: s.Binding, validate: (*binding.Binding).Validate,
-			metaOf: func(b *binding.Binding) *meta.Metadata { return &b.Meta },
+			metaOf: bindingResource.metaOf,
 			drop:   func(b *binding.Binding) bool { return clearMatching(&b.Spec.PricingID, gone.id) },
 		}
 	case "role-binding":
 		return rowEdit[rolebinding.RoleBinding]{
 			plural: "role-bindings", store: s.RoleBinding, guard: guardRoleBinding(d),
 			validate: func(b *rolebinding.RoleBinding) error { b.StampOwner(); return b.Validate() },
-			metaOf:   func(b *rolebinding.RoleBinding) *meta.Metadata { return &b.Meta },
+			metaOf:   roleBindingResource.metaOf,
 			drop:     func(b *rolebinding.RoleBinding) bool { return dropKeepingOne(&b.Spec.Subjects, gone.subject) },
 		}
 	case "user":

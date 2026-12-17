@@ -16,7 +16,7 @@ import (
 	"github.com/wyolet/relay/app/key"
 	"github.com/wyolet/relay/auth/apikey"
 	"github.com/wyolet/relay/pkg/ids"
-	"github.com/wyolet/relay/pkg/meta"
+
 	"github.com/wyolet/relay/pkg/slug"
 )
 
@@ -78,7 +78,7 @@ func registerKeyCreate(api huma.API, d Deps, protect huma.Middlewares) {
 			if base == "" {
 				base = "key"
 			}
-			k.Meta.Name = slug.Unique(base, slugTakenFn(d.Stores.Key, func(rk *key.Key) *meta.Metadata { return &rk.Meta }))
+			k.Meta.Name = slug.Unique(base, slugTakenFn(d.Stores.Key, keyResource.metaOf))
 		}
 		k.Spec.Principal = key.Principal{Kind: in.Body.Spec.Principal.Kind, ID: in.Body.Spec.Principal.ID}
 		if k.Spec.Principal == (key.Principal{}) {
