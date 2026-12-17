@@ -1,6 +1,8 @@
 package catalog
 
 import (
+	"cmp"
+	"slices"
 	"sort"
 
 	"github.com/wyolet/relay/pkg/catalogkind/binding"
@@ -105,16 +107,21 @@ func (s *Snapshot) SnapshotByName(name string) (*model.Model, *model.Snapshot, b
 	return r.Model, r.Snapshot, true
 }
 
+// Keep empty listings non-nil so JSON clients still see an empty array.
+func bySlug[T any](rows map[string]*T, slug func(*T) string) []*T {
+	out := make([]*T, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, row)
+	}
+	slices.SortFunc(out, func(a, b *T) int { return cmp.Compare(slug(a), slug(b)) })
+	return out
+}
+
 // AllModels returns every enabled Model in stable slug order. Used by
 // the /catalog/resolve endpoint for host-only refs ("@bedrock") that
 // need to walk the entire catalog rather than a single provider.
 func (s *Snapshot) AllModels() []*model.Model {
-	out := make([]*model.Model, 0, len(s.modelsByID))
-	for _, m := range s.modelsByID {
-		out = append(out, m)
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Meta.Name < out[j].Meta.Name })
-	return out
+	return bySlug(s.modelsByID, func(row *model.Model) string { return row.Meta.Name })
 }
 
 // ModelsByProvider returns every enabled Model whose owning Provider
@@ -137,42 +144,22 @@ func (s *Snapshot) ModelsByProvider(providerID string) []*model.Model {
 
 // AllProviders returns every Provider in the snapshot, sorted by slug.
 func (s *Snapshot) AllProviders() []*provider.Provider {
-	out := make([]*provider.Provider, 0, len(s.providersByID))
-	for _, p := range s.providersByID {
-		out = append(out, p)
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Meta.Name < out[j].Meta.Name })
-	return out
+	return bySlug(s.providersByID, func(row *provider.Provider) string { return row.Meta.Name })
 }
 
 // AllPolicies returns every Policy in the snapshot, sorted by slug.
 func (s *Snapshot) AllPolicies() []*policy.Policy {
-	out := make([]*policy.Policy, 0, len(s.policiesByID))
-	for _, p := range s.policiesByID {
-		out = append(out, p)
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Meta.Name < out[j].Meta.Name })
-	return out
+	return bySlug(s.policiesByID, func(row *policy.Policy) string { return row.Meta.Name })
 }
 
 // AllRateLimits returns every RateLimit in the snapshot, sorted by slug.
 func (s *Snapshot) AllRateLimits() []*ratelimit.RateLimit {
-	out := make([]*ratelimit.RateLimit, 0, len(s.rateLimitsByID))
-	for _, r := range s.rateLimitsByID {
-		out = append(out, r)
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Meta.Name < out[j].Meta.Name })
-	return out
+	return bySlug(s.rateLimitsByID, func(row *ratelimit.RateLimit) string { return row.Meta.Name })
 }
 
 // AllPricings returns every Pricing in the snapshot, sorted by slug.
 func (s *Snapshot) AllPricings() []*pricing.Pricing {
-	out := make([]*pricing.Pricing, 0, len(s.pricingsByID))
-	for _, p := range s.pricingsByID {
-		out = append(out, p)
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Meta.Name < out[j].Meta.Name })
-	return out
+	return bySlug(s.pricingsByID, func(row *pricing.Pricing) string { return row.Meta.Name })
 }
 
 // RateLimit returns the enabled RateLimit with this id, or false.
@@ -253,10 +240,5 @@ func (s *Snapshot) BindingsForModel(modelID string) []*binding.Binding {
 
 // AllBindings returns every binding in the snapshot, sorted by name.
 func (s *Snapshot) AllBindings() []*binding.Binding {
-	out := make([]*binding.Binding, 0, len(s.bindingsByID))
-	for _, b := range s.bindingsByID {
-		out = append(out, b)
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Meta.Name < out[j].Meta.Name })
-	return out
+	return bySlug(s.bindingsByID, func(row *binding.Binding) string { return row.Meta.Name })
 }

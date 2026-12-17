@@ -1,8 +1,6 @@
 package catalog
 
 import (
-	"sort"
-
 	"github.com/wyolet/relay/app/group"
 	"github.com/wyolet/relay/app/role"
 	"github.com/wyolet/relay/app/rolebinding"
@@ -28,12 +26,7 @@ func (s *Snapshot) GroupsForUser(userID string) []string {
 
 // AllGroups returns every Group in the snapshot, sorted by slug.
 func (s *Snapshot) AllGroups() []*group.Group {
-	out := make([]*group.Group, 0, len(s.groupsByID))
-	for _, g := range s.groupsByID {
-		out = append(out, g)
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Meta.Name < out[j].Meta.Name })
-	return out
+	return bySlug(s.groupsByID, func(row *group.Group) string { return row.Meta.Name })
 }
 
 // Role returns the enabled Role with this id, or false.
@@ -63,12 +56,7 @@ func (s *Snapshot) RoleBindingsForSubject(subject string) []*rolebinding.RoleBin
 
 // AllRoles returns every Role in the snapshot, sorted by slug.
 func (s *Snapshot) AllRoles() []*role.Role {
-	out := make([]*role.Role, 0, len(s.rolesByID))
-	for _, r := range s.rolesByID {
-		out = append(out, r)
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Meta.Name < out[j].Meta.Name })
-	return out
+	return bySlug(s.rolesByID, func(row *role.Role) string { return row.Meta.Name })
 }
 
 // AllRoleBindings returns every RoleBinding in the snapshot, sorted by slug.

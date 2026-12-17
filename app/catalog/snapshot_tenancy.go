@@ -2,7 +2,6 @@ package catalog
 
 import (
 	"slices"
-	"sort"
 
 	"github.com/wyolet/relay/app/project"
 	"github.com/wyolet/relay/app/serviceaccount"
@@ -42,22 +41,12 @@ func (s *Snapshot) ProjectsInTeam(teamID string) []*project.Project {
 
 // AllTeams returns every Team in the snapshot, sorted by slug.
 func (s *Snapshot) AllTeams() []*team.Team {
-	out := make([]*team.Team, 0, len(s.teamsByID))
-	for _, t := range s.teamsByID {
-		out = append(out, t)
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Meta.Name < out[j].Meta.Name })
-	return out
+	return bySlug(s.teamsByID, func(row *team.Team) string { return row.Meta.Name })
 }
 
 // AllProjects returns every Project in the snapshot, sorted by slug.
 func (s *Snapshot) AllProjects() []*project.Project {
-	out := make([]*project.Project, 0, len(s.projectsByID))
-	for _, p := range s.projectsByID {
-		out = append(out, p)
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Meta.Name < out[j].Meta.Name })
-	return out
+	return bySlug(s.projectsByID, func(row *project.Project) string { return row.Meta.Name })
 }
 
 // ServiceAccount returns the enabled ServiceAccount with this id, or false.
@@ -134,10 +123,5 @@ func (s *Snapshot) dropServiceAccountOwner(id string) {
 
 // AllServiceAccounts returns every ServiceAccount in the snapshot, sorted by slug.
 func (s *Snapshot) AllServiceAccounts() []*serviceaccount.ServiceAccount {
-	out := make([]*serviceaccount.ServiceAccount, 0, len(s.serviceAccountsByID))
-	for _, sa := range s.serviceAccountsByID {
-		out = append(out, sa)
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Meta.Name < out[j].Meta.Name })
-	return out
+	return bySlug(s.serviceAccountsByID, func(row *serviceaccount.ServiceAccount) string { return row.Meta.Name })
 }
