@@ -133,8 +133,7 @@ func testAPI(t *testing.T, actors map[string]*actor.Actor, mw ...func(http.Handl
 func mountKind[T any](api huma.API, plural, singular string, store entityStore[T], authzr authz.Authorizer,
 	metaOf func(*T) *meta.Metadata, validate func(*T) error, defaultOwner meta.OwnerKind, guard mutationGuard[T], gov settings.Reader,
 ) kindRows {
-	return registerKind[T](api, plural, singular, store, authzr, metaOf, validate, defaultOwner,
-		listScanResolver[T](store, metaOf), guard, nil, nil, nil, nil, gov, false, nil, nil, nil)
+	return registerKind(api, nil, kindChecks[T]{plural: plural, singular: singular, authz: authzr, gov: gov, validate: validate, guard: guard}, store, metaOf, routeOptions[T]{defaultOwner: defaultOwner})
 }
 
 // newThingHarness serves scopedThing rows as plural under authzr and gov.
