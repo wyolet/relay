@@ -56,7 +56,7 @@ The standalone image's entrypoint starts Postgres and the server and ignores arg
 
 Starts the inference listener (`RELAY_PORT`, default `8080`) and the control listener (`RELAY_CONTROL_PORT`, default `8081`), applying pending schema migrations first unless `RELAY_MIGRATE_ON_BOOT=off`. Every server setting is an environment variable; see [Configuration](/configuration).
 
-On `SIGTERM` or `SIGINT` it stops accepting requests and waits up to `RELAY_SHUTDOWN_DEADLINE_S` seconds (default `15`) for in-flight work. It exits `1` when the configuration is invalid, `RELAY_PG_DSN` is unset, Postgres can't be opened, or a listener fails.
+On `SIGTERM` or `SIGINT` it stops accepting requests and waits up to `RELAY_SHUTDOWN_DEADLINE_S` seconds (default `15`) for active HTTP requests. Relay then closes remaining connections and allows up to five additional seconds for request accounting. It exits `1` when the configuration is invalid, `RELAY_PG_DSN` is unset, Postgres can't be opened, or a listener fails.
 
 ## relay apply
 

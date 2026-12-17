@@ -298,7 +298,11 @@ func (p *Pipeline) runPostFlight(req *Request, res limits.Reservation, body []by
 		// Join before touching the session. Unsupported or damaged streams
 		// retain only frames decoded so far, never an unbounded raw replay.
 		if err := observer.Close(); err != nil && p.Logger != nil {
-			p.Logger.Warn("proxy: incomplete stream observation", "err", err, "content_encoding", encoding)
+			level := slog.LevelWarn
+			if failure := req.Lifecycle.DeliveryFailure; failure != nil && failure.ErrorKind == "client_canceled" {
+				level = slog.LevelDebug
+			}
+			p.Logger.Log(ctx, level, "proxy: incomplete stream observation", "err", err, "content_encoding", encoding)
 		}
 		req.Lifecycle.StreamSession().Finish()
 	} else if len(body) > 0 {

@@ -412,6 +412,7 @@ func serveResponse(d Deps, w http.ResponseWriter, r *http.Request, in DispatchIn
 	surfaceDroppedParams(w, req.ModelName, result.BodyDropped, metrics.DropSupersededByRename)
 
 	lc := req.Lifecycle
+	var failure *lifecycle.PostFlightEvent
 	if canon == nil {
 		w.WriteHeader(result.Status)
 		dst, stop := keepAliveWriter(d, w, r, in)
@@ -423,13 +424,13 @@ func serveResponse(d Deps, w http.ResponseWriter, r *http.Request, in DispatchIn
 			dst = filter
 		}
 		if _, kind, err := copyResponse(dst, result.Body); err != nil {
-			lc.DeliveryFailure = &lifecycle.PostFlightEvent{ErrorKind: kind, ErrorMessage: err.Error()}
+			failure = &lifecycle.PostFlightEvent{ErrorKind: kind, ErrorMessage: err.Error()}
 		} else if filter != nil {
-			lc.DeliveryFailure = writeFailure(filter.writeHeld())
+			failure = writeFailure(filter.writeHeld())
 		}
 	} else if result.Status >= 400 {
 		// Preserve the provider's diagnostic, even for translated streams.
-		lc.DeliveryFailure = forwardUpstreamError(w, result.Body, result.Status)
+		failure = forwardUpstreamError(w, result.Body, result.Status)
 	} else {
 		w.Header().Del("Content-Encoding")
 		w.Header().Del("Content-Length")
@@ -440,14 +441,28 @@ func serveResponse(d Deps, w http.ResponseWriter, r *http.Request, in DispatchIn
 			dst, stop := keepAliveWriter(d, w, r, in)
 			defer stop()
 			shapes := streamShapes{upstream: req.BodyShape, inbound: in.Inbound}
-			lc.DeliveryFailure = streamCanonical(d, dst, r, result.Body, echo, canonical, shapes, lc.Translator.NewToCanonicalStream(), fromCanonicalStream(spec.Translator, canon))
+			failure = streamCanonical(d, dst, r, result.Body, echo, canonical, shapes, lc.Translator.NewToCanonicalStream(), fromCanonicalStream(spec.Translator, canon))
 		} else {
-			lc.DeliveryFailure = bufferCanonical(d, w, r, result.Body, result.Status, echo, canon, lc.Translator, spec.Translator)
+			failure = bufferCanonical(d, w, r, result.Body, result.Status, echo, canon, lc.Translator, spec.Translator)
 		}
 	}
-	if failure := lc.DeliveryFailure; failure != nil && failure.Status == 0 {
-		failure.Status = result.Status // already committed
+	recordDelivery(lc, r.Context(), result.Status, failure)
+}
+
+// A client leaving can interrupt either side of the copy. Only the
+// inbound context distinguishes that from a failure reading the provider.
+func recordDelivery(lc *lifecycle.Context, ctx context.Context, status int, failure *lifecycle.PostFlightEvent) {
+	if lc == nil || failure == nil {
+		return
 	}
+	if failure.Status == 0 {
+		failure.Status = status
+	}
+	if (failure.ErrorKind == "read_response" || failure.ErrorKind == "write_response") && errors.Is(ctx.Err(), context.Canceled) {
+		failure.ErrorKind = "client_canceled"
+		failure.ErrorMessage = context.Canceled.Error()
+	}
+	lc.DeliveryFailure = failure
 }
 
 func writeResponse(w io.Writer, b []byte) error {

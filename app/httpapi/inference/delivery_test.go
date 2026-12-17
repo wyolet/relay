@@ -26,10 +26,14 @@ func (h deliveryHealth) Unreachable(context.Context, string, string) { h <- fals
 type brokenWriter struct {
 	*httptest.ResponseRecorder
 	writes int
+	cancel context.CancelFunc
 }
 
 func (w *brokenWriter) Write([]byte) (int, error) {
 	w.writes++
+	if w.cancel != nil {
+		w.cancel()
+	}
 	return 0, io.ErrClosedPipe
 }
 
@@ -49,6 +53,7 @@ func TestDispatchDelivery(t *testing.T) {
 		{"buffer read", adapters.OpenAI, "{", false, true, false, 502, "read_response", 0},
 		{"oversize frame", adapters.OpenAI, oversize, true, false, false, 200, "read_response", 3},
 		{"stream read", adapters.OpenAI, anthropicMultiDeltaStream[0], true, true, false, 200, "read_response", 0},
+		{"caller canceled", adapters.OpenAI, stream, true, false, true, 200, "client_canceled", 3},
 		{"stream write", adapters.OpenAI, stream, true, false, true, 200, "write_response", 3},
 		{"byte pass read", adapters.Anthropic, "{", false, true, false, 200, "read_response", 0},
 		{"byte pass write", adapters.Anthropic, stream, true, false, true, 200, "write_response", 3},
@@ -95,6 +100,12 @@ func TestDispatchDelivery(t *testing.T) {
 			rec := httptest.NewRecorder()
 			var w http.ResponseWriter = rec
 			broken := &brokenWriter{ResponseRecorder: rec}
+			if tc.kind == "client_canceled" {
+				ctx, cancel := context.WithCancel(r.Context())
+				defer cancel()
+				r = r.WithContext(ctx)
+				broken.cancel = cancel
+			}
 			if tc.broken {
 				w = broken
 			}

@@ -3,6 +3,7 @@ package lifecycle
 import (
 	"context"
 	"log/slog"
+	"net/http"
 	"sync"
 	"time"
 )
@@ -20,6 +21,7 @@ type Registry struct {
 	stopUpgrades context.CancelFunc
 
 	mu               sync.RWMutex
+	draining         bool
 	preFlight        []PreFlightMiddleware
 	hooks            []Hook
 	collectors       []Collector
@@ -31,6 +33,24 @@ type Registry struct {
 func New() *Registry {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Registry{upgrades: ctx, stopUpgrades: cancel}
+}
+
+// TrackRequests keeps the registry alive until a forced disconnect has
+// unwound the handler and registered its final accounting work. Server.Close
+// closes connections but does not wait for their handlers.
+func (r *Registry) TrackRequests(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		r.mu.RLock()
+		if r.draining {
+			r.mu.RUnlock()
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		r.pending.Add(1)
+		r.mu.RUnlock()
+		defer r.pending.Done()
+		next.ServeHTTP(w, req)
+	})
 }
 
 // PostFlight starts detached work, including any response tail drain and
@@ -59,6 +79,10 @@ func (r *Registry) TrackUpgrade(parent context.Context) (context.Context, func()
 // Drain runs once HTTP and batch have stopped admitting requests. Upgraded
 // connections outlive Server.Shutdown and must stop producing work too.
 func (r *Registry) Drain(ctx context.Context) error {
+	// Exclude late admissions before waiting for a possibly empty group.
+	r.mu.Lock()
+	r.draining = true
+	r.mu.Unlock()
 	if r.stopUpgrades != nil {
 		r.stopUpgrades()
 	}

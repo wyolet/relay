@@ -112,19 +112,21 @@ func shutdown(cfg *config.Config, ctrlSrv, inferSrv, pprofSrv *http.Server, canc
 	}
 	shutCtx, shutCancel := context.WithTimeout(context.Background(), deadline)
 	defer shutCancel()
-	if ctrlSrv != nil {
-		_ = ctrlSrv.Shutdown(shutCtx)
-	}
-	_ = inferSrv.Shutdown(shutCtx)
-	if pprofSrv != nil {
-		_ = pprofSrv.Shutdown(shutCtx)
+	for _, srv := range []*http.Server{ctrlSrv, inferSrv, pprofSrv} {
+		if srv != nil && srv.Shutdown(shutCtx) != nil {
+			_ = srv.Close()
+		}
 	}
 	cancelListener()
 	// Drain in-flight batch jobs so the graceful-requeue path can run;
 	// without this the process exits mid-handler and interrupted jobs sit
 	// `running` until the rescuer discards them (MaxAttempts=1).
 	batchQueue.Wait()
-	if err := registry.Drain(shutCtx); err != nil {
+	// A long stream may have used the entire HTTP grace period. Allow
+	// the bounded response tail drain and settlement to finish separately.
+	drainCtx, cancelDrain := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancelDrain()
+	if err := registry.Drain(drainCtx); err != nil {
 		slog.Warn("relay: shutdown deadline reached before post-flight drained", "err", err)
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -122,7 +123,9 @@ func TestStreamAbortDuringGzip(t *testing.T) {
 	req.Headers.Set("Accept-Encoding", "gzip")
 	req.Lifecycle = lifecycle.NewContext("req", "proxy", time.Now())
 	req.Lifecycle.Translator = v1.IdentityTranslator{}
-	res, err := New(nil, reg, nil).Run(ctx, req)
+	var warnings bytes.Buffer
+	log := slog.New(slog.NewTextHandler(&warnings, &slog.HandlerOptions{Level: slog.LevelWarn}))
+	res, err := New(nil, reg, log).Run(ctx, req)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,10 +133,14 @@ func TestStreamAbortDuringGzip(t *testing.T) {
 	if _, err := io.ReadFull(res.Body, got); err != nil || !bytes.Equal(got, wire.Bytes()) {
 		t.Fatalf("wire prefix: %x, %v", got, err)
 	}
+	req.Lifecycle.DeliveryFailure = &lifecycle.PostFlightEvent{Status: 200, ErrorKind: "client_canceled"}
 	res.Abort()
 	_ = res.Body.Close()
 	select {
 	case ev := <-events:
+		if ev.ErrorKind != "client_canceled" || warnings.Len() != 0 {
+			t.Fatalf("outcome=%s warnings=%s", ev.ErrorKind, warnings.String())
+		}
 		if ev.Tokens["input"] != 5 {
 			t.Errorf("lost partial usage: %+v", ev)
 		}

@@ -101,7 +101,7 @@ The request path is performance-critical. In particular: no Postgres calls on th
 - Before execution, the inference handler records its own refusals. Once a runner accepts the request, it owns the outcome. Always close a returned response body, including when translation fails or a client disconnects.
 - A provider can perform billable work even if delivery fails. Keep its usage and credential health separate from the error the client sees. Failover ends when response bytes start flowing.
 - A stream session observes each upstream frame once. Inline usage and durable logging consume the same result. `Registry.Finalize` invokes collectors on every call, so only the completion owner may invoke it.
-- Start detached accounting work with `Registry.PostFlight`. Shutdown stops HTTP and batch producers, cancels upgraded connections, then waits for pending work within the remaining shutdown deadline. Settlement and logging queues close before their stores.
+- Start detached accounting work with `Registry.PostFlight`. Shutdown stops HTTP and batch producers, cancels upgraded connections, then waits for pending work for up to five additional seconds. Settlement and logging queues close before their stores.
 
 Run `go test -race ./pkg/lifecycle ./app/pipeline ./app/proxy ./app/httpapi/inference` after changing these boundaries. Exercise failure cases through the dispatcher and check the client response, the number of collector calls, and the final charge.
 
