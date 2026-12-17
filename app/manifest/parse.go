@@ -99,7 +99,7 @@ var relayParser = newRelayParser()
 
 // Parse reads one or more YAML documents from r and returns a Document slice.
 // Multi-doc YAML (--- separated) is fully supported. The auth module's kinds
-// are decoded by the module, strictly, under either apiVersion.
+// are decoded strictly only under the auth apiVersion.
 func Parse(r io.Reader) ([]Document, error) {
 	docs, err := relayParser.Parse(r)
 	return fromParsed(docs), err
