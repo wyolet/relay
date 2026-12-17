@@ -1,6 +1,7 @@
 package apply
 
 import (
+	"github.com/wyolet/relay/app/manifest"
 	"github.com/wyolet/relay/pkg/meta"
 )
 
@@ -9,86 +10,67 @@ import (
 // manifest.Resolver directly, so translate resolves cross-refs against the
 // post-mint state and forward references inside one apply resolve.
 type index struct {
-	Providers  map[string]string
-	Hosts      map[string]string
-	RateLimits map[string]string
-	HostKeys   map[string]string
-	Models     map[string]string
-	Pricings   map[string]string
-	Bindings   map[string]string
-	Policies   map[string]string
-	Keys       map[string]string
-	Teams      map[string]string
-	Projects   map[string]string
-
-	ServiceAccounts map[string]string
-	Groups          map[string]string
-	Roles           map[string]string
-	RoleBindings    map[string]string
-	Users           map[string]string
-	Accounts        map[string]string
-	Pools           map[string]string
-	Budgets         map[string]string
-}
-
-func nameIDs[T any](rows []*T, metaOf func(*T) *meta.Metadata) map[string]string {
-	ids := make(map[string]string, len(rows))
-	for _, row := range rows {
-		m := metaOf(row)
-		ids[m.Name] = m.ID
-	}
-	return ids
+	manifest.MapResolver
+	// Keys and role bindings are minted by apply but never referenced by other rows.
+	Keys, RoleBindings map[string]string
 }
 
 func newIndex(r *Rows) *index {
-	i := &index{
-		Providers:       nameIDs(r.Providers, providerMeta),
-		Hosts:           nameIDs(r.Hosts, hostMeta),
-		RateLimits:      nameIDs(r.RateLimits, rateLimitMeta),
-		HostKeys:        nameIDs(r.HostKeys, hostKeyMeta),
-		Models:          nameIDs(r.Models, modelMeta),
-		Pricings:        nameIDs(r.Pricings, pricingMeta),
-		Bindings:        nameIDs(r.Bindings, hostBindingMeta),
-		Policies:        nameIDs(r.Policies, policyMeta),
-		Accounts:        nameIDs(r.Accounts, accountMeta),
-		Pools:           nameIDs(r.Pools, poolMeta),
-		Budgets:         nameIDs(r.Budgets, budgetMeta),
-		Keys:            nameIDs(r.Keys, keyMeta),
-		Teams:           nameIDs(r.Teams, teamMeta),
-		Projects:        nameIDs(r.Projects, projectMeta),
-		ServiceAccounts: nameIDs(r.ServiceAccounts, serviceAccountMeta),
-		Groups:          nameIDs(r.Groups, groupMeta),
-		Roles:           nameIDs(r.Roles, roleMeta),
-		RoleBindings:    nameIDs(r.RoleBindings, roleBindingMeta),
-		Users:           make(map[string]string, len(r.Users)),
+	return &index{
+		MapResolver:  r.referenceMaps(byName),
+		Keys:         references(r.Keys, keyMeta, byName),
+		RoleBindings: references(r.RoleBindings, roleBindingMeta, byName),
 	}
+}
+
+type referenceOrder func(id, name string) (string, string)
+
+func byName(id, name string) (string, string) { return name, id }
+func byID(id, name string) (string, string)   { return id, name }
+
+func references[T any](rows []*T, metaOf func(*T) *meta.Metadata, order referenceOrder) map[string]string {
+	refs := make(map[string]string, len(rows))
+	for _, row := range rows {
+		m := metaOf(row)
+		k, v := order(m.ID, m.Name)
+		refs[k] = v
+	}
+	return refs
+}
+
+// ReverseResolver builds the export view directly from rows. Inverting
+// the apply index would lose distinct IDs that share a name.
+func (r *Rows) ReverseResolver() manifest.MapReverseResolver {
+	return manifest.MapReverseResolver(r.referenceMaps(byID))
+}
+
+// Apply and export must agree on which resource each reference names.
+func (r *Rows) referenceMaps(order referenceOrder) manifest.MapResolver {
+	users := make(map[string]string, len(r.Users))
 	for _, u := range r.Users {
-		i.Users[u.Username] = u.ID
+		k, v := order(u.ID, u.Username)
+		users[k] = v
 	}
-	return i
+	return manifest.MapResolver{
+		Users:           users,
+		Providers:       references(r.Providers, providerMeta, order),
+		Hosts:           references(r.Hosts, hostMeta, order),
+		RateLimits:      references(r.RateLimits, rateLimitMeta, order),
+		HostKeys:        references(r.HostKeys, hostKeyMeta, order),
+		Models:          references(r.Models, modelMeta, order),
+		Pricings:        references(r.Pricings, pricingMeta, order),
+		Bindings:        references(r.Bindings, hostBindingMeta, order),
+		Policies:        references(r.Policies, policyMeta, order),
+		Accounts:        references(r.Accounts, accountMeta, order),
+		Pools:           references(r.Pools, poolMeta, order),
+		Budgets:         references(r.Budgets, budgetMeta, order),
+		Teams:           references(r.Teams, teamMeta, order),
+		Projects:        references(r.Projects, projectMeta, order),
+		ServiceAccounts: references(r.ServiceAccounts, serviceAccountMeta, order),
+		Groups:          references(r.Groups, groupMeta, order),
+		Roles:           references(r.Roles, roleMeta, order),
+	}
 }
-
-func (i *index) ProviderID(n string) (string, bool)  { v, ok := i.Providers[n]; return v, ok }
-func (i *index) HostID(n string) (string, bool)      { v, ok := i.Hosts[n]; return v, ok }
-func (i *index) PolicyID(n string) (string, bool)    { v, ok := i.Policies[n]; return v, ok }
-func (i *index) ModelID(n string) (string, bool)     { v, ok := i.Models[n]; return v, ok }
-func (i *index) HostKeyID(n string) (string, bool)   { v, ok := i.HostKeys[n]; return v, ok }
-func (i *index) RateLimitID(n string) (string, bool) { v, ok := i.RateLimits[n]; return v, ok }
-func (i *index) PricingID(n string) (string, bool)   { v, ok := i.Pricings[n]; return v, ok }
-func (i *index) BindingID(n string) (string, bool)   { v, ok := i.Bindings[n]; return v, ok }
-func (i *index) TeamID(n string) (string, bool)      { v, ok := i.Teams[n]; return v, ok }
-func (i *index) ProjectID(n string) (string, bool)   { v, ok := i.Projects[n]; return v, ok }
-func (i *index) ServiceAccountID(n string) (string, bool) {
-	v, ok := i.ServiceAccounts[n]
-	return v, ok
-}
-func (i *index) GroupID(n string) (string, bool) { v, ok := i.Groups[n]; return v, ok }
-func (i *index) RoleID(n string) (string, bool)  { v, ok := i.Roles[n]; return v, ok }
-func (i *index) UserID(n string) (string, bool)  { v, ok := i.Users[n]; return v, ok }
-
-func (i *index) AccountID(n string) (string, bool) { v, ok := i.Accounts[n]; return v, ok }
-func (i *index) PoolID(n string) (string, bool)    { v, ok := i.Pools[n]; return v, ok }
-func (i *index) BudgetID(n string) (string, bool)  { v, ok := i.Budgets[n]; return v, ok }
 
 // mintIDs assigns a fresh UUIDv7 to every manifest name the index doesn't
 // know yet, before translate runs, so cross-refs resolve against names this

@@ -155,3 +155,29 @@ func TestApplyStoredIdentityAndWriteState(t *testing.T) {
 		t.Fatalf("user state = %+v, ID = %q", got, b.idx.Users[u.Username])
 	}
 }
+
+func TestExportNamesPreserveDistinctIDs(t *testing.T) {
+	rows := &Rows{
+		Hosts: []*host.Host{
+			{Meta: meta.Metadata{ID: "first", Name: "shared"}},
+			{Meta: meta.Metadata{ID: "second", Name: "shared"}},
+		},
+		Users: []*user.User{{ID: "u", Username: "alice"}},
+	}
+	idx := newIndex(rows)
+	rev := rows.ReverseResolver()
+	for _, id := range []string{"first", "second"} {
+		if name, ok := rev.HostName(id); !ok || name != "shared" {
+			t.Fatalf("HostName(%s) = %q, %v", id, name, ok)
+		}
+	}
+	if id, ok := idx.HostID("shared"); !ok || id != "second" {
+		t.Fatalf("HostID = %q, %v", id, ok)
+	}
+	if name, ok := rev.Username("u"); !ok || name != "alice" {
+		t.Fatalf("Username = %q, %v", name, ok)
+	}
+	if id, ok := idx.UserID("alice"); !ok || id != "u" {
+		t.Fatalf("UserID = %q, %v", id, ok)
+	}
+}
