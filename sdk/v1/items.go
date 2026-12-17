@@ -3,6 +3,8 @@ package v1
 import (
 	"encoding/json"
 	"fmt"
+
+	"github.com/wyolet/relay/sdk/internal/jsonunion"
 )
 
 // Message is an input or output message item (role + content).
@@ -217,55 +219,25 @@ func (r *Reasoning) MarshalJSON() ([]byte, error) {
 // use this instead of probing the type tag themselves, so a new item type
 // fails loudly rather than being silently dropped.
 func UnmarshalItem(data []byte) (Item, error) {
-	var probe struct {
-		Type ItemType `json:"type"`
+	typ, err := jsonunion.Type[ItemType](data, "item")
+	if err != nil {
+		return nil, err
 	}
-	if err := json.Unmarshal(data, &probe); err != nil {
-		return nil, fmt.Errorf("item: %w", err)
-	}
-	switch probe.Type {
+	switch typ {
 	case ItemTypeMessage:
-		var v Message
-		if err := json.Unmarshal(data, &v); err != nil {
-			return nil, fmt.Errorf("message item: %w", err)
-		}
-		return &v, nil
+		return jsonunion.Decode[Item](data, &Message{}, "message item")
 	case ItemTypeFunctionCall:
-		var v FunctionCall
-		if err := json.Unmarshal(data, &v); err != nil {
-			return nil, fmt.Errorf("function_call item: %w", err)
-		}
-		return &v, nil
+		return jsonunion.Decode[Item](data, &FunctionCall{}, "function_call item")
 	case ItemTypeFunctionCallOutput:
-		var v FunctionCallOutput
-		if err := json.Unmarshal(data, &v); err != nil {
-			return nil, fmt.Errorf("function_call_output item: %w", err)
-		}
-		return &v, nil
+		return jsonunion.Decode[Item](data, &FunctionCallOutput{}, "function_call_output item")
 	case ItemTypeReasoning:
-		var v Reasoning
-		if err := json.Unmarshal(data, &v); err != nil {
-			return nil, fmt.Errorf("reasoning item: %w", err)
-		}
-		return &v, nil
+		return jsonunion.Decode[Item](data, &Reasoning{}, "reasoning item")
 	default:
-		return nil, fmt.Errorf("unsupported item type %q", probe.Type)
+		return nil, fmt.Errorf("unsupported item type %q", typ)
 	}
 }
 
 // UnmarshalItems decodes a JSON array of items via UnmarshalItem.
 func UnmarshalItems(data []byte) ([]Item, error) {
-	var raws []json.RawMessage
-	if err := json.Unmarshal(data, &raws); err != nil {
-		return nil, fmt.Errorf("input array: %w", err)
-	}
-	items := make([]Item, 0, len(raws))
-	for _, raw := range raws {
-		it, err := UnmarshalItem(raw)
-		if err != nil {
-			return nil, err
-		}
-		items = append(items, it)
-	}
-	return items, nil
+	return jsonunion.Array(data, "input", UnmarshalItem)
 }

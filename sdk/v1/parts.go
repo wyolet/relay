@@ -3,6 +3,8 @@ package v1
 import (
 	"encoding/json"
 	"fmt"
+
+	"github.com/wyolet/relay/sdk/internal/jsonunion"
 )
 
 // --- Input parts ---
@@ -116,13 +118,9 @@ func (p *OutputTextPart) UnmarshalJSON(data []byte) error {
 	}
 	p.Text = raw.Text
 	if len(raw.Annotations) > 0 {
-		anns := make([]Annotation, 0, len(raw.Annotations))
-		for _, ab := range raw.Annotations {
-			a, err := unmarshalAnnotation(ab)
-			if err != nil {
-				return err
-			}
-			anns = append(anns, a)
+		anns, err := jsonunion.Elements(raw.Annotations, unmarshalAnnotation)
+		if err != nil {
+			return err
 		}
 		p.Annotations = anns
 	}
@@ -206,27 +204,17 @@ func (a *RawAnnotation) MarshalJSON() ([]byte, error) {
 
 // unmarshalAnnotation dispatches to the correct Annotation concrete type.
 func unmarshalAnnotation(data []byte) (Annotation, error) {
-	var probe struct {
-		Type string `json:"type"`
+	typ, err := jsonunion.Type[string](data, "annotation")
+	if err != nil {
+		return nil, err
 	}
-	if err := json.Unmarshal(data, &probe); err != nil {
-		return nil, fmt.Errorf("annotation: %w", err)
-	}
-	switch probe.Type {
+	switch typ {
 	case "url_citation":
-		var v URLCitationAnnotation
-		if err := json.Unmarshal(data, &v); err != nil {
-			return nil, fmt.Errorf("url_citation annotation: %w", err)
-		}
-		return &v, nil
+		return jsonunion.Decode[Annotation](data, &URLCitationAnnotation{}, "url_citation annotation")
 	case "text_citation":
-		var v TextCitationAnnotation
-		if err := json.Unmarshal(data, &v); err != nil {
-			return nil, fmt.Errorf("text_citation annotation: %w", err)
-		}
-		return &v, nil
+		return jsonunion.Decode[Annotation](data, &TextCitationAnnotation{}, "text_citation annotation")
 	default:
-		return &RawAnnotation{Type: probe.Type, JSON: data}, nil
+		return &RawAnnotation{Type: typ, JSON: data}, nil
 	}
 }
 
@@ -243,55 +231,25 @@ func unmarshalContent(raw json.RawMessage) ([]Part, error) {
 		}
 		return []Part{&TextPart{Text: s}}, nil
 	}
-	var raws []json.RawMessage
-	if err := json.Unmarshal(raw, &raws); err != nil {
-		return nil, fmt.Errorf("content array: %w", err)
-	}
-	parts := make([]Part, 0, len(raws))
-	for _, rb := range raws {
-		p, err := unmarshalPart(rb)
-		if err != nil {
-			return nil, err
-		}
-		parts = append(parts, p)
-	}
-	return parts, nil
+	return jsonunion.Array(raw, "content", unmarshalPart)
 }
 
 // unmarshalPart dispatches to the correct Part concrete type.
 func unmarshalPart(data []byte) (Part, error) {
-	var probe struct {
-		Type PartType `json:"type"`
+	typ, err := jsonunion.Type[PartType](data, "part")
+	if err != nil {
+		return nil, err
 	}
-	if err := json.Unmarshal(data, &probe); err != nil {
-		return nil, fmt.Errorf("part: %w", err)
-	}
-	switch probe.Type {
+	switch typ {
 	case PartTypeInputText:
-		var v TextPart
-		if err := json.Unmarshal(data, &v); err != nil {
-			return nil, fmt.Errorf("input_text part: %w", err)
-		}
-		return &v, nil
+		return jsonunion.Decode[Part](data, &TextPart{}, "input_text part")
 	case PartTypeInputImage:
-		var v ImagePart
-		if err := json.Unmarshal(data, &v); err != nil {
-			return nil, fmt.Errorf("input_image part: %w", err)
-		}
-		return &v, nil
+		return jsonunion.Decode[Part](data, &ImagePart{}, "input_image part")
 	case PartTypeInputFile:
-		var v FilePart
-		if err := json.Unmarshal(data, &v); err != nil {
-			return nil, fmt.Errorf("input_file part: %w", err)
-		}
-		return &v, nil
+		return jsonunion.Decode[Part](data, &FilePart{}, "input_file part")
 	case PartTypeOutputText:
-		var v OutputTextPart
-		if err := json.Unmarshal(data, &v); err != nil {
-			return nil, fmt.Errorf("output_text part: %w", err)
-		}
-		return &v, nil
+		return jsonunion.Decode[Part](data, &OutputTextPart{}, "output_text part")
 	default:
-		return nil, fmt.Errorf("unsupported part type %q", probe.Type)
+		return nil, fmt.Errorf("unsupported part type %q", typ)
 	}
 }
