@@ -21,60 +21,27 @@ func (s *Sink) TimeSeries(ctx context.Context, q usage.TimeSeriesQuery) (usage.T
 	if intervalSec <= 0 {
 		return usage.TimeSeriesResult{}, fmt.Errorf("usage/clickhouse: interval must be >= 1s")
 	}
-	groupBy := q.GroupBy
-	if groupBy != "" && !usage.IsValidGroupBy(groupBy) {
-		return usage.TimeSeriesResult{}, fmt.Errorf("usage/clickhouse: invalid groupBy %q", groupBy)
-	}
-	selDistinct, err := distinctSelect(q.Distinct)
+	g, err := querysql.ClickHouse.Group(q.EventQuery, q.GroupBy, q.Distinct)
 	if err != nil {
 		return usage.TimeSeriesResult{}, err
 	}
-
-	where, args := querysql.ClickHouse.Aggregate(q.EventQuery, q.GroupBy)
-
 	bucketExpr := fmt.Sprintf("toStartOfInterval(ts, INTERVAL %d second)", intervalSec)
-	selCols := bucketExpr + " AS bucket"
-	groupOrder := "bucket"
-	grouped := usage.Grouped(groupBy)
-	if grouped {
-		grpExpr := groupBy
-		if column, key, ok := usage.MapGroupKey(groupBy); ok {
-			grpExpr = column + "[?]"
-			// clickhouse-go substitutes ? placeholders in text order — the
-			// group key appears in the SELECT list, ahead of the WHERE args.
-			args = append([]any{key}, args...)
-		}
-		// Each bucket reports its latest slug and when it was seen; the newest across a series' buckets is the series label.
-		if labelExpr, labelTSExpr, ok := latestLabelSQL(groupBy); ok {
-			grpExpr += " AS grp, " + labelExpr + " AS lbl, " + labelTSExpr + " AS lbl_ts"
-		} else {
-			grpExpr += " AS grp"
-		}
-		selCols = grpExpr + ", " + selCols
-		groupOrder = "grp, bucket"
+	selPrefix, grpCols, selLabel := "", "", ""
+	if g.Expr != "" {
+		selPrefix = g.Expr + " AS grp, "
+		grpCols = "grp, "
 	}
-
+	if g.Label != "" {
+		selLabel = g.Label + " AS lbl, " + g.LabelTime + " AS lbl_ts, "
+	}
 	sql := fmt.Sprintf(`
-SELECT
-    %s,
-    toInt64(count())                AS requests,
-    `+errorSelectSQL+`,
-    sumMap(tokens)                  AS tokens,
-    toInt64(avg(duration_ms))           AS avg_ms,
-    toInt64(quantile(0.5)(duration_ms)) AS p50,
-    toInt64(quantile(0.95)(duration_ms)) AS p95,
-    toInt64(quantile(0.99)(duration_ms)) AS p99,
-    max(duration_ms)                AS max_ms,
-    `+ttftSelectSQL+`,
-    `+costSelectSQL+`,
-    min(ts)                         AS first_seen,
-    max(ts)                         AS last_seen%s
+SELECT %s%s%s AS bucket,`+aggregateColumns+`%s
 FROM %s%s
-GROUP BY %s
-ORDER BY %s`,
-		selCols, selDistinct, chTable, where, groupOrder, groupOrder)
+GROUP BY %sbucket
+ORDER BY %sbucket`,
+		selPrefix, selLabel, bucketExpr, g.Distinct, chTable, g.Where, grpCols, grpCols)
 
-	rows, err := s.conn.Query(ctx, sql, args...)
+	rows, err := s.conn.Query(ctx, sql, g.Args...)
 	if err != nil {
 		return usage.TimeSeriesResult{}, fmt.Errorf("usage/clickhouse: timeseries query: %w", err)
 	}

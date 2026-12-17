@@ -22,54 +22,29 @@ func (s *Sink) TimeSeries(ctx context.Context, q usage.TimeSeriesQuery) (usage.T
 	if intervalSec <= 0 {
 		return usage.TimeSeriesResult{}, fmt.Errorf("usage/postgres: interval must be >= 1s")
 	}
-	groupBy := q.GroupBy
-	if groupBy != "" && !usage.IsValidGroupBy(groupBy) {
-		return usage.TimeSeriesResult{}, fmt.Errorf("usage/postgres: invalid groupBy %q", groupBy)
-	}
-	selDistinct, err := distinctSelect(q.Distinct)
+	g, err := querysql.Postgres.Group(q.EventQuery, q.GroupBy, q.Distinct)
 	if err != nil {
 		return usage.TimeSeriesResult{}, err
 	}
-
-	where, args := querysql.Postgres.Aggregate(q.EventQuery, q.GroupBy)
 	bucketExpr := fmt.Sprintf("date_bin(interval '%d seconds', ts, TIMESTAMPTZ 'epoch')", intervalSec)
-
-	grouped := usage.Grouped(groupBy)
-	selPrefix, grpCols, subGrp := "", "", ""
-	if grouped {
-		var grpExpr string
-		grpExpr, args = groupExpr(groupBy, args)
-		selPrefix = grpExpr + " AS grp, "
+	selPrefix, grpCols, selLabel := "", "", ""
+	subGrp := ""
+	if g.Expr != "" {
+		selPrefix = g.Expr + " AS grp, "
 		grpCols = "grp, "
 		subGrp = "sub.grp, "
 	}
-	// Each bucket reports its latest slug and when it was seen; the newest across a series' buckets is the series label. Scalar query only: the label is an aggregate.
-	selLabel := ""
-	labelExpr, labelTSExpr, labeled := latestLabelSQL(groupBy)
-	if labeled {
-		selLabel = labelExpr + " AS lbl, " + labelTSExpr + " AS lbl_ts, "
+	if g.Label != "" {
+		selLabel = g.Label + " AS lbl, " + g.LabelTime + " AS lbl_ts, "
 	}
-
 	scalarSQL := fmt.Sprintf(`
-SELECT
-    %s%s%s AS bucket,
-    count(*)::bigint                              AS requests,
-    `+errorSelectSQL+`,
-    trunc(avg(duration_ms))::bigint               AS avg_ms,
-    (percentile_cont(0.5) WITHIN GROUP (ORDER BY duration_ms))::bigint  AS p50,
-    (percentile_cont(0.95) WITHIN GROUP (ORDER BY duration_ms))::bigint AS p95,
-    (percentile_cont(0.99) WITHIN GROUP (ORDER BY duration_ms))::bigint AS p99,
-    max(duration_ms)                              AS max_ms,
-    `+ttftSelectSQL+`,
-    `+costSelectSQL+`,
-    min(ts)                                       AS first_seen,
-    max(ts)                                       AS last_seen%s
+SELECT %s%s%s AS bucket,`+aggregateColumns+`%s
 FROM %s%s
 GROUP BY %sbucket
 ORDER BY %sbucket`,
-		selPrefix, selLabel, bucketExpr, selDistinct, s.cfg.Table, where, grpCols, grpCols)
+		selPrefix, selLabel, bucketExpr, g.Distinct, s.cfg.Table, g.Where, grpCols, grpCols)
 
-	scalarRows, err := s.pool.Query(ctx, scalarSQL, args...)
+	scalarRows, err := s.pool.Query(ctx, scalarSQL, g.Args...)
 	if err != nil {
 		return usage.TimeSeriesResult{}, fmt.Errorf("usage/postgres: timeseries scalar query: %w", err)
 	}
@@ -84,9 +59,9 @@ SELECT %ssub.bucket, kv.key, sum(kv.value::bigint)::bigint
 FROM (SELECT %s%s AS bucket, tokens FROM %s%s) AS sub
 CROSS JOIN LATERAL jsonb_each_text(sub.tokens) AS kv
 GROUP BY %ssub.bucket, kv.key`,
-			subGrp, selPrefix, bucketExpr, s.cfg.Table, where, subGrp,
+			subGrp, selPrefix, bucketExpr, s.cfg.Table, g.Where, subGrp,
 		)
-		tokenRows, err := s.pool.Query(ctx, tokenSQL, args...)
+		tokenRows, err := s.pool.Query(ctx, tokenSQL, g.Args...)
 		if err != nil {
 			return usage.TimeSeriesResult{}, fmt.Errorf("usage/postgres: timeseries token query: %w", err)
 		}

@@ -13,26 +13,21 @@ func (s *Sink) Facet(ctx context.Context, q usage.FacetQuery) ([]usage.FacetValu
 	if !usage.IsValidFacetDim(q.Dim) {
 		return nil, fmt.Errorf("usage/clickhouse: invalid facet dim %q", q.Dim)
 	}
-	where, args := querysql.ClickHouse.Aggregate(q.EventQuery, q.Dim)
-	dimExpr := q.Dim // column name matches the dimension in this schema
-	if column, key, ok := usage.MapGroupKey(q.Dim); ok {
-		// The key precedes the WHERE args: placeholders bind in text order.
-		dimExpr = column + "[?]"
-		args = append([]any{key}, args...)
+	g, err := querysql.ClickHouse.Group(q.EventQuery, q.Dim, "")
+	if err != nil {
+		return nil, err
 	}
-	labelExpr := "''"
-	if expr, _, ok := latestLabelSQL(q.Dim); ok {
-		labelExpr = expr
+	if g.Label == "" {
+		g.Label = "''"
 	}
-
 	sql := fmt.Sprintf(`
 SELECT %s AS v, %s AS lbl, toInt64(count()) AS requests
 FROM %s%s
 GROUP BY v
 ORDER BY requests DESC, v
-LIMIT %d`, dimExpr, labelExpr, chTable, where, usage.FacetLimit(q.Limit))
+LIMIT %d`, g.Expr, g.Label, chTable, g.Where, usage.FacetLimit(q.Limit))
 
-	rows, err := s.conn.Query(ctx, sql, args...)
+	rows, err := s.conn.Query(ctx, sql, g.Args...)
 	if err != nil {
 		return nil, fmt.Errorf("usage/clickhouse: facet query: %w", err)
 	}

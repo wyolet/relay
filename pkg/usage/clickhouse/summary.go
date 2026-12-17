@@ -14,59 +14,28 @@ func (s *Sink) Summary(ctx context.Context, q usage.SummaryQuery) (usage.Summary
 	if groupBy == "" {
 		groupBy = "source"
 	}
-	if !usage.IsValidGroupBy(groupBy) {
-		return usage.SummaryResult{}, fmt.Errorf("usage/clickhouse: invalid groupBy %q", groupBy)
-	}
-	selDistinct, err := distinctSelect(q.Distinct)
+	g, err := querysql.ClickHouse.Group(q.EventQuery, groupBy, q.Distinct)
 	if err != nil {
 		return usage.SummaryResult{}, err
 	}
-
-	grouped := usage.Grouped(groupBy)
 	selGroup, groupClause, orderClause := "", ungroupedHaving, "ORDER BY requests DESC"
-	var preArgs []any
-	if grouped {
-		grpExpr := groupBy // column name matches the GroupBy value in this schema
-		if column, key, ok := usage.MapGroupKey(groupBy); ok {
-			// <map>[?] binds the key (never spliced into SQL text); a missing
-			// key yields '' (Map default), matching the other backends.
-			grpExpr = column + "[?]"
-			preArgs = []any{key}
-		}
-		selGroup, groupClause = grpExpr+" AS grp,", "GROUP BY grp"
+	if g.Expr != "" {
+		selGroup = g.Expr + " AS grp,"
+		groupClause = "GROUP BY grp"
 		orderClause += ", grp"
 	}
-	labelExpr, _, labeled := latestLabelSQL(groupBy)
-	if labeled {
-		selGroup += " " + labelExpr + " AS lbl,"
+	selLabel := ""
+	if g.Label != "" {
+		selLabel = g.Label + " AS lbl,"
 	}
-
-	where, args := querysql.ClickHouse.Aggregate(q.EventQuery, groupBy)
-	// clickhouse-go substitutes ? placeholders in text order — the group
-	// key appears in the SELECT list, ahead of the WHERE args.
-	args = append(preArgs, args...)
-
 	sql := fmt.Sprintf(`
-SELECT
-    %s
-    toInt64(count())                    AS requests,
-    `+errorSelectSQL+`,
-    sumMap(tokens)                      AS tokens,
-    toInt64(avg(duration_ms))           AS avg_ms,
-    toInt64(quantile(0.5)(duration_ms)) AS p50,
-    toInt64(quantile(0.95)(duration_ms)) AS p95,
-    toInt64(quantile(0.99)(duration_ms)) AS p99,
-    max(duration_ms)                    AS max_ms,
-    `+ttftSelectSQL+`,
-    `+costSelectSQL+`,
-    min(ts)                             AS first_seen,
-    max(ts)                             AS last_seen%s
+SELECT %s%s`+aggregateColumns+`%s
 FROM %s%s
 %s
 %s`,
-		selGroup, selDistinct, chTable, where, groupClause, orderClause)
+		selGroup, selLabel, g.Distinct, chTable, g.Where, groupClause, orderClause)
 
-	rows, err := s.conn.Query(ctx, sql, args...)
+	rows, err := s.conn.Query(ctx, sql, g.Args...)
 	if err != nil {
 		return usage.SummaryResult{}, fmt.Errorf("usage/clickhouse: summary query: %w", err)
 	}

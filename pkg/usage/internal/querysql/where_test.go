@@ -49,3 +49,29 @@ func TestAggregateRefusalSelection(t *testing.T) {
 		}
 	}
 }
+
+func TestGroupUsesBoundMapKeysAndAllowlistedDimensions(t *testing.T) {
+	const key = "team name? '"
+	q := usage.EventQuery{RequestID: "id"}
+	for _, d := range []Dialect{Postgres, ClickHouse} {
+		g, err := d.Group(q, "tags."+key, "project_id")
+		if err != nil {
+			t.Fatal(err)
+		}
+		args := []any{"id", key}
+		expr := "COALESCE(tags->>$2, '')"
+		if d == ClickHouse {
+			args = []any{key, "id"}
+			expr = "tags[?]"
+		}
+		if g.Expr != expr || !cmp.Equal(g.Args, args) || !strings.Contains(g.Distinct, "project_id") {
+			t.Fatalf("%s grouping = %+v", d, g)
+		}
+		if _, err := d.Group(q, "unknown", ""); err == nil {
+			t.Errorf("%s accepted unrecognized group", d)
+		}
+		if _, err := d.Group(q, "model", "unknown"); err == nil {
+			t.Errorf("%s accepted unrecognized distinct column", d)
+		}
+	}
+}

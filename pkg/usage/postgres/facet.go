@@ -13,22 +13,21 @@ func (s *Sink) Facet(ctx context.Context, q usage.FacetQuery) ([]usage.FacetValu
 	if !usage.IsValidFacetDim(q.Dim) {
 		return nil, fmt.Errorf("usage/postgres: invalid facet dim %q", q.Dim)
 	}
-	where, args := querysql.Postgres.Aggregate(q.EventQuery, q.Dim)
-	var dimExpr string
-	dimExpr, args = groupExpr(q.Dim, args)
-	labelExpr := "''"
-	if expr, _, ok := latestLabelSQL(q.Dim); ok {
-		labelExpr = expr
+	g, err := querysql.Postgres.Group(q.EventQuery, q.Dim, "")
+	if err != nil {
+		return nil, err
 	}
-
+	if g.Label == "" {
+		g.Label = "''"
+	}
 	sql := fmt.Sprintf(`
 SELECT (%s) COLLATE "C" AS v, %s AS lbl, count(*)::bigint AS requests
 FROM %s%s
 GROUP BY v
 ORDER BY requests DESC, v
-LIMIT %d`, dimExpr, labelExpr, s.cfg.Table, where, usage.FacetLimit(q.Limit))
+LIMIT %d`, g.Expr, g.Label, s.cfg.Table, g.Where, usage.FacetLimit(q.Limit))
 
-	rows, err := s.pool.Query(ctx, sql, args...)
+	rows, err := s.pool.Query(ctx, sql, g.Args...)
 	if err != nil {
 		return nil, fmt.Errorf("usage/postgres: facet query: %w", err)
 	}

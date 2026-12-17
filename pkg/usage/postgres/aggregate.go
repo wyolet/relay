@@ -1,11 +1,5 @@
 package postgres
 
-import (
-	"fmt"
-
-	"github.com/wyolet/relay/pkg/usage"
-)
-
 // errorSelectSQL counts errors and their status-class split, matching usage.SummaryRow's invariant (any status >= 500 is 5xx; 429 is throttled).
 const errorSelectSQL = `
     count(*) FILTER (WHERE status >= 400)::bigint                  AS error_count,
@@ -35,24 +29,16 @@ const costSelectSQL = `
     COALESCE(sum(cost_nanos), 0)::bigint                  AS cost_nanos,
     count(*) FILTER (WHERE cost_nanos IS NULL)::bigint    AS unpriced`
 
-// latestLabelSQL selects the newest non-empty slug in dim's label column and that slug's timestamp; ok is false when dim has no label column. With no non-empty slug the label is empty and the timestamp NULL.
-func latestLabelSQL(dim string) (label, labelTS string, ok bool) {
-	col, ok := usage.LabelColumn(dim)
-	if !ok {
-		return "", "", false
-	}
-	return fmt.Sprintf("COALESCE((array_agg(%s ORDER BY ts DESC) FILTER (WHERE %s <> ''))[1], '')", col, col),
-		fmt.Sprintf("max(ts) FILTER (WHERE %s <> '')", col), true
-}
-
-// groupExpr returns the SQL grouping expression for groupBy. Static
-// dimensions are column names; the dynamic "tags.<key>" / "extras.<key>"
-// dimensions bind the key as a positional arg (never spliced into SQL text)
-// and group on the map value, missing key folded to ”.
-func groupExpr(groupBy string, args []any) (string, []any) {
-	if column, key, ok := usage.MapGroupKey(groupBy); ok {
-		args = append(args, key)
-		return fmt.Sprintf("COALESCE(%s->>$%d, '')", column, len(args)), args
-	}
-	return groupBy, args
-}
+// Both projections must match the scan order in querysql.
+const aggregateColumns = `
+    count(*)::bigint                              AS requests,
+    ` + errorSelectSQL + `,
+    trunc(avg(duration_ms))::bigint               AS avg_ms,
+    (percentile_cont(0.5) WITHIN GROUP (ORDER BY duration_ms))::bigint  AS p50,
+    (percentile_cont(0.95) WITHIN GROUP (ORDER BY duration_ms))::bigint AS p95,
+    (percentile_cont(0.99) WITHIN GROUP (ORDER BY duration_ms))::bigint AS p99,
+    max(duration_ms)                              AS max_ms,
+    ` + ttftSelectSQL + `,
+    ` + costSelectSQL + `,
+    min(ts)                                       AS first_seen,
+    max(ts) AS last_seen`

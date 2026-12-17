@@ -1,20 +1,5 @@
 package clickhouse
 
-import (
-	"fmt"
-
-	"github.com/wyolet/relay/pkg/usage"
-)
-
-// latestLabelSQL selects the newest non-empty slug in dim's label column and that slug's timestamp; ok is false when dim has no label column. With no non-empty slug the label is empty and the timestamp the epoch.
-func latestLabelSQL(dim string) (label, labelTS string, ok bool) {
-	col, ok := usage.LabelColumn(dim)
-	if !ok {
-		return "", "", false
-	}
-	return fmt.Sprintf("argMaxIf(%s, ts, %s != '')", col, col), fmt.Sprintf("maxIf(ts, %s != '')", col), true
-}
-
 // errorSelectSQL counts errors and their status-class split, matching usage.SummaryRow's invariant (any status >= 500 is 5xx; 429 is throttled).
 const errorSelectSQL = `
     toInt64(countIf(status >= 400))                  AS error_count,
@@ -48,3 +33,18 @@ const ttftSelectSQL = `
 const costSelectSQL = `
     toInt64(sumIf(cost_nanos, cost_nanos >= 0)) AS cost_nanos_sum,
     toInt64(countIf(cost_nanos < 0))            AS unpriced`
+
+// Both projections must match the scan order in querysql.
+const aggregateColumns = `
+    toInt64(count())                AS requests,
+    ` + errorSelectSQL + `,
+    sumMap(tokens)                  AS tokens,
+    toInt64(avg(duration_ms))           AS avg_ms,
+    toInt64(quantile(0.5)(duration_ms)) AS p50,
+    toInt64(quantile(0.95)(duration_ms)) AS p95,
+    toInt64(quantile(0.99)(duration_ms)) AS p99,
+    max(duration_ms)                AS max_ms,
+    ` + ttftSelectSQL + `,
+    ` + costSelectSQL + `,
+    min(ts)                         AS first_seen,
+    max(ts) AS last_seen`
