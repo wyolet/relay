@@ -111,7 +111,7 @@ func registerExport(api huma.API, d Deps, protect huma.Middlewares) {
 type exporter struct {
 	d     Deps
 	rows  *apply.Rows
-	rev   manifest.MapReverseResolver
+	rev   manifest.ReverseResolver
 	kinds map[string]bool
 
 	includeSystem bool
@@ -131,6 +131,10 @@ func newExporter(ctx context.Context, d Deps, in *exportInput) (*exporter, error
 	if err != nil {
 		return nil, err
 	}
+	return exportRows(d, rows, in)
+}
+
+func exportRows(d Deps, rows *apply.Rows, in *exportInput) (*exporter, error) {
 	e := &exporter{d: d, rows: rows, rev: rows.ReverseResolver(), includeSystem: in.IncludeSystem}
 
 	if in.Kinds != "" {
@@ -230,27 +234,27 @@ func (e *exporter) documents(ctx context.Context) ([]manifest.Document, error) {
 		}
 		switch plural {
 		case "teams":
-			docs = appendKind(ctx, e, docs, "team", e.rows.Teams, teamResource, func(row *team.Team) manifest.Document {
+			docs = appendKind(ctx, e, docs, "team", e.rows.Teams, teamResource.metaOf, func(row *team.Team) manifest.Document {
 				return manifest.Document{Team: new(manifest.FromTeam(row, e.rev))}
 			})
 		case "projects":
-			docs = appendKind(ctx, e, docs, "project", e.rows.Projects, projectResource, func(row *project.Project) manifest.Document {
+			docs = appendKind(ctx, e, docs, "project", e.rows.Projects, projectResource.metaOf, func(row *project.Project) manifest.Document {
 				return manifest.Document{Project: new(manifest.FromProject(row, e.rev))}
 			})
 		case "groups":
-			docs = appendKind(ctx, e, docs, "group", e.rows.Groups, groupResource, func(row *group.Group) manifest.Document {
+			docs = appendKind(ctx, e, docs, "group", e.rows.Groups, groupResource.metaOf, func(row *group.Group) manifest.Document {
 				return manifest.Document{Group: new(manifest.FromGroup(row, e.rev))}
 			})
 		case "roles":
-			docs = appendKind(ctx, e, docs, "role", e.rows.Roles, roleResource, func(row *role.Role) manifest.Document {
+			docs = appendKind(ctx, e, docs, "role", e.rows.Roles, roleResource.metaOf, func(row *role.Role) manifest.Document {
 				return manifest.Document{Role: new(manifest.FromRole(row, e.rev))}
 			})
 		case "rate-limits":
-			docs = appendKind(ctx, e, docs, "rate-limit", e.rows.RateLimits, rateLimitResource, func(row *ratelimit.RateLimit) manifest.Document {
+			docs = appendKind(ctx, e, docs, "rate-limit", e.rows.RateLimits, rateLimitResource.metaOf, func(row *ratelimit.RateLimit) manifest.Document {
 				return manifest.Document{RateLimit: new(manifest.FromRateLimit(row, e.rev))}
 			})
 		case "budgets":
-			docs = appendKind(ctx, e, docs, "budget", e.rows.Budgets, budgetResource, func(row *budget.Budget) manifest.Document {
+			docs = appendKind(ctx, e, docs, "budget", e.rows.Budgets, budgetResource.metaOf, func(row *budget.Budget) manifest.Document {
 				return manifest.Document{Budget: new(manifest.FromBudget(row, e.rev))}
 			})
 		case "accounts":
@@ -261,31 +265,31 @@ func (e *exporter) documents(ctx context.Context) ([]manifest.Document, error) {
 					exported = append(exported, a)
 				}
 			}
-			docs = appendKind(ctx, e, docs, "account", exported, accountResource, func(row *account.Account) manifest.Document {
+			docs = appendKind(ctx, e, docs, "account", exported, accountResource.metaOf, func(row *account.Account) manifest.Document {
 				return manifest.Document{Account: new(manifest.FromAccount(row, e.rev))}
 			})
 		case "pools":
-			docs = appendKind(ctx, e, docs, "pool", e.rows.Pools, poolResource, func(row *pool.Pool) manifest.Document {
+			docs = appendKind(ctx, e, docs, "pool", e.rows.Pools, poolResource.metaOf, func(row *pool.Pool) manifest.Document {
 				return manifest.Document{Pool: new(manifest.FromPool(row, e.rev))}
 			})
 		case "policies":
-			docs = appendKind(ctx, e, docs, "policy", e.rows.Policies, policyResource, func(row *policy.Policy) manifest.Document {
+			docs = appendKind(ctx, e, docs, "policy", e.rows.Policies, policyResource.metaOf, func(row *policy.Policy) manifest.Document {
 				return manifest.Document{Policy: new(manifest.FromPolicy(row, e.rev))}
 			})
 		case "host-keys":
-			docs = appendKind(ctx, e, docs, "host-key", e.rows.HostKeys, hostKeyResource, func(row *hostkey.HostKey) manifest.Document {
+			docs = appendKind(ctx, e, docs, "host-key", e.rows.HostKeys, hostKeyResource.metaOf, func(row *hostkey.HostKey) manifest.Document {
 				return manifest.Document{HostKey: new(manifest.FromHostKey(row, e.rev))}
 			})
 		case "service-accounts":
-			docs = appendKind(ctx, e, docs, "service-account", e.rows.ServiceAccounts, serviceAccountResource, func(row *serviceaccount.ServiceAccount) manifest.Document {
+			docs = appendKind(ctx, e, docs, "service-account", e.rows.ServiceAccounts, serviceAccountResource.metaOf, func(row *serviceaccount.ServiceAccount) manifest.Document {
 				return manifest.Document{ServiceAccount: new(manifest.FromServiceAccount(row, e.rev))}
 			})
 		case "keys":
-			docs = appendKind(ctx, e, docs, "key", e.rows.Keys, keyResource, func(row *key.Key) manifest.Document {
+			docs = appendKind(ctx, e, docs, "key", e.rows.Keys, keyResource.metaOf, func(row *key.Key) manifest.Document {
 				return manifest.Document{Key: new(manifest.FromKey(row, e.rev))}
 			})
 		case "role-bindings":
-			docs = appendKind(ctx, e, docs, "role-binding", e.rows.RoleBindings, roleBindingResource, func(row *rolebinding.RoleBinding) manifest.Document {
+			docs = appendKind(ctx, e, docs, "role-binding", e.rows.RoleBindings, roleBindingResource.metaOf, func(row *rolebinding.RoleBinding) manifest.Document {
 				return manifest.Document{RoleBinding: new(manifest.FromRoleBinding(row, e.rev))}
 			})
 		case "overlays":
@@ -317,10 +321,9 @@ func appendKind[T any](
 	docs []manifest.Document,
 	singular string,
 	rows []*T,
-	res resource[T],
+	metaOf func(*T) *meta.Metadata,
 	doc func(*T) manifest.Document,
 ) []manifest.Document {
-	metaOf := res.metaOf
 	kept := make([]*T, 0, len(rows))
 	for _, r := range rows {
 		if e.wanted(ctx, singular, metaOf(r)) {
