@@ -37,29 +37,37 @@ type catalogDocs struct {
 	policies   []*manifest.PolicyDTO
 }
 
+type kindStore[T any] interface {
+	Upsert(context.Context, *T) error
+	Delete(context.Context, string) error
+}
+
+func planStored[D, T any](ctx context.Context, b *builder, store kindStore[T], k kindWiring[D, T]) error {
+	k.Upsert, k.Delete = store.Upsert, store.Delete
+	return planKind(ctx, b, k)
+}
+
 // planCatalog plans the kinds in the order their references run: a host
 // before its accounts, an account before its keys, keys before the pools
 // holding them, and every rate limit, budget, pool and key before the
 // policies linking them. Prunes flush in the reverse order.
 func (b *builder) planCatalog(ctx context.Context, d catalogDocs) error {
 	s := b.opts.Stores
-	if err := planKind(ctx, b, kindWiring[manifest.ProviderDTO, provider.Provider]{
+	if err := planStored(ctx, b, s.Provider, kindWiring[manifest.ProviderDTO, provider.Provider]{
 		Kind: "Provider", Docs: d.providers, Names: b.idx.Providers, Rows: b.rows.Providers,
-		To: manifest.ToProvider, Meta: func(p *provider.Provider) *meta.Metadata { return &p.Meta },
-		Upsert: s.Provider.Upsert, Delete: s.Provider.Delete,
+		To: manifest.ToProvider, Meta: providerMeta,
 	}); err != nil {
 		return err
 	}
-	if err := planKind(ctx, b, kindWiring[manifest.HostDTO, host.Host]{
+	if err := planStored(ctx, b, s.Host, kindWiring[manifest.HostDTO, host.Host]{
 		Kind: "Host", Docs: d.hosts, Names: b.idx.Hosts, Rows: b.rows.Hosts,
-		To: manifest.ToHost, Meta: func(h *host.Host) *meta.Metadata { return &h.Meta },
-		Upsert: s.Host.Upsert, Delete: s.Host.Delete,
+		To: manifest.ToHost, Meta: hostMeta,
 	}); err != nil {
 		return err
 	}
 	if err := planKind(ctx, b, kindWiring[manifest.AccountDTO, account.Account]{
 		Kind: "Account", Docs: realAccountsFirst(d.accounts), Names: b.idx.Accounts, Rows: b.documentedCallerAccounts(d.accounts),
-		To: manifest.ToAccount, Meta: func(a *account.Account) *meta.Metadata { return &a.Meta },
+		To: manifest.ToAccount, Meta: accountMeta,
 		Upsert: b.upsertAccount, Delete: b.deleteAccount,
 		Check: b.checkAccount(),
 		Keep: func(prev, next *account.Account) error {
@@ -77,26 +85,23 @@ func (b *builder) planCatalog(ctx context.Context, d catalogDocs) error {
 	if err := b.planShareRevokes(ctx, d.accounts); err != nil {
 		return err
 	}
-	if err := planKind(ctx, b, kindWiring[manifest.RateLimitDTO, ratelimit.RateLimit]{
+	if err := planStored(ctx, b, s.RateLimit, kindWiring[manifest.RateLimitDTO, ratelimit.RateLimit]{
 		Kind: "RateLimit", Docs: d.rateLimits, Names: b.idx.RateLimits, Rows: b.rows.RateLimits,
-		To: manifest.ToRateLimit, Meta: func(r *ratelimit.RateLimit) *meta.Metadata { return &r.Meta },
-		Upsert: s.RateLimit.Upsert, Delete: s.RateLimit.Delete,
+		To: manifest.ToRateLimit, Meta: rateLimitMeta,
 	}); err != nil {
 		return err
 	}
-	if err := planKind(ctx, b, kindWiring[manifest.BudgetDTO, budget.Budget]{
+	if err := planStored(ctx, b, s.Budget, kindWiring[manifest.BudgetDTO, budget.Budget]{
 		Kind: "Budget", Docs: d.budgets, Names: b.idx.Budgets, Rows: b.rows.Budgets,
-		To: manifest.ToBudget, Meta: func(x *budget.Budget) *meta.Metadata { return &x.Meta },
-		Upsert: s.Budget.Upsert, Delete: s.Budget.Delete,
+		To: manifest.ToBudget, Meta: budgetMeta,
 	}); err != nil {
 		return err
 	}
 	// The host-key rule runs in every load, the boot seed included: a key
 	// naming an account at another host is refused, as the API refuses it.
-	if err := planKind(ctx, b, kindWiring[manifest.HostKeyDTO, hostkey.HostKey]{
+	if err := planStored(ctx, b, s.HostKey, kindWiring[manifest.HostKeyDTO, hostkey.HostKey]{
 		Kind: "HostKey", Docs: d.hostKeys, Names: b.idx.HostKeys, Rows: b.rows.HostKeys,
-		To: manifest.ToHostKey, Meta: func(k *hostkey.HostKey) *meta.Metadata { return &k.Meta },
-		Upsert: s.HostKey.Upsert, Delete: s.HostKey.Delete,
+		To: manifest.ToHostKey, Meta: hostKeyMeta,
 		Check: b.refs().HostKey, Keep: func(prev, next *hostkey.HostKey) error {
 			keepHostKeySecret(prev, next)
 			return nil
@@ -104,38 +109,34 @@ func (b *builder) planCatalog(ctx context.Context, d catalogDocs) error {
 	}); err != nil {
 		return err
 	}
-	if err := planKind(ctx, b, kindWiring[manifest.PoolDTO, apppool.Pool]{
+	if err := planStored(ctx, b, s.Pool, kindWiring[manifest.PoolDTO, apppool.Pool]{
 		Kind: "Pool", Docs: d.pools, Names: b.idx.Pools, Rows: b.rows.Pools,
-		To: manifest.ToPool, Meta: func(p *apppool.Pool) *meta.Metadata { return &p.Meta },
-		Upsert: s.Pool.Upsert, Delete: s.Pool.Delete,
+		To: manifest.ToPool, Meta: poolMeta,
 		Check: b.refs().Pool,
 	}); err != nil {
 		return err
 	}
-	if err := planKind(ctx, b, kindWiring[manifest.ModelDTO, model.Model]{
+	if err := planStored(ctx, b, s.Model, kindWiring[manifest.ModelDTO, model.Model]{
 		Kind: "Model", Docs: d.models, Names: b.idx.Models, Rows: b.rows.Models,
-		To: manifest.ToModel, Meta: func(m *model.Model) *meta.Metadata { return &m.Meta },
-		Upsert: s.Model.Upsert, Delete: s.Model.Delete,
+		To: manifest.ToModel, Meta: modelMeta,
 	}); err != nil {
 		return err
 	}
-	if err := planKind(ctx, b, kindWiring[manifest.PricingDTO, pricing.Pricing]{
+	if err := planStored(ctx, b, s.Pricing, kindWiring[manifest.PricingDTO, pricing.Pricing]{
 		Kind: "Pricing", Docs: d.pricings, Names: b.idx.Pricings, Rows: b.rows.Pricings,
-		To: manifest.ToPricing, Meta: func(p *pricing.Pricing) *meta.Metadata { return &p.Meta },
-		Upsert: s.Pricing.Upsert, Delete: s.Pricing.Delete,
+		To: manifest.ToPricing, Meta: pricingMeta,
 	}); err != nil {
 		return err
 	}
-	if err := planKind(ctx, b, kindWiring[manifest.HostBindingDTO, binding.Binding]{
+	if err := planStored(ctx, b, s.HostBinding, kindWiring[manifest.HostBindingDTO, binding.Binding]{
 		Kind: "HostBinding", Docs: d.bindings, Names: b.idx.Bindings, Rows: b.rows.Bindings,
-		To: manifest.ToHostBinding, Meta: func(x *binding.Binding) *meta.Metadata { return &x.Meta },
-		Upsert: s.HostBinding.Upsert, Delete: s.HostBinding.Delete,
+		To: manifest.ToHostBinding, Meta: hostBindingMeta,
 	}); err != nil {
 		return err
 	}
 	if err := planKind(ctx, b, kindWiring[manifest.PolicyDTO, policy.Policy]{
 		Kind: "Policy", Docs: d.policies, Names: b.idx.Policies, Rows: b.rows.Policies,
-		To: manifest.ToPolicy, Meta: func(p *policy.Policy) *meta.Metadata { return &p.Meta },
+		To: manifest.ToPolicy, Meta: policyMeta,
 		Upsert: b.upsertPolicy, Delete: b.deletePolicy,
 		Check:       b.checkPolicy(),
 		CheckDelete: b.refusePolicyInUse,
@@ -206,7 +207,7 @@ func (b *builder) upsertAccount(ctx context.Context, a *account.Account) error {
 	}
 	held := *a
 	held.Spec.PolicyID = ""
-	if prev := storedByID(b.rows.Accounts, func(x *account.Account) *meta.Metadata { return &x.Meta })[a.Meta.ID]; prev != nil {
+	if prev := storedByID(b.rows.Accounts, accountMeta)[a.Meta.ID]; prev != nil {
 		held.Spec.PolicyID = prev.Spec.PolicyID
 	}
 	if b.policyWaiters == nil {
@@ -245,7 +246,7 @@ func (b *builder) deletePolicy(ctx context.Context, id string) error {
 // refusePolicyInUse refuses pruning a policy an account still names after this run, as the control API's delete refuses it.
 func (b *builder) refusePolicyInUse(p *policy.Policy) error {
 	pruned := b.prunedIDs("Account")
-	for _, a := range afterRun(b, b.rows.Accounts, func(x *account.Account) *meta.Metadata { return &x.Meta }) {
+	for _, a := range afterRun(b, b.rows.Accounts, accountMeta) {
 		if a.Spec.PolicyID == p.Meta.ID && !pruned[a.Meta.ID] {
 			return fmt.Errorf("account %q still names it in spec.policy: set another policy on the account, or prune the account too", a.Meta.Name)
 		}
@@ -272,7 +273,7 @@ func (b *builder) checkPolicy() func(context.Context, *policy.Policy) error {
 		return nil
 	}
 	c := b.refs()
-	stored := storedByID(b.rows.Policies, func(p *policy.Policy) *meta.Metadata { return &p.Meta })
+	stored := storedByID(b.rows.Policies, policyMeta)
 	return func(ctx context.Context, p *policy.Policy) error {
 		c := c
 		if prev := stored[p.Meta.ID]; prev != nil && prev.Meta.Owner == p.Meta.Owner {
@@ -318,7 +319,7 @@ func boolRank(b bool) int {
 func (b *builder) checkAccount() func(context.Context, *account.Account) error {
 	policyRefs := b.refs()
 	check := refsFor(b, refcheck.Checker.Account)
-	stored := storedByID(b.rows.Accounts, func(x *account.Account) *meta.Metadata { return &x.Meta })
+	stored := storedByID(b.rows.Accounts, accountMeta)
 	return func(ctx context.Context, a *account.Account) error {
 		prev := stored[a.Meta.ID]
 		if b.policyPlannedLater(a.Spec.PolicyID) {

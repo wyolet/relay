@@ -4,19 +4,9 @@ import (
 	"context"
 
 	"github.com/wyolet/relay/app/account"
-	"github.com/wyolet/relay/app/budget"
-	"github.com/wyolet/relay/app/hostkey"
-	apppool "github.com/wyolet/relay/app/pool"
-	"github.com/wyolet/relay/app/project"
 	"github.com/wyolet/relay/app/refcheck"
-	"github.com/wyolet/relay/app/role"
 	"github.com/wyolet/relay/app/rolebinding"
-	"github.com/wyolet/relay/app/serviceaccount"
-	"github.com/wyolet/relay/app/team"
 	"github.com/wyolet/relay/auth/directory"
-	"github.com/wyolet/relay/pkg/catalogkind/host"
-	"github.com/wyolet/relay/pkg/catalogkind/policy"
-	"github.com/wyolet/relay/pkg/catalogkind/ratelimit"
 	"github.com/wyolet/relay/pkg/meta"
 )
 
@@ -26,17 +16,17 @@ func (b *builder) refs() refcheck.Checker {
 	return refcheck.Checker{
 		Authz: b.opts.Authz,
 		Rows: refcheck.Lookup{
-			Policy:         lookup(b, b.rows.Policies, func(x *policy.Policy) *meta.Metadata { return &x.Meta }),
-			RateLimit:      lookup(b, b.rows.RateLimits, func(x *ratelimit.RateLimit) *meta.Metadata { return &x.Meta }),
-			HostKey:        lookup(b, b.rows.HostKeys, func(x *hostkey.HostKey) *meta.Metadata { return &x.Meta }),
-			Host:           lookup(b, b.rows.Hosts, func(x *host.Host) *meta.Metadata { return &x.Meta }),
-			Account:        lookup(b, b.rows.Accounts, func(x *account.Account) *meta.Metadata { return &x.Meta }),
-			Pool:           lookup(b, b.rows.Pools, func(x *apppool.Pool) *meta.Metadata { return &x.Meta }),
-			Budget:         lookup(b, b.rows.Budgets, func(x *budget.Budget) *meta.Metadata { return &x.Meta }),
-			Project:        lookup(b, b.rows.Projects, func(x *project.Project) *meta.Metadata { return &x.Meta }),
-			Team:           lookup(b, b.rows.Teams, func(x *team.Team) *meta.Metadata { return &x.Meta }),
-			Role:           lookup(b, b.rows.Roles, func(x *role.Role) *meta.Metadata { return &x.Meta }),
-			ServiceAccount: lookup(b, b.rows.ServiceAccounts, func(x *serviceaccount.ServiceAccount) *meta.Metadata { return &x.Meta }),
+			Policy:         lookup(b, b.rows.Policies, policyMeta),
+			RateLimit:      lookup(b, b.rows.RateLimits, rateLimitMeta),
+			HostKey:        lookup(b, b.rows.HostKeys, hostKeyMeta),
+			Host:           lookup(b, b.rows.Hosts, hostMeta),
+			Account:        lookup(b, b.rows.Accounts, accountMeta),
+			Pool:           lookup(b, b.rows.Pools, poolMeta),
+			Budget:         lookup(b, b.rows.Budgets, budgetMeta),
+			Project:        lookup(b, b.rows.Projects, projectMeta),
+			Team:           lookup(b, b.rows.Teams, teamMeta),
+			Role:           lookup(b, b.rows.Roles, roleMeta),
+			ServiceAccount: lookup(b, b.rows.ServiceAccounts, serviceAccountMeta),
 			MissingUsers:   b.missingUsers,
 			UserName:       b.userName,
 
@@ -52,7 +42,7 @@ func (b *builder) refs() refcheck.Checker {
 			},
 			AccountsWithPolicy: func(_ context.Context, policyID string) ([]*account.Account, error) {
 				var out []*account.Account
-				for _, a := range afterRun(b, b.rows.Accounts, func(x *account.Account) *meta.Metadata { return &x.Meta }) {
+				for _, a := range afterRun(b, b.rows.Accounts, accountMeta) {
 					if a.Spec.PolicyID == policyID {
 						out = append(out, a)
 					}
@@ -83,10 +73,7 @@ func storedByID[T any](stored []*T, metaOf func(*T) *meta.Metadata) map[string]*
 }
 
 func lookup[T any](b *builder, stored []*T, metaOf func(*T) *meta.Metadata) func(context.Context, string) *T {
-	byID := make(map[string]*T, len(stored))
-	for _, row := range stored {
-		byID[metaOf(row).ID] = row
-	}
+	byID := storedByID(stored, metaOf)
 	return func(_ context.Context, id string) *T {
 		if v, ok := b.declared[id].(*T); ok {
 			return v

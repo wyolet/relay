@@ -31,82 +31,36 @@ type index struct {
 	Budgets         map[string]string
 }
 
+func nameIDs[T any](rows []*T, metaOf func(*T) *meta.Metadata) map[string]string {
+	ids := make(map[string]string, len(rows))
+	for _, row := range rows {
+		m := metaOf(row)
+		ids[m.Name] = m.ID
+	}
+	return ids
+}
+
 func newIndex(r *Rows) *index {
 	i := &index{
-		Providers:  map[string]string{},
-		Hosts:      map[string]string{},
-		RateLimits: map[string]string{},
-		HostKeys:   map[string]string{},
-		Models:     map[string]string{},
-		Pricings:   map[string]string{},
-		Bindings:   map[string]string{},
-		Policies:   map[string]string{},
-		Keys:       map[string]string{},
-		Teams:      map[string]string{},
-		Projects:   map[string]string{},
-
-		ServiceAccounts: map[string]string{},
-		Groups:          map[string]string{},
-		Roles:           map[string]string{},
-		RoleBindings:    map[string]string{},
-		Users:           map[string]string{},
-		Accounts:        map[string]string{},
-		Pools:           map[string]string{},
-		Budgets:         map[string]string{},
-	}
-	for _, a := range r.Accounts {
-		i.Accounts[a.Meta.Name] = a.Meta.ID
-	}
-	for _, p := range r.Pools {
-		i.Pools[p.Meta.Name] = p.Meta.ID
-	}
-	for _, b := range r.Budgets {
-		i.Budgets[b.Meta.Name] = b.Meta.ID
-	}
-	for _, t := range r.Teams {
-		i.Teams[t.Meta.Name] = t.Meta.ID
-	}
-	for _, p := range r.Projects {
-		i.Projects[p.Meta.Name] = p.Meta.ID
-	}
-	for _, p := range r.Providers {
-		i.Providers[p.Meta.Name] = p.Meta.ID
-	}
-	for _, h := range r.Hosts {
-		i.Hosts[h.Meta.Name] = h.Meta.ID
-	}
-	for _, rl := range r.RateLimits {
-		i.RateLimits[rl.Meta.Name] = rl.Meta.ID
-	}
-	for _, k := range r.HostKeys {
-		i.HostKeys[k.Meta.Name] = k.Meta.ID
-	}
-	for _, m := range r.Models {
-		i.Models[m.Meta.Name] = m.Meta.ID
-	}
-	for _, p := range r.Pricings {
-		i.Pricings[p.Meta.Name] = p.Meta.ID
-	}
-	for _, b := range r.Bindings {
-		i.Bindings[b.Meta.Name] = b.Meta.ID
-	}
-	for _, p := range r.Policies {
-		i.Policies[p.Meta.Name] = p.Meta.ID
-	}
-	for _, k := range r.Keys {
-		i.Keys[k.Meta.Name] = k.Meta.ID
-	}
-	for _, sa := range r.ServiceAccounts {
-		i.ServiceAccounts[sa.Meta.Name] = sa.Meta.ID
-	}
-	for _, g := range r.Groups {
-		i.Groups[g.Meta.Name] = g.Meta.ID
-	}
-	for _, ro := range r.Roles {
-		i.Roles[ro.Meta.Name] = ro.Meta.ID
-	}
-	for _, b := range r.RoleBindings {
-		i.RoleBindings[b.Meta.Name] = b.Meta.ID
+		Providers:       nameIDs(r.Providers, providerMeta),
+		Hosts:           nameIDs(r.Hosts, hostMeta),
+		RateLimits:      nameIDs(r.RateLimits, rateLimitMeta),
+		HostKeys:        nameIDs(r.HostKeys, hostKeyMeta),
+		Models:          nameIDs(r.Models, modelMeta),
+		Pricings:        nameIDs(r.Pricings, pricingMeta),
+		Bindings:        nameIDs(r.Bindings, hostBindingMeta),
+		Policies:        nameIDs(r.Policies, policyMeta),
+		Accounts:        nameIDs(r.Accounts, accountMeta),
+		Pools:           nameIDs(r.Pools, poolMeta),
+		Budgets:         nameIDs(r.Budgets, budgetMeta),
+		Keys:            nameIDs(r.Keys, keyMeta),
+		Teams:           nameIDs(r.Teams, teamMeta),
+		Projects:        nameIDs(r.Projects, projectMeta),
+		ServiceAccounts: nameIDs(r.ServiceAccounts, serviceAccountMeta),
+		Groups:          nameIDs(r.Groups, groupMeta),
+		Roles:           nameIDs(r.Roles, roleMeta),
+		RoleBindings:    nameIDs(r.RoleBindings, roleBindingMeta),
+		Users:           make(map[string]string, len(r.Users)),
 	}
 	for _, u := range r.Users {
 		i.Users[u.Username] = u.ID
