@@ -17,11 +17,3 @@ func distinctSelect(dim string) (string, error) {
 	}
 	return fmt.Sprintf(",\n    toInt64(uniqExactIf(%s, %s != '')) AS distinct_count", col, col), nil
 }
-
-// distinctCount is the scanned distinct_count as SummaryRow/TimeSeriesPoint carry it: nil when the query asked for none.
-func distinctCount(dim string, n int64) *int64 {
-	if dim == "" {
-		return nil
-	}
-	return &n
-}

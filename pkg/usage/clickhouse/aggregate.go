@@ -28,7 +28,7 @@ const ungroupedHaving = "HAVING count() > 0"
 // ttftSelectSQL aggregates TTFT (upstream_response_start µs → ms) over rows
 // that have upstream timing (sentinel -1 = none). The quantile/avg columns
 // are NaN when no row qualifies — scanned as Float64 and gated on ttft_count
-// in ttftCols.stats rather than guarded in SQL.
+// during the scan rather than guarded in SQL.
 const ttftSelectSQL = `
     toInt64(countIf(upstream_response_start >= 0))                                  AS ttft_count,
     avgIf(upstream_response_start / 1000, upstream_response_start >= 0)             AS ttft_avg,
@@ -48,28 +48,3 @@ const ttftSelectSQL = `
 const costSelectSQL = `
     toInt64(sumIf(cost_nanos, cost_nanos >= 0)) AS cost_nanos_sum,
     toInt64(countIf(cost_nanos < 0))            AS unpriced`
-
-// errorCols receives the errorSelectSQL columns for one result row.
-type errorCols struct {
-	total, c4xx, c5xx, throttled int64
-}
-
-// ttftCols receives the ttftSelectSQL columns for one result row.
-type ttftCols struct {
-	count              int64
-	avg, p50, p95, p99 float64
-	max                int64
-}
-
-func (t ttftCols) stats() *usage.DurationStats {
-	if t.count == 0 {
-		return nil
-	}
-	return &usage.DurationStats{
-		Avg: int64(t.avg),
-		P50: int64(t.p50),
-		P95: int64(t.p95),
-		P99: int64(t.p99),
-		Max: t.max,
-	}
-}

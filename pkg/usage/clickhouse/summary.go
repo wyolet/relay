@@ -3,7 +3,6 @@ package clickhouse
 import (
 	"context"
 	"fmt"
-	"time"
 
 	"github.com/wyolet/relay/pkg/usage"
 	"github.com/wyolet/relay/pkg/usage/internal/querysql"
@@ -72,69 +71,6 @@ FROM %s%s
 		return usage.SummaryResult{}, fmt.Errorf("usage/clickhouse: summary query: %w", err)
 	}
 	defer rows.Close()
-
-	var result usage.SummaryResult
-	var labels usage.LatestLabels
-	for rows.Next() {
-		var (
-			groupVal, label      string
-			requests             int64
-			errs                 errorCols
-			tokens               map[string]int64
-			avgMs                int64
-			p50, p95, p99, maxMs int64
-			ttft                 ttftCols
-			costNanos, unpriced  int64
-			firstSeen, lastSeen  time.Time
-			distinct             int64
-		)
-		dest := []any{&requests, &errs.total, &errs.c4xx, &errs.c5xx, &errs.throttled,
-			&tokens, &avgMs, &p50, &p95, &p99, &maxMs,
-			&ttft.count, &ttft.avg, &ttft.p50, &ttft.p95, &ttft.p99, &ttft.max,
-			&costNanos, &unpriced,
-			&firstSeen, &lastSeen}
-		switch {
-		case labeled:
-			dest = append([]any{&groupVal, &label}, dest...)
-		case grouped:
-			dest = append([]any{&groupVal}, dest...)
-		}
-		if selDistinct != "" {
-			dest = append(dest, &distinct)
-		}
-		if err := rows.Scan(dest...); err != nil {
-			return usage.SummaryResult{}, fmt.Errorf("usage/clickhouse: scan summary: %w", err)
-		}
-		labels.Add(groupVal, label, lastSeen)
-		result.Rows = append(result.Rows, usage.SummaryRow{
-			Group:      usage.GroupLabel(groupBy, groupVal),
-			Requests:   requests,
-			ErrorCount: errs.total,
-			Errors4xx:  errs.c4xx,
-			Errors5xx:  errs.c5xx,
-			Throttled:  errs.throttled,
-			Tokens:     tokens,
-			DurationMs: usage.DurationStats{
-				Avg: avgMs,
-				P50: p50,
-				P95: p95,
-				P99: p99,
-				Max: maxMs,
-			},
-			TTFTMs:    ttft.stats(),
-			FirstSeen: firstSeen,
-			LastSeen:  lastSeen,
-			CostNanos: costNanos,
-			Unpriced:  unpriced,
-			Distinct:  distinctCount(q.Distinct, distinct),
-		})
-		if result.From.IsZero() || firstSeen.Before(result.From) {
-			result.From = firstSeen
-		}
-		if lastSeen.After(result.To) {
-			result.To = lastSeen
-		}
-	}
-	result.Labels = labels.Map()
-	return result, rows.Err()
+	result, _, err := querysql.ClickHouse.ReadSummary(rows, groupBy, q.Distinct)
+	return result, err
 }

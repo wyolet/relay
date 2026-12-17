@@ -3,7 +3,6 @@ package postgres
 import (
 	"context"
 	"fmt"
-	"time"
 
 	"github.com/wyolet/relay/pkg/usage"
 	"github.com/wyolet/relay/pkg/usage/internal/querysql"
@@ -68,74 +67,11 @@ FROM %s%s
 		return usage.SummaryResult{}, fmt.Errorf("usage/postgres: summary scalar query: %w", err)
 	}
 	defer scalarRows.Close()
-
-	type scalarRow struct {
-		grp, label string
-		requests   int64
-		errs       errorCols
-		avgMs      int64
-		p50, p95   int64
-		p99, maxMs int64
-		ttft       ttftCols
-		cost       int64
-		unpriced   int64
-		first      time.Time
-		last       time.Time
-		distinct   int64
-	}
-	var scalars []scalarRow
-	for scalarRows.Next() {
-		var r scalarRow
-		dest := []any{&r.requests, &r.errs.total, &r.errs.c4xx, &r.errs.c5xx, &r.errs.throttled,
-			&r.avgMs, &r.p50, &r.p95, &r.p99, &r.maxMs,
-			&r.ttft.avg, &r.ttft.p50, &r.ttft.p95, &r.ttft.p99, &r.ttft.max,
-			&r.cost, &r.unpriced,
-			&r.first, &r.last}
-		switch {
-		case labeled:
-			dest = append([]any{&r.grp, &r.label}, dest...)
-		case grouped:
-			dest = append([]any{&r.grp}, dest...)
-		}
-		if selDistinct != "" {
-			dest = append(dest, &r.distinct)
-		}
-		if err := scalarRows.Scan(dest...); err != nil {
-			return usage.SummaryResult{}, fmt.Errorf("usage/postgres: scan summary scalar: %w", err)
-		}
-		scalars = append(scalars, r)
-	}
-	if err := scalarRows.Err(); err != nil {
+	result, index, err := querysql.Postgres.ReadSummary(scalarRows, groupBy, q.Distinct)
+	if err != nil {
 		return usage.SummaryResult{}, err
 	}
-
-	groupIdx := make(map[string]int, len(scalars))
-	rows := make([]usage.SummaryRow, len(scalars))
-	var labels usage.LatestLabels
-	for i, r := range scalars {
-		groupIdx[r.grp] = i
-		labels.Add(r.grp, r.label, r.last)
-		rows[i] = usage.SummaryRow{
-			Group:      usage.GroupLabel(groupBy, r.grp),
-			Requests:   r.requests,
-			ErrorCount: r.errs.total,
-			Errors4xx:  r.errs.c4xx,
-			Errors5xx:  r.errs.c5xx,
-			Throttled:  r.errs.throttled,
-			Tokens:     map[string]int64{},
-			DurationMs: usage.DurationStats{Avg: r.avgMs, P50: r.p50, P95: r.p95, P99: r.p99, Max: r.maxMs},
-			TTFTMs:     r.ttft.stats(),
-			FirstSeen:  r.first,
-			LastSeen:   r.last,
-			CostNanos:  r.cost,
-			Unpriced:   r.unpriced,
-			Distinct:   distinctCount(q.Distinct, r.distinct),
-		}
-	}
-
-	// Query 2: token sums per group via jsonb_each_text. The filtered rows are
-	// wrapped in a subquery so WHERE precedes the CROSS JOIN LATERAL.
-	if len(scalars) > 0 {
+	if len(result.Rows) > 0 {
 		tokenSQL := fmt.Sprintf(`
 SELECT %skv.key, sum(kv.value::bigint)::bigint
 FROM (SELECT %s tokens FROM %s%s) AS sub
@@ -149,34 +85,8 @@ GROUP BY %skv.key`,
 		}
 		defer tokenRows.Close()
 
-		for tokenRows.Next() {
-			var grp, key string
-			var val int64
-			dest := []any{&key, &val}
-			if grouped {
-				dest = append([]any{&grp}, dest...)
-			}
-			if err := tokenRows.Scan(dest...); err != nil {
-				return usage.SummaryResult{}, fmt.Errorf("usage/postgres: scan token row: %w", err)
-			}
-			if idx, ok := groupIdx[grp]; ok {
-				rows[idx].Tokens[key] = val
-			}
-		}
-		if err := tokenRows.Err(); err != nil {
+		if err := index.Merge(tokenRows); err != nil {
 			return usage.SummaryResult{}, err
-		}
-	}
-
-	var result usage.SummaryResult
-	result.Rows = rows
-	result.Labels = labels.Map()
-	for _, r := range rows {
-		if result.From.IsZero() || r.FirstSeen.Before(result.From) {
-			result.From = r.FirstSeen
-		}
-		if r.LastSeen.After(result.To) {
-			result.To = r.LastSeen
 		}
 	}
 	return result, nil

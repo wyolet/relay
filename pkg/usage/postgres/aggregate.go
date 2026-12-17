@@ -16,11 +16,6 @@ const errorSelectSQL = `
 // ungroupedHaving replaces GROUP BY when rows aren't split by a dimension: an aggregate without GROUP BY returns one row (NULL min/max) over an empty set, and this drops it so no events means no rows.
 const ungroupedHaving = "HAVING count(*) > 0"
 
-// errorCols receives the errorSelectSQL columns for one result row.
-type errorCols struct {
-	total, c4xx, c5xx, throttled int64
-}
-
 // ttftSelectSQL aggregates TTFT (upstream_response_start µs → ms) over rows
 // that have upstream timing (column is NULL when the request never reached
 // upstream — aggregates skip NULLs; FILTER keeps percentile_cont consistent).
@@ -39,31 +34,6 @@ const ttftSelectSQL = `
 const costSelectSQL = `
     COALESCE(sum(cost_nanos), 0)::bigint                  AS cost_nanos,
     count(*) FILTER (WHERE cost_nanos IS NULL)::bigint    AS unpriced`
-
-// ttftCols receives the ttftSelectSQL columns; pointers carry SQL NULL for
-// the no-samples case.
-type ttftCols struct {
-	avg, p50, p95, p99, max *int64
-}
-
-func (t ttftCols) stats() *usage.DurationStats {
-	if t.avg == nil {
-		return nil
-	}
-	deref := func(p *int64) int64 {
-		if p == nil {
-			return 0
-		}
-		return *p
-	}
-	return &usage.DurationStats{
-		Avg: *t.avg,
-		P50: deref(t.p50),
-		P95: deref(t.p95),
-		P99: deref(t.p99),
-		Max: deref(t.max),
-	}
-}
 
 // latestLabelSQL selects the newest non-empty slug in dim's label column and that slug's timestamp; ok is false when dim has no label column. With no non-empty slug the label is empty and the timestamp NULL.
 func latestLabelSQL(dim string) (label, labelTS string, ok bool) {

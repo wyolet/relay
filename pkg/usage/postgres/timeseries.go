@@ -3,7 +3,6 @@ package postgres
 import (
 	"context"
 	"fmt"
-	"strconv"
 	"time"
 
 	"github.com/wyolet/relay/pkg/usage"
@@ -75,82 +74,11 @@ ORDER BY %sbucket`,
 		return usage.TimeSeriesResult{}, fmt.Errorf("usage/postgres: timeseries scalar query: %w", err)
 	}
 	defer scalarRows.Close()
-
-	res := usage.TimeSeriesResult{Interval: q.Interval.String()}
-	rowIdx := map[string]int{}   // series key -> index into res.Rows
-	pointIdx := map[string]int{} // grp|bucketUnix -> index into row.Points
-	totals := map[string]int64{}
-	pkey := func(grp string, bu int64) string { return grp + "|" + strconv.FormatInt(bu, 10) }
-	var labels usage.LatestLabels
-
-	for scalarRows.Next() {
-		var (
-			grp, label           string
-			labelTS              *time.Time
-			bucket               time.Time
-			requests             int64
-			errs                 errorCols
-			avgMs                int64
-			p50, p95, p99, maxMs int64
-			ttft                 ttftCols
-			costNanos, unpriced  int64
-			first, last          time.Time
-			distinct             int64
-		)
-		dest := []any{&bucket, &requests, &errs.total, &errs.c4xx, &errs.c5xx, &errs.throttled,
-			&avgMs, &p50, &p95, &p99, &maxMs,
-			&ttft.avg, &ttft.p50, &ttft.p95, &ttft.p99, &ttft.max,
-			&costNanos, &unpriced,
-			&first, &last}
-		switch {
-		case labeled:
-			dest = append([]any{&grp, &label, &labelTS}, dest...)
-		case grouped:
-			dest = append([]any{&grp}, dest...)
-		}
-		if selDistinct != "" {
-			dest = append(dest, &distinct)
-		}
-		if err := scalarRows.Scan(dest...); err != nil {
-			return usage.TimeSeriesResult{}, fmt.Errorf("usage/postgres: scan timeseries scalar: %w", err)
-		}
-		if labelTS != nil {
-			labels.Add(grp, label, *labelTS)
-		}
-		ri, ok := rowIdx[grp]
-		if !ok {
-			res.Rows = append(res.Rows, usage.TimeSeriesRow{Group: usage.GroupLabel(groupBy, grp)})
-			ri = len(res.Rows) - 1
-			rowIdx[grp] = ri
-		}
-		res.Rows[ri].Points = append(res.Rows[ri].Points, usage.TimeSeriesPoint{
-			Bucket:     bucket.UTC(),
-			Requests:   requests,
-			ErrorCount: errs.total,
-			Errors4xx:  errs.c4xx,
-			Errors5xx:  errs.c5xx,
-			Throttled:  errs.throttled,
-			Tokens:     map[string]int64{},
-			DurationMs: usage.DurationStats{Avg: avgMs, P50: p50, P95: p95, P99: p99, Max: maxMs},
-			TTFTMs:     ttft.stats(),
-			CostNanos:  costNanos,
-			Unpriced:   unpriced,
-			Distinct:   distinctCount(q.Distinct, distinct),
-		})
-		pointIdx[pkey(grp, bucket.Unix())] = len(res.Rows[ri].Points) - 1
-		totals[grp] += requests
-		if res.From.IsZero() || first.Before(res.From) {
-			res.From = first
-		}
-		if last.After(res.To) {
-			res.To = last
-		}
-	}
-	if err := scalarRows.Err(); err != nil {
+	result, index, err := querysql.Postgres.ReadSeries(scalarRows, q)
+	if err != nil {
 		return usage.TimeSeriesResult{}, err
 	}
-
-	if len(res.Rows) > 0 {
+	if len(result.Rows) > 0 {
 		tokenSQL := fmt.Sprintf(`
 SELECT %ssub.bucket, kv.key, sum(kv.value::bigint)::bigint
 FROM (SELECT %s%s AS bucket, tokens FROM %s%s) AS sub
@@ -164,36 +92,9 @@ GROUP BY %ssub.bucket, kv.key`,
 		}
 		defer tokenRows.Close()
 
-		for tokenRows.Next() {
-			var (
-				grp    string
-				bucket time.Time
-				key    string
-				val    int64
-			)
-			dest := []any{&bucket, &key, &val}
-			if grouped {
-				dest = append([]any{&grp}, dest...)
-			}
-			if err := tokenRows.Scan(dest...); err != nil {
-				return usage.TimeSeriesResult{}, fmt.Errorf("usage/postgres: scan timeseries token: %w", err)
-			}
-			ri, ok := rowIdx[grp]
-			if !ok {
-				continue
-			}
-			pi, ok := pointIdx[pkey(grp, bucket.Unix())]
-			if !ok {
-				continue
-			}
-			res.Rows[ri].Points[pi].Tokens[key] = val
-		}
-		if err := tokenRows.Err(); err != nil {
+		if err := index.Merge(tokenRows); err != nil {
 			return usage.TimeSeriesResult{}, err
 		}
 	}
-
-	usage.SortTimeSeriesRows(res.Rows, totals, groupBy)
-	res.Labels = labels.Map()
-	return res, nil
+	return result, nil
 }

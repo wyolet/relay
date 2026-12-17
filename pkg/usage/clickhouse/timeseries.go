@@ -35,7 +35,7 @@ func (s *Sink) TimeSeries(ctx context.Context, q usage.TimeSeriesQuery) (usage.T
 	bucketExpr := fmt.Sprintf("toStartOfInterval(ts, INTERVAL %d second)", intervalSec)
 	selCols := bucketExpr + " AS bucket"
 	groupOrder := "bucket"
-	grouped, labeled := usage.Grouped(groupBy), false
+	grouped := usage.Grouped(groupBy)
 	if grouped {
 		grpExpr := groupBy
 		if column, key, ok := usage.MapGroupKey(groupBy); ok {
@@ -47,7 +47,6 @@ func (s *Sink) TimeSeries(ctx context.Context, q usage.TimeSeriesQuery) (usage.T
 		// Each bucket reports its latest slug and when it was seen; the newest across a series' buckets is the series label.
 		if labelExpr, labelTSExpr, ok := latestLabelSQL(groupBy); ok {
 			grpExpr += " AS grp, " + labelExpr + " AS lbl, " + labelTSExpr + " AS lbl_ts"
-			labeled = true
 		} else {
 			grpExpr += " AS grp"
 		}
@@ -80,78 +79,6 @@ ORDER BY %s`,
 		return usage.TimeSeriesResult{}, fmt.Errorf("usage/clickhouse: timeseries query: %w", err)
 	}
 	defer rows.Close()
-
-	res := usage.TimeSeriesResult{Interval: q.Interval.String()}
-	byKey := map[string]int{} // series key -> index into res.Rows
-	totals := map[string]int64{}
-	var labels usage.LatestLabels
-	for rows.Next() {
-		var (
-			grp, label           string
-			labelTS              time.Time
-			bucket               time.Time
-			requests             int64
-			errs                 errorCols
-			tokens               map[string]int64
-			avgMs                int64
-			p50, p95, p99, maxMs int64
-			ttft                 ttftCols
-			costNanos, unpriced  int64
-			first                time.Time
-			last                 time.Time
-			distinct             int64
-		)
-		dest := []any{&bucket, &requests, &errs.total, &errs.c4xx, &errs.c5xx, &errs.throttled, &tokens,
-			&avgMs, &p50, &p95, &p99, &maxMs,
-			&ttft.count, &ttft.avg, &ttft.p50, &ttft.p95, &ttft.p99, &ttft.max,
-			&costNanos, &unpriced,
-			&first, &last}
-		switch {
-		case labeled:
-			dest = append([]any{&grp, &label, &labelTS}, dest...)
-		case grouped:
-			dest = append([]any{&grp}, dest...)
-		}
-		if selDistinct != "" {
-			dest = append(dest, &distinct)
-		}
-		if err := rows.Scan(dest...); err != nil {
-			return usage.TimeSeriesResult{}, fmt.Errorf("usage/clickhouse: scan timeseries: %w", err)
-		}
-		labels.Add(grp, label, labelTS)
-		idx, ok := byKey[grp]
-		if !ok {
-			res.Rows = append(res.Rows, usage.TimeSeriesRow{Group: usage.GroupLabel(groupBy, grp)})
-			idx = len(res.Rows) - 1
-			byKey[grp] = idx
-		}
-		res.Rows[idx].Points = append(res.Rows[idx].Points, usage.TimeSeriesPoint{
-			Bucket:     bucket.UTC(),
-			Requests:   requests,
-			ErrorCount: errs.total,
-			Errors4xx:  errs.c4xx,
-			Errors5xx:  errs.c5xx,
-			Throttled:  errs.throttled,
-			Tokens:     tokens,
-			DurationMs: usage.DurationStats{Avg: avgMs, P50: p50, P95: p95, P99: p99, Max: maxMs},
-			TTFTMs:     ttft.stats(),
-			CostNanos:  costNanos,
-			Unpriced:   unpriced,
-			Distinct:   distinctCount(q.Distinct, distinct),
-		})
-		totals[grp] += requests
-		if res.From.IsZero() || first.Before(res.From) {
-			res.From = first
-		}
-		if last.After(res.To) {
-			res.To = last
-		}
-	}
-	if err := rows.Err(); err != nil {
-		return usage.TimeSeriesResult{}, err
-	}
-
-	usage.SortTimeSeriesRows(res.Rows, totals, groupBy)
-	res.Labels = labels.Map()
-	return res, nil
+	result, _, err := querysql.ClickHouse.ReadSeries(rows, q)
+	return result, err
 }
