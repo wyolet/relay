@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/wyolet/relay/pkg/usage"
+	"github.com/wyolet/relay/pkg/usage/internal/querysql"
 )
 
 // Facet counts q.Dim's values in one GROUP BY, labelling id dimensions with their latest non-empty event-time slug.
@@ -12,7 +13,7 @@ func (s *Sink) Facet(ctx context.Context, q usage.FacetQuery) ([]usage.FacetValu
 	if !usage.IsValidFacetDim(q.Dim) {
 		return nil, fmt.Errorf("usage/clickhouse: invalid facet dim %q", q.Dim)
 	}
-	where, args := buildWhere(q.EventQuery, aggregateRows(q.EventQuery, q.Dim))
+	where, args := querysql.ClickHouse.Aggregate(q.EventQuery, q.Dim)
 	dimExpr := q.Dim // column name matches the dimension in this schema
 	if column, key, ok := usage.MapGroupKey(q.Dim); ok {
 		// The key precedes the WHERE args: placeholders bind in text order.

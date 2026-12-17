@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/wyolet/relay/pkg/usage"
+	"github.com/wyolet/relay/pkg/usage/internal/querysql"
 )
 
 // Facet counts q.Dim's values in one GROUP BY, labelling id dimensions with their latest non-empty event-time slug. The value tiebreak sorts under the C collation so it orders bytewise like the other backends.
@@ -12,7 +13,7 @@ func (s *Sink) Facet(ctx context.Context, q usage.FacetQuery) ([]usage.FacetValu
 	if !usage.IsValidFacetDim(q.Dim) {
 		return nil, fmt.Errorf("usage/postgres: invalid facet dim %q", q.Dim)
 	}
-	where, args := buildWhere(q.EventQuery, aggregateRows(q.EventQuery, q.Dim))
+	where, args := querysql.Postgres.Aggregate(q.EventQuery, q.Dim)
 	var dimExpr string
 	dimExpr, args = groupExpr(q.Dim, args)
 	labelExpr := "''"

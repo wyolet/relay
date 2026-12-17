@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/wyolet/relay/pkg/usage"
+	"github.com/wyolet/relay/pkg/usage/internal/querysql"
 )
 
 // Summary returns aggregated rows grouped by q.GroupBy.
@@ -41,7 +42,7 @@ func (s *Sink) Summary(ctx context.Context, q usage.SummaryQuery) (usage.Summary
 		selGroup += " " + labelExpr + " AS lbl,"
 	}
 
-	where, args := buildWhere(q.EventQuery, aggregateRows(q.EventQuery, groupBy))
+	where, args := querysql.ClickHouse.Aggregate(q.EventQuery, groupBy)
 	// clickhouse-go substitutes ? placeholders in text order — the group
 	// key appears in the SELECT list, ahead of the WHERE args.
 	args = append(preArgs, args...)

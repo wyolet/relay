@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/wyolet/relay/pkg/usage"
+	"github.com/wyolet/relay/pkg/usage/internal/querysql"
 )
 
 // Summary returns aggregated rows grouped by q.GroupBy. Token sums are
@@ -24,7 +25,7 @@ func (s *Sink) Summary(ctx context.Context, q usage.SummaryQuery) (usage.Summary
 		return usage.SummaryResult{}, err
 	}
 
-	where, args := buildWhere(q.EventQuery, aggregateRows(q.EventQuery, groupBy))
+	where, args := querysql.Postgres.Aggregate(q.EventQuery, groupBy)
 	grouped := usage.Grouped(groupBy)
 	selGroup, subGroup, groupClause, orderClause := "", "", ungroupedHaving, "ORDER BY requests DESC"
 	if grouped {
