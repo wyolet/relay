@@ -36,7 +36,7 @@ func defaults() *Config {
 		RedisPostFlightBatchSize: 64, RedisPostFlightBatchDelay: 2 * time.Millisecond, RedisPostFlightQueueSize: 4096,
 		Authz: AuthzSingle, MigrateOnBoot: true, MigrateLockTimeout: 10 * time.Second,
 		ConfigDir: "config", CatalogPollInterval: time.Hour, CatalogPrune: true, CatalogPruneIdle: 720 * time.Hour,
-		InflightSchedP99: 20 * time.Millisecond, BatchMaxItems: 50000, UpstreamDialTimeout: 10 * time.Second,
+		InflightSchedP99: 20 * time.Millisecond, UpstreamDialTimeout: 10 * time.Second,
 		ConnQueue: 1024, ConnQueueTimeout: time.Second,
 		Limiter: "hybrid", LimiterSync: time.Second, PlanCellIdle: 10 * time.Minute, PlanResync: 10 * time.Minute, PlanCheckTimeout: 5 * time.Second,
 		StreamKeepAlive: 15 * time.Second, ProxyBodyIdle: 30 * time.Second, StreamUsage: true, StreamIdleTimeout: 10 * time.Minute,
@@ -136,9 +136,9 @@ func TestLoad_Values(t *testing.T) {
 			func(c *Config) {
 				c.UsageQueueSize, c.UsageRefusedQueueSize, c.PayloadQueueBytes, c.PayloadRefusedQueueBytes = 32768, 64, 1048576, 4096
 			}},
-		{"request size and in-flight caps", map[string]string{"RELAY_MAX_REQUEST_BYTES": "5368709120", "RELAY_MAX_INFLIGHT": "200", "RELAY_INFLIGHT_SCHED_P99": "2ms", "RELAY_BATCH_MAX_ITEMS": "10"}, "",
+		{"request size and in-flight caps", map[string]string{"RELAY_MAX_REQUEST_BYTES": "5368709120", "RELAY_MAX_INFLIGHT": "200", "RELAY_INFLIGHT_SCHED_P99": "2ms"}, "",
 			func(c *Config) {
-				c.MaxRequestBytes, c.MaxInflight, c.InflightSchedP99, c.BatchMaxItems = 5368709120, 200, 2*time.Millisecond, 10
+				c.MaxRequestBytes, c.MaxInflight, c.InflightSchedP99 = 5368709120, 200, 2*time.Millisecond
 			}},
 		{"a non-positive request size keeps the default", map[string]string{"RELAY_MAX_REQUEST_BYTES": "-1", "RELAY_INFLIGHT_SCHED_P99": "0"}, "", func(c *Config) { c.InflightSchedP99 = 0 }},
 		{"upstream and connection limits", map[string]string{"RELAY_UPSTREAM_MAX_IDLE_PER_HOST": "64", "RELAY_UPSTREAM_DIAL_TIMEOUT_S": "3", "RELAY_MAX_CONNS": "5000", "RELAY_CONN_QUEUE": "0", "RELAY_CONN_QUEUE_TIMEOUT": "250ms"}, "",
@@ -267,7 +267,7 @@ func TestLoad_Rejects(t *testing.T) {
 		"RELAY_REDIS_DIAL_TIMEOUT_MS": "0", "RELAY_REDIS_READ_TIMEOUT_MS": "0", "RELAY_REDIS_WRITE_TIMEOUT_MS": "-5", "RELAY_REDIS_POOL_TIMEOUT_MS": "-1",
 		"RELAY_REDIS_POSTFLIGHT_POOL_SIZE": "0", "RELAY_REDIS_POSTFLIGHT_POOL_TIMEOUT_MS": "-1", "RELAY_REDIS_POSTFLIGHT_READ_TIMEOUT_MS": "0", "RELAY_REDIS_POSTFLIGHT_BATCH_SIZE": "0",
 		"RELAY_USAGE_QUEUE_SIZE": "0", "RELAY_USAGE_REFUSED_QUEUE_SIZE": "-5", "RELAY_PAYLOAD_QUEUE_BYTES": "0", "RELAY_PAYLOAD_REFUSED_QUEUE_BYTES": "0",
-		"RELAY_BATCH_MAX_ITEMS": "0", "RELAY_UPSTREAM_MAX_IDLE_PER_HOST": "0", "RELAY_UPSTREAM_DIAL_TIMEOUT_S": "0", "RELAY_MAX_CONNS": "0",
+		"RELAY_UPSTREAM_MAX_IDLE_PER_HOST": "0", "RELAY_UPSTREAM_DIAL_TIMEOUT_S": "0", "RELAY_MAX_CONNS": "0",
 		"RELAY_LIMITER_SYNC_MS": "0", "RELAY_PLAN_CELL_IDLE_S": "0", "RELAY_HEALTHZ_DEADLINE_MS": "0", "RELAY_SHUTDOWN_DEADLINE_S": "-1",
 	} {
 		tests = append(tests, struct {
@@ -308,7 +308,7 @@ func TestLoad_Rejects(t *testing.T) {
 }
 
 func TestLoad_RejectsNonNumericIntegers(t *testing.T) {
-	for name, bad := range map[string]string{"RELAY_MAX_CONNS": "10k", "RELAY_BATCH_MAX_ITEMS": "many", "RELAY_STREAM_IDLE_TIMEOUT_S": "10m", "RELAY_MAX_REQUEST_BYTES": "5GB", "RELAY_MAX_INFLIGHT": "1e3"} {
+	for name, bad := range map[string]string{"RELAY_MAX_CONNS": "10k", "RELAY_STREAM_IDLE_TIMEOUT_S": "10m", "RELAY_MAX_REQUEST_BYTES": "5GB", "RELAY_MAX_INFLIGHT": "1e3"} {
 		clearEnv(t)
 		t.Setenv(name, bad)
 		if _, err := Load(); err == nil {

@@ -11,7 +11,6 @@ import (
 
 	"github.com/wyolet/relay/internal/config"
 	storagemod "github.com/wyolet/relay/internal/storage"
-	"github.com/wyolet/relay/jobq"
 	"github.com/wyolet/relay/pkg/lifecycle"
 )
 
@@ -105,7 +104,7 @@ func waitForStop(inferErr, ctrlErr, pprofErr <-chan error) int {
 	return exitCode
 }
 
-func shutdown(cfg *config.Config, ctrlSrv, inferSrv, pprofSrv *http.Server, cancelListener context.CancelFunc, batchQueue *jobq.Queue, registry *lifecycle.Registry) {
+func shutdown(cfg *config.Config, ctrlSrv, inferSrv, pprofSrv *http.Server, cancelListener context.CancelFunc, registry *lifecycle.Registry) {
 	deadline := time.Duration(cfg.ShutdownDeadlineS) * time.Second
 	if deadline == 0 {
 		deadline = 15 * time.Second
@@ -118,10 +117,6 @@ func shutdown(cfg *config.Config, ctrlSrv, inferSrv, pprofSrv *http.Server, canc
 		}
 	}
 	cancelListener()
-	// Drain in-flight batch jobs so the graceful-requeue path can run;
-	// without this the process exits mid-handler and interrupted jobs sit
-	// `running` until the rescuer discards them (MaxAttempts=1).
-	batchQueue.Wait()
 	// A long stream may have used the entire HTTP grace period. Allow
 	// the bounded response tail drain and settlement to finish separately.
 	drainCtx, cancelDrain := context.WithTimeout(context.Background(), 5*time.Second)

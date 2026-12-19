@@ -8,7 +8,6 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/wyolet/relay/app/adapter"
-	"github.com/wyolet/relay/app/batch"
 	appcatalog "github.com/wyolet/relay/app/catalog"
 	"github.com/wyolet/relay/app/cataloghook"
 	"github.com/wyolet/relay/app/httpapi"
@@ -29,7 +28,7 @@ import (
 func startInference(cfg *config.Config, st *storagemod.Storage, auth *inference.Auth,
 	pl *pipeline.Pipeline, proxyPipeline *proxy.Pipeline, lifecycleReg *lifecycle.Registry,
 	specRegistry *adapter.Registry, profiles *clientprofile.Registry, tokenCalibrator *tokencount.Calibrator,
-	admission *httpapi.Admission, kvPoolBusy func() bool, batchSvc *batch.Service, otlpReceiver *otlpreceiver.Handler,
+	admission *httpapi.Admission, kvPoolBusy func() bool, otlpReceiver *otlpreceiver.Handler,
 	catalogFollower *appcatalog.Follower) (*http.Server, <-chan error) {
 	// Inference plane (data plane): /v1/*, /healthz on RELAY_PORT.
 	inferRouter := chi.NewRouter()
@@ -63,15 +62,6 @@ func startInference(cfg *config.Config, st *storagemod.Storage, auth *inference.
 		AccountDomain:      cfg.AccountDomain,
 		TrustEventTime:     cfg.DevTrustEventTime,
 	})
-
-	// /v1/batches rides the same auth chain as /v1/* (readiness → classify →
-	// key auth), mounted directly on chi like /v1/ws since it isn't a
-	// huma operation.
-	inferRouter.With(
-		inference.ReadinessMiddleware(auth.Catalog),
-		inference.ClassifyMiddleware(),
-		inference.PrincipalMiddleware(auth),
-	).Mount("/v1/batches", batchSvc.Routes())
 
 	// OpenTelemetry exports authenticate like /v1/* but refuse nothing the caller ladder would: a reporter needs a credential, not a route.
 	otlpRoutes := inferRouter.With(

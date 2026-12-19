@@ -63,7 +63,7 @@ With the volume above, everything relay needs to restart lives in one directory:
 The master key lives in this volume. Deleting the volume, or replacing the key, makes every stored (encrypted) host key unreadable. Keep a copy of the key somewhere other than the volume.
 </Warning>
 
-Usage events, captured request bodies and batch payloads are files in the container's working directory by default, not on the volume, so they are lost when the container is removed. To keep usage events in the bundled Postgres instead, switch the usage backend once (see [Settings](/reference/settings#usage-logging)):
+Usage events and captured request bodies are files in the container's working directory by default, not on the volume, so they are lost when the container is removed. To keep usage events in the bundled Postgres instead, switch the usage backend once (see [Settings](/reference/settings#usage-logging)):
 
 ```bash
 curl -X PUT http://localhost:8081/api/settings/usage-logging \
@@ -144,7 +144,6 @@ docker run -p 8080:8080 -p 8081:8081 \
 - `RELAY_PG_DSN` is the only required variable. Give relay a database of its own. Pending migrations run at boot under a Postgres advisory lock, so several replicas can start at once; see [Upgrading](/concepts/upgrade).
 - `RELAY_MASTER_KEY` must be the same on every replica and stable across restarts.
 - With more than one replica, set `RELAY_STATE_BACKEND=redis` and run Dragonfly with `--cluster_mode=emulated --lock_on_hashtags` (the variables say `REDIS` because Dragonfly speaks the Redis protocol). With the default `memory`, every process keeps its own sessions, rate-limit counters and breaker state. Catalog changes reach every replica through Postgres `LISTEN`/`NOTIFY` without further configuration, usually within about a second.
-- Batch payloads are files under `RELAY_BATCH_PAYLOAD_DIR`. Any replica may run a batch item or serve its results, so with more than one replica that directory must be storage every replica shares.
 - Keep the control port off the public network: publish only `8080`, or bind the control listener to a private address with `RELAY_CONTROL_LISTEN_HOST`.
 - Probe `/livez` for liveness and `/healthz` for readiness on the inference port. `/healthz` answers `503` until Postgres responds and the catalog has loaded.
 

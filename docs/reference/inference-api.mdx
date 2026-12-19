@@ -3,7 +3,7 @@ title: "Inference API"
 description: "Every route on the data plane, how requests authenticate, and the errors Relay returns"
 ---
 
-The inference plane listens on `RELAY_PORT` (default `8080`). It accepts the OpenAI and Anthropic wire shapes, Relay's provider-neutral canonical shape, and a few Relay endpoints for models, batches and telemetry.
+The inference plane listens on `RELAY_PORT` (default `8080`). It accepts the OpenAI and Anthropic wire shapes, Relay's provider-neutral canonical shape, and a few Relay endpoints for models and telemetry.
 
 ## Authentication
 
@@ -65,10 +65,6 @@ The prefix also tells Relay which client is calling, which attributes the usage 
 | `GET` | `/v1/models` | Models the credential can route to, in the OpenAI list shape |
 | `GET` | `/openai/v1/models` | The same list, limited to models with an enabled `adapter: openai` binding |
 | `GET` | `/v1/catalog` | Catalog document scoped to the credential. See [Catalog](#catalog). |
-| `POST` | `/v1/batches` | Submit a batch. See [Batch](/batch). |
-| `GET` | `/v1/batches/{id}` | Batch status and per-item states |
-| `GET` | `/v1/batches/{id}/results` | Per-item results |
-| `POST` | `/v1/batches/{id}/cancel` | Cancel the items that have not run |
 | `GET` | `/v1/proxy/hosts` | Host slugs accepted in `X-WR-Upstream-Host`. See [Proxy mode](/concepts/proxy-mode). |
 | `POST` | `/otlp/v1/traces` | OTLP/HTTP trace export. `404` unless the `otlp-receiver` setting is enabled. See [OTLP receiver](/concepts/otlp-receiver). |
 | `POST` | `/otlp/v1/logs` | OTLP/HTTP logs export, same rules as traces |

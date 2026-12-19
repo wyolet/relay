@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/wyolet/relay/internal/config"
-	"github.com/wyolet/relay/jobq"
 	"github.com/wyolet/relay/pkg/lifecycle"
 )
 
@@ -35,7 +34,7 @@ func TestShutdownDrainsAfterHTTPTimeout(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer res.Body.Close()
-	shutdown(&config.Config{ShutdownDeadlineS: 1}, nil, srv.Config, nil, func() { close(release) }, &jobq.Queue{}, reg)
+	shutdown(&config.Config{ShutdownDeadlineS: 1}, nil, srv.Config, nil, func() { close(release) }, reg)
 	select {
 	case <-settled:
 	default:

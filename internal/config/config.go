@@ -187,9 +187,6 @@ type Config struct {
 	// LastUsed records when each relay key and host key last served a request (RELAY_LAST_USED, default on).
 	LastUsed bool
 
-	// BatchMaxItems caps the items in one batch submission (RELAY_BATCH_MAX_ITEMS, default 50000).
-	BatchMaxItems int
-
 	// StreamIdleTimeout ends a streamed upstream call that has sent no bytes for this long (RELAY_STREAM_IDLE_TIMEOUT_S, default 600s; 0 disables). Deliberately above the clients' own silence watchdogs so relay is never the first to give up. Streams have no total deadline; buffered calls do.
 	StreamIdleTimeout time.Duration
 
@@ -490,12 +487,6 @@ func Load() (*Config, error) {
 		return nil, fmt.Errorf("RELAY_INFLIGHT_SCHED_P99 must be a non-negative Go duration (e.g. 20ms), or 0 to turn the adaptive in-flight limit off")
 	} else {
 		cfg.InflightSchedP99 = v
-	}
-
-	if v, err := envPositiveInt("RELAY_BATCH_MAX_ITEMS", 50000); err != nil {
-		return nil, err
-	} else {
-		cfg.BatchMaxItems = v
 	}
 
 	if v, err := envPositiveInt("RELAY_UPSTREAM_MAX_IDLE_PER_HOST", 0); err != nil {

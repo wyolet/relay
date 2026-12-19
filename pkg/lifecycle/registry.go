@@ -76,7 +76,7 @@ func (r *Registry) TrackUpgrade(parent context.Context) (context.Context, func()
 	return ctx, func() { stop(); cancel(); r.pending.Done() }
 }
 
-// Drain runs once HTTP and batch have stopped admitting requests. Upgraded
+// Drain runs once HTTP has stopped admitting requests. Upgraded
 // connections outlive Server.Shutdown and must stop producing work too.
 func (r *Registry) Drain(ctx context.Context) error {
 	// Exclude late admissions before waiting for a possibly empty group.
