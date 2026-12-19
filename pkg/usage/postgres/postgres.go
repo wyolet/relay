@@ -14,7 +14,6 @@ import (
 	"fmt"
 	"log/slog"
 	"regexp"
-	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -23,6 +22,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/wyolet/relay/pkg/usage"
+	"github.com/wyolet/relay/pkg/usage/internal/querysql"
 	sdkusage "github.com/wyolet/relay/sdk/usage"
 )
 
@@ -496,7 +496,7 @@ func (s *Sink) Events(ctx context.Context, q usage.EventQuery) ([]usage.Event, e
 		limit = usage.MaxEventLimit
 	}
 
-	where, args := buildWhere(q, allRows)
+	where, args := querysql.Postgres.Events(q)
 	sql := fmt.Sprintf(
 		`SELECT request_id, source, ts, status, duration_ms, streamed,
 		        finish_reason, attempts, error_kind, error_message,
@@ -622,196 +622,4 @@ func (s *Sink) Events(ctx context.Context, q usage.EventQuery) ([]usage.Event, e
 		events = append(events, ev)
 	}
 	return events, rows.Err()
-}
-
-// rowSet is which rows a query reads: an event listing every row, an aggregate (Summary/TimeSeries/Facet) the rows usage.Event.Aggregated keeps.
-type rowSet int
-
-const (
-	allRows rowSet = iota
-	usageRows
-	usageAndRefusals
-)
-
-// aggregateRows is the row set of an aggregate over q grouped by groupBy (usage.CountsRefused).
-func aggregateRows(q usage.EventQuery, groupBy string) rowSet {
-	if usage.CountsRefused(q, groupBy) {
-		return usageAndRefusals
-	}
-	return usageRows
-}
-
-// buildWhere generates a WHERE clause and positional args ($1, $2, …) for an
-// EventQuery. The clause is empty string when no filters are set. An
-// aggregate's row set excludes LogOnly events — pre-upstream rejections,
-// status 0 + error_kind — which belong to the logs view, not usage stats,
-// except relay refusals when it counts them. Event listings keep them all.
-func buildWhere(q usage.EventQuery, rows rowSet) (string, []any) {
-	var clauses []string
-	var args []any
-	n := 0
-
-	add := func(clause string, v any) {
-		n++
-		clauses = append(clauses, fmt.Sprintf(clause, n))
-		args = append(args, v)
-	}
-	// any adds a `col = ANY($n)` membership clause; pgx encodes []string as
-	// text[]. Empty slice means no filter on that column.
-	any := func(col string, vals []string) {
-		if len(vals) == 0 {
-			return
-		}
-		add(col+" = ANY($%d)", vals)
-	}
-
-	// Lower bound: From if set, else relative Since. Upper bound: To.
-	if !q.From.IsZero() {
-		add("ts >= $%d", q.From)
-	} else if q.Since > 0 {
-		add("ts >= now() - ($%d * interval '1 second')", q.Since.Seconds())
-	}
-	if !q.To.IsZero() {
-		add("ts <= $%d", q.To)
-	}
-	if !q.Before.IsZero() {
-		add("ts < $%d", q.Before)
-	}
-	if !q.CursorTS.IsZero() {
-		n++
-		c1 := n
-		n++
-		c2 := n
-		clauses = append(clauses, fmt.Sprintf("(ts, request_id) < ($%d, $%d)", c1, c2))
-		args = append(args, q.CursorTS, q.CursorID)
-	}
-	if q.RequestID != "" {
-		add("request_id = $%d", q.RequestID)
-	}
-	// Read scope is a disjunction, not another membership filter: the
-	// caller's projects OR their own traffic.
-	if len(q.ScopeProjectID) > 0 || len(q.ScopeRelayKeyHash) > 0 || len(q.ScopePrincipalID) > 0 {
-		var or []string
-		scopeAny := func(col string, vals []string) {
-			if len(vals) == 0 {
-				return
-			}
-			n++
-			or = append(or, fmt.Sprintf("%s = ANY($%d)", col, n))
-			args = append(args, vals)
-		}
-		scopeAny("project_id", q.ScopeProjectID)
-		scopeAny("relay_key_hash", q.ScopeRelayKeyHash)
-		scopeAny("principal_id", q.ScopePrincipalID)
-		clauses = append(clauses, "("+strings.Join(or, " OR ")+")")
-	}
-	any("relay_key_hash", q.RelayKeyHash)
-	any("policy_id", q.PolicyID)
-	any("pool_id", q.PoolID)
-	any("account_id", q.AccountID)
-	any("lane_account_id", q.LaneAccountID)
-	any("via_account_id", q.ViaAccountID)
-	any("project_id", q.ProjectID)
-	any("team_id", q.TeamID)
-	any("principal_id", q.PrincipalID)
-	any("model_id", q.ModelID)
-	any("host_id", q.HostID)
-	any("source", q.Source)
-	any("finish_reason", q.FinishReason)
-	any("error_kind", q.ErrorKind)
-	any("refusal", q.Refusal)
-	if q.StatusMin > 0 {
-		add("status >= $%d", int16(q.StatusMin))
-	}
-	if q.StatusMax > 0 {
-		add("status <= $%d", int16(q.StatusMax))
-	}
-	if len(q.Status) > 0 {
-		// pgx encodes []int16 as a smallint array; status column is smallint.
-		vals := make([]int16, len(q.Status))
-		for i, v := range q.Status {
-			vals[i] = int16(v)
-		}
-		add("status = ANY($%d)", vals)
-	}
-	any("host_key_id", q.HostKeyID)
-	any("requested_model", q.RequestedModel)
-	any("model", q.Model)
-	any("host", q.Host)
-	any("policy", q.Policy)
-	any("provider", q.Provider)
-	any("relay_key", q.RelayKey)
-	for _, k := range sortedTagKeys(q.Tags) {
-		vals := q.Tags[k]
-		if len(vals) == 0 {
-			continue
-		}
-		n += 2
-		clauses = append(clauses, fmt.Sprintf("COALESCE(tags->>$%d, '') = ANY($%d)", n-1, n))
-		args = append(args, k, vals)
-	}
-	if q.Streamed != nil {
-		add("streamed = $%d", *q.Streamed)
-	}
-	if q.ErrorsOnly != nil {
-		if *q.ErrorsOnly {
-			clauses = append(clauses, "(status >= 400 OR error_kind != '')")
-		} else {
-			clauses = append(clauses, "(status < 400 AND error_kind = '')")
-		}
-	}
-	if q.AttemptsMin > 0 {
-		add("attempts >= $%d", int16(q.AttemptsMin))
-	}
-	if q.DurationMsMin > 0 {
-		add("duration_ms >= $%d", q.DurationMsMin)
-	}
-	if q.DurationMsMax > 0 {
-		add("duration_ms <= $%d", q.DurationMsMax)
-	}
-	if q.TTFTMsMin > 0 || q.TTFTMsMax > 0 {
-		// upstream_response_start is NULL when Upstream==nil; exclude NULLs.
-		clauses = append(clauses, "upstream_response_start IS NOT NULL")
-		if q.TTFTMsMin > 0 {
-			add("(upstream_response_start / 1000) >= $%d", q.TTFTMsMin)
-		}
-		if q.TTFTMsMax > 0 {
-			add("(upstream_response_start / 1000) <= $%d", q.TTFTMsMax)
-		}
-	}
-	if q.Q != "" {
-		needle := "%" + q.Q + "%"
-		n++
-		clauses = append(clauses, fmt.Sprintf(
-			"(request_id ILIKE $%d OR model_id ILIKE $%d OR requested_model ILIKE $%d OR source ILIKE $%d)",
-			n, n, n, n,
-		))
-		args = append(args, needle)
-	}
-	// Mirrors usage.Event.Aggregated.
-	switch rows {
-	case usageRows:
-		clauses = append(clauses, "refusal = '' AND NOT (status = 0 AND error_kind != '')")
-	case usageAndRefusals:
-		clauses = append(clauses, "NOT (status = 0 AND error_kind != '' AND refusal = '')")
-	}
-
-	if len(clauses) == 0 {
-		return "", args
-	}
-	return " WHERE " + strings.Join(clauses, " AND "), args
-}
-
-// sortedTagKeys gives the tag filter a deterministic clause order (map
-// iteration is randomized).
-func sortedTagKeys(tags map[string][]string) []string {
-	if len(tags) == 0 {
-		return nil
-	}
-	keys := make([]string, 0, len(tags))
-	for k := range tags {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys
 }

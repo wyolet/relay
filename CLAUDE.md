@@ -164,7 +164,8 @@ sdk/                       — SEPARATE Go module (github.com/wyolet/relay/sdk):
                              go.work); direction is server → sdk, NEVER reverse.
                              Imports nothing from app/ or internal/.
   v1/                      — CANONICAL protocol: types, Translator interface,
-                             Name + Registry, 6-event streams. Imports nothing.
+                             Name + Registry, 6-event streams. Uses the standard
+                             library and sdk/internal/jsonunion for typed JSON.
   adapters/openai/         — OpenAI vendor adapter (all wire shapes as files:
                              CC, Responses, Embeddings)
   adapters/anthropic/      — Anthropic vendor adapter

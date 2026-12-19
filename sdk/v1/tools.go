@@ -3,6 +3,8 @@ package v1
 import (
 	"encoding/json"
 	"fmt"
+
+	"github.com/wyolet/relay/sdk/internal/jsonunion"
 )
 
 // ToolsConfig is the task-level tool spec carried on Request.Tools. It groups
@@ -111,17 +113,9 @@ func (ts Tools) MarshalJSON() ([]byte, error) {
 }
 
 func (ts *Tools) UnmarshalJSON(data []byte) error {
-	var raws []json.RawMessage
-	if err := json.Unmarshal(data, &raws); err != nil {
-		return fmt.Errorf("tools array: %w", err)
-	}
-	result := make(Tools, 0, len(raws))
-	for _, raw := range raws {
-		t, err := unmarshalTool(raw)
-		if err != nil {
-			return err
-		}
-		result = append(result, t)
+	result, err := jsonunion.Array(data, "tools", unmarshalTool)
+	if err != nil {
+		return err
 	}
 	*ts = result
 	return nil
@@ -129,33 +123,19 @@ func (ts *Tools) UnmarshalJSON(data []byte) error {
 
 // unmarshalTool decodes a single tool.
 func unmarshalTool(data []byte) (Tool, error) {
-	var probe struct {
-		Type ToolType `json:"type"`
+	typ, err := jsonunion.Type[ToolType](data, "tool")
+	if err != nil {
+		return nil, err
 	}
-	if err := json.Unmarshal(data, &probe); err != nil {
-		return nil, fmt.Errorf("tool: %w", err)
-	}
-	switch probe.Type {
+	switch typ {
 	case ToolTypeFunction:
-		var v FunctionTool
-		if err := json.Unmarshal(data, &v); err != nil {
-			return nil, fmt.Errorf("function tool: %w", err)
-		}
-		return &v, nil
+		return jsonunion.Decode[Tool](data, &FunctionTool{}, "function tool")
 	case ToolTypeServer:
-		var v ServerTool
-		if err := json.Unmarshal(data, &v); err != nil {
-			return nil, fmt.Errorf("server tool: %w", err)
-		}
-		return &v, nil
+		return jsonunion.Decode[Tool](data, &ServerTool{}, "server tool")
 	case ToolTypeMCP:
-		var v MCPTool
-		if err := json.Unmarshal(data, &v); err != nil {
-			return nil, fmt.Errorf("mcp tool: %w", err)
-		}
-		return &v, nil
+		return jsonunion.Decode[Tool](data, &MCPTool{}, "mcp tool")
 	default:
-		return nil, fmt.Errorf("unsupported tool type %q", probe.Type)
+		return nil, fmt.Errorf("unsupported tool type %q", typ)
 	}
 }
 

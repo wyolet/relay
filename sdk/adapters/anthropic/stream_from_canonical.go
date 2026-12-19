@@ -8,7 +8,7 @@ import (
 )
 
 // anthropicPingFrame is the shape's no-op stream frame, emitted once at stream open and reused by KeepAliveFrame during upstream silence.
-var anthropicPingFrame = anthropicSSEBytes("ping", `{"type":"ping"}`)
+var anthropicPingFrame = (v1.SSEFrame{Event: "ping", Data: []byte(`{"type":"ping"}`)}).Bytes()
 
 // KeepAliveFrame implements v1.KeepAliver: an Anthropic-shape caller already expects `ping` events, so a comment line would be a second dialect for the same signal.
 func (AnthropicTranslator) KeepAliveFrame() []byte { return anthropicPingFrame }
@@ -25,8 +25,6 @@ func (AnthropicTranslator) NewFromCanonicalStream() func(chunk []byte) ([]byte, 
 // ---- stream: canonical → Anthropic ----
 
 type canonicalToAnthropicStream struct {
-	responseID            string
-	model                 string
 	blockIndex            int
 	blockIndexByCanonical map[int]int
 }
@@ -60,17 +58,15 @@ func (s *canonicalToAnthropicStream) handleGenerationCreated(data []byte) ([]byt
 	if err := json.Unmarshal(data, &e); err != nil {
 		return nil, fmt.Errorf("canonical→anthropic: generation.created: %w", err)
 	}
-	s.responseID = e.ID
-	s.model = e.Model
 
 	// Canonical usage arrives only on generation.completed, so the zeros here are placeholders; message_delta carries the real counts, and Anthropic defines its usage as cumulative.
 	ms, _ := json.Marshal(map[string]any{
 		"type": "message_start",
 		"message": map[string]any{
-			"id":            s.responseID,
+			"id":            e.ID,
 			"type":          "message",
 			"role":          "assistant",
-			"model":         s.model,
+			"model":         e.Model,
 			"content":       []any{},
 			"stop_reason":   nil,
 			"stop_sequence": nil,
@@ -80,10 +76,8 @@ func (s *canonicalToAnthropicStream) handleGenerationCreated(data []byte) ([]byt
 			},
 		},
 	})
-	var out []byte
-	out = append(out, anthropicSSEBytes("message_start", string(ms))...)
-	out = append(out, anthropicPingFrame...)
-	return out, nil
+	out := (v1.SSEFrame{Event: "message_start", Data: ms}).Bytes()
+	return append(out, anthropicPingFrame...), nil
 }
 
 func (s *canonicalToAnthropicStream) handleItemStarted(data []byte) ([]byte, error) {
@@ -133,7 +127,7 @@ func (s *canonicalToAnthropicStream) handleItemStarted(data []byte) ([]byte, err
 		"index":         idx,
 		"content_block": cb,
 	})
-	return anthropicSSEBytes("content_block_start", string(cbs)), nil
+	return (v1.SSEFrame{Event: "content_block_start", Data: cbs}).Bytes(), nil
 }
 
 func (s *canonicalToAnthropicStream) handleItemDelta(data []byte) ([]byte, error) {
@@ -170,7 +164,7 @@ func (s *canonicalToAnthropicStream) handleItemDelta(data []byte) ([]byte, error
 			deltaKey: e.Delta,
 		},
 	})
-	return anthropicSSEBytes("content_block_delta", string(cbd)), nil
+	return (v1.SSEFrame{Event: "content_block_delta", Data: cbd}).Bytes(), nil
 }
 
 func (s *canonicalToAnthropicStream) handleItemCompleted(data []byte) ([]byte, error) {
@@ -198,14 +192,14 @@ func (s *canonicalToAnthropicStream) handleItemCompleted(data []byte) ([]byte, e
 				"index": idx,
 				"delta": map[string]string{"type": "signature_delta", "signature": sig},
 			})
-			out = append(out, anthropicSSEBytes("content_block_delta", string(sd))...)
+			out = (v1.SSEFrame{Event: "content_block_delta", Data: sd}).Bytes()
 		}
 	}
 	cbe, _ := json.Marshal(map[string]any{
 		"type":  "content_block_stop",
 		"index": idx,
 	})
-	return append(out, anthropicSSEBytes("content_block_stop", string(cbe))...), nil
+	return append(out, (v1.SSEFrame{Event: "content_block_stop", Data: cbe}).Bytes()...), nil
 }
 
 // thinkingSignature returns the signature an Anthropic thinking block left in provider_data; other vendors' blobs yield "".
@@ -262,10 +256,8 @@ func (s *canonicalToAnthropicStream) handleGenerationCompleted(data []byte) ([]b
 	})
 	ms, _ := json.Marshal(map[string]string{"type": "message_stop"})
 
-	var out []byte
-	out = append(out, anthropicSSEBytes("message_delta", string(md))...)
-	out = append(out, anthropicSSEBytes("message_stop", string(ms))...)
-	return out, nil
+	out := (v1.SSEFrame{Event: "message_delta", Data: md}).Bytes()
+	return append(out, (v1.SSEFrame{Event: "message_stop", Data: ms}).Bytes()...), nil
 }
 
 func (s *canonicalToAnthropicStream) handleCanonError(data []byte) ([]byte, error) {
@@ -280,5 +272,5 @@ func (s *canonicalToAnthropicStream) handleCanonError(data []byte) ([]byte, erro
 			"message": e.Message,
 		},
 	})
-	return anthropicSSEBytes("error", string(errB)), nil
+	return (v1.SSEFrame{Event: "error", Data: errB}).Bytes(), nil
 }

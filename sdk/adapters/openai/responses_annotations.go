@@ -2,7 +2,8 @@ package openai
 
 import (
 	"encoding/json"
-	"fmt"
+
+	"github.com/wyolet/relay/sdk/internal/jsonunion"
 )
 
 // ResponsesURLCitationAnnotation is a url_citation annotation on output text.
@@ -71,26 +72,16 @@ func (a *ResponsesRawAnnotation) MarshalJSON() ([]byte, error) {
 
 // responsesUnmarshalAnnotation dispatches to the correct ResponsesAnnotation concrete type.
 func responsesUnmarshalAnnotation(data []byte) (ResponsesAnnotation, error) {
-	var probe struct {
-		Type string `json:"type"`
+	typ, err := jsonunion.Type[string](data, "annotation")
+	if err != nil {
+		return nil, err
 	}
-	if err := json.Unmarshal(data, &probe); err != nil {
-		return nil, fmt.Errorf("annotation: %w", err)
-	}
-	switch probe.Type {
+	switch typ {
 	case "url_citation":
-		var v ResponsesURLCitationAnnotation
-		if err := json.Unmarshal(data, &v); err != nil {
-			return nil, fmt.Errorf("url_citation annotation: %w", err)
-		}
-		return &v, nil
+		return jsonunion.Decode[ResponsesAnnotation](data, &ResponsesURLCitationAnnotation{}, "url_citation annotation")
 	case "file_citation":
-		var v ResponsesFileCitationAnnotation
-		if err := json.Unmarshal(data, &v); err != nil {
-			return nil, fmt.Errorf("file_citation annotation: %w", err)
-		}
-		return &v, nil
+		return jsonunion.Decode[ResponsesAnnotation](data, &ResponsesFileCitationAnnotation{}, "file_citation annotation")
 	default:
-		return &ResponsesRawAnnotation{Type: probe.Type, JSON: data}, nil
+		return &ResponsesRawAnnotation{Type: typ, JSON: data}, nil
 	}
 }

@@ -3,6 +3,8 @@ package openai
 import (
 	"encoding/json"
 	"fmt"
+
+	"github.com/wyolet/relay/sdk/internal/jsonunion"
 )
 
 // ResponsesMessage is an input or output message item (role + content).
@@ -250,13 +252,10 @@ func (r *ResponsesRawItem) MarshalJSON() ([]byte, error)         { return r.Raw,
 
 // responsesUnmarshalItem decodes a single item from the wire format; input marks a request input item.
 func responsesUnmarshalItem(data []byte, input bool) (ResponsesItem, error) {
-	var probe struct {
-		Type ResponsesItemType `json:"type"`
+	typ, err := jsonunion.Type[ResponsesItemType](data, "item")
+	if err != nil {
+		return nil, err
 	}
-	if err := json.Unmarshal(data, &probe); err != nil {
-		return nil, fmt.Errorf("item: %w", err)
-	}
-	typ := probe.Type
 	// type is optional on an input message: the API reads a type-less input item with a role as a message.
 	if input && typ == "" {
 		var msg struct {
@@ -268,62 +267,28 @@ func responsesUnmarshalItem(data []byte, input bool) (ResponsesItem, error) {
 	}
 	switch typ {
 	case ResponsesItemTypeMessage:
-		var v ResponsesMessage
-		if err := json.Unmarshal(data, &v); err != nil {
-			return nil, fmt.Errorf("message item: %w", err)
-		}
-		return &v, nil
+		return jsonunion.Decode[ResponsesItem](data, &ResponsesMessage{}, "message item")
 	case ResponsesItemTypeFunctionCall:
-		var v ResponsesFunctionCall
-		if err := json.Unmarshal(data, &v); err != nil {
-			return nil, fmt.Errorf("function_call item: %w", err)
-		}
-		return &v, nil
+		return jsonunion.Decode[ResponsesItem](data, &ResponsesFunctionCall{}, "function_call item")
 	case ResponsesItemTypeFunctionCallOutput:
-		var v ResponsesFunctionCallOutput
-		if err := json.Unmarshal(data, &v); err != nil {
-			return nil, fmt.Errorf("function_call_output item: %w", err)
-		}
-		return &v, nil
+		return jsonunion.Decode[ResponsesItem](data, &ResponsesFunctionCallOutput{}, "function_call_output item")
 	case ResponsesItemTypeReasoning:
-		var v ResponsesReasoning
-		if err := json.Unmarshal(data, &v); err != nil {
-			return nil, fmt.Errorf("reasoning item: %w", err)
-		}
-		return &v, nil
+		return jsonunion.Decode[ResponsesItem](data, &ResponsesReasoning{}, "reasoning item")
 	case ResponsesItemTypeCustomToolCall:
-		var v ResponsesCustomToolCall
-		if err := json.Unmarshal(data, &v); err != nil {
-			return nil, fmt.Errorf("custom_tool_call item: %w", err)
-		}
-		return &v, nil
+		return jsonunion.Decode[ResponsesItem](data, &ResponsesCustomToolCall{}, "custom_tool_call item")
 	case ResponsesItemTypeCustomToolCallOutput:
-		var v ResponsesCustomToolCallOutput
-		if err := json.Unmarshal(data, &v); err != nil {
-			return nil, fmt.Errorf("custom_tool_call_output item: %w", err)
-		}
-		return &v, nil
+		return jsonunion.Decode[ResponsesItem](data, &ResponsesCustomToolCallOutput{}, "custom_tool_call_output item")
 	default:
 		// Unmodeled item type (hosted-tool calls, future types): capture verbatim
 		// rather than fail the whole parse. Copy the bytes — the source slice may
 		// alias a larger buffer that the caller reuses.
-		return &ResponsesRawItem{Type: probe.Type, Raw: append(json.RawMessage(nil), data...)}, nil
+		return &ResponsesRawItem{Type: typ, Raw: append(json.RawMessage(nil), data...)}, nil
 	}
 }
 
 // responsesUnmarshalItems decodes an array of items from wire JSON.
 func responsesUnmarshalItems(data []byte) ([]ResponsesItem, error) {
-	var raws []json.RawMessage
-	if err := json.Unmarshal(data, &raws); err != nil {
-		return nil, fmt.Errorf("input array: %w", err)
-	}
-	items := make([]ResponsesItem, 0, len(raws))
-	for _, raw := range raws {
-		it, err := responsesUnmarshalItem(raw, true)
-		if err != nil {
-			return nil, err
-		}
-		items = append(items, it)
-	}
-	return items, nil
+	return jsonunion.Array(data, "input", func(raw []byte) (ResponsesItem, error) {
+		return responsesUnmarshalItem(raw, true)
+	})
 }
