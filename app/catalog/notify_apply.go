@@ -6,197 +6,54 @@ import (
 	"strings"
 )
 
-// applyEvent fetches the row (for upserts) and calls the appropriate Apply* method.
+// Another transaction may delete a row between NOTIFY and the read.
+// Treat that as a delete, but leave the snapshot alone on a read error.
+func applyRow[T any](ctx context.Context, e drainedEvent, store rowGetter[T], upsert func(*T) error, remove func(string) error) error {
+	if e.Op == "delete" {
+		return remove(e.ID)
+	}
+	row, err := store.Get(ctx, e.ID)
+	if err != nil {
+		return err
+	}
+	if row == nil {
+		return remove(e.ID)
+	}
+	return upsert(row)
+}
+
 func (l *Listener) applyEvent(ctx context.Context, e drainedEvent) error {
 	switch e.Kind {
 	case "provider":
-		if e.Op == "delete" {
-			return l.cat.ApplyProviderDelete(e.ID)
-		}
-		p, err := l.stores.provider.Get(ctx, e.ID)
-		if err != nil {
-			return err
-		}
-		if p == nil {
-			return l.cat.ApplyProviderDelete(e.ID)
-		}
-		return l.cat.ApplyProviderUpsert(p)
-
+		return applyRow(ctx, e, l.stores.provider, l.cat.ApplyProviderUpsert, l.cat.ApplyProviderDelete)
 	case "host":
-		if e.Op == "delete" {
-			return l.cat.ApplyHostDelete(e.ID)
-		}
-		h, err := l.stores.host.Get(ctx, e.ID)
-		if err != nil {
-			return err
-		}
-		if h == nil {
-			return l.cat.ApplyHostDelete(e.ID)
-		}
-		return l.cat.ApplyHostUpsert(h)
-
+		return applyRow(ctx, e, l.stores.host, l.cat.ApplyHostUpsert, l.cat.ApplyHostDelete)
 	case "model":
-		if e.Op == "delete" {
-			return l.cat.ApplyModelDelete(e.ID)
-		}
-		m, err := l.stores.model.Get(ctx, e.ID)
-		if err != nil {
-			return err
-		}
-		if m == nil {
-			return l.cat.ApplyModelDelete(e.ID)
-		}
-		return l.cat.ApplyModelUpsert(m)
-
+		return applyRow(ctx, e, l.stores.model, l.cat.ApplyModelUpsert, l.cat.ApplyModelDelete)
 	case "hostkey":
-		if e.Op == "delete" {
-			return l.cat.ApplyHostKeyDelete(e.ID)
-		}
-		k, err := l.stores.hostkey.Get(ctx, e.ID)
-		if err != nil {
-			return err
-		}
-		if k == nil {
-			return l.cat.ApplyHostKeyDelete(e.ID)
-		}
-		return l.cat.ApplyHostKeyUpsert(k)
-
+		return applyRow(ctx, e, l.stores.hostkey, l.cat.ApplyHostKeyUpsert, l.cat.ApplyHostKeyDelete)
 	case "ratelimit":
-		if e.Op == "delete" {
-			return l.cat.ApplyRateLimitDelete(e.ID)
-		}
-		r, err := l.stores.ratelimit.Get(ctx, e.ID)
-		if err != nil {
-			return err
-		}
-		if r == nil {
-			return l.cat.ApplyRateLimitDelete(e.ID)
-		}
-		return l.cat.ApplyRateLimitUpsert(r)
-
+		return applyRow(ctx, e, l.stores.ratelimit, l.cat.ApplyRateLimitUpsert, l.cat.ApplyRateLimitDelete)
 	case "policy":
-		if e.Op == "delete" {
-			return l.cat.ApplyPolicyDelete(e.ID)
-		}
-		p, err := l.stores.policy.Get(ctx, e.ID)
-		if err != nil {
-			return err
-		}
-		if p == nil {
-			return l.cat.ApplyPolicyDelete(e.ID)
-		}
-		return l.cat.ApplyPolicyUpsert(p)
-
+		return applyRow(ctx, e, l.stores.policy, l.cat.ApplyPolicyUpsert, l.cat.ApplyPolicyDelete)
 	case "pricing":
-		if e.Op == "delete" {
-			return l.cat.ApplyPricingDelete(e.ID)
-		}
-		p, err := l.stores.pricing.Get(ctx, e.ID)
-		if err != nil {
-			return err
-		}
-		if p == nil {
-			return l.cat.ApplyPricingDelete(e.ID)
-		}
-		return l.cat.ApplyPricingUpsert(p)
-
+		return applyRow(ctx, e, l.stores.pricing, l.cat.ApplyPricingUpsert, l.cat.ApplyPricingDelete)
 	case "relaykey":
-		if e.Op == "delete" {
-			return l.cat.ApplyKeyDelete(e.ID)
-		}
-		k, err := l.stores.key.Get(ctx, e.ID)
-		if err != nil {
-			return err
-		}
-		if k == nil {
-			return l.cat.ApplyKeyDelete(e.ID)
-		}
-		return l.cat.ApplyKeyUpsert(k)
-
+		return applyRow(ctx, e, l.stores.key, l.cat.ApplyKeyUpsert, l.cat.ApplyKeyDelete)
 	case "team":
-		if e.Op == "delete" {
-			return l.cat.ApplyTeamDelete(e.ID)
-		}
-		t, err := l.stores.team.Get(ctx, e.ID)
-		if err != nil {
-			return err
-		}
-		if t == nil {
-			return l.cat.ApplyTeamDelete(e.ID)
-		}
-		return l.cat.ApplyTeamUpsert(t)
-
+		return applyRow(ctx, e, l.stores.team, l.cat.ApplyTeamUpsert, l.cat.ApplyTeamDelete)
 	case "project":
-		if e.Op == "delete" {
-			return l.cat.ApplyProjectDelete(e.ID)
-		}
-		p, err := l.stores.project.Get(ctx, e.ID)
-		if err != nil {
-			return err
-		}
-		if p == nil {
-			return l.cat.ApplyProjectDelete(e.ID)
-		}
-		return l.cat.ApplyProjectUpsert(p)
-
+		return applyRow(ctx, e, l.stores.project, l.cat.ApplyProjectUpsert, l.cat.ApplyProjectDelete)
 	case "serviceaccount":
-		if e.Op == "delete" {
-			return l.cat.ApplyServiceAccountDelete(e.ID)
-		}
-		sa, err := l.stores.serviceAccount.Get(ctx, e.ID)
-		if err != nil {
-			return err
-		}
-		if sa == nil {
-			return l.cat.ApplyServiceAccountDelete(e.ID)
-		}
-		return l.cat.ApplyServiceAccountUpsert(sa)
-
+		return applyRow(ctx, e, l.stores.serviceAccount, l.cat.ApplyServiceAccountUpsert, l.cat.ApplyServiceAccountDelete)
 	case "group":
-		if e.Op == "delete" {
-			return l.cat.ApplyGroupDelete(e.ID)
-		}
-		g, err := l.stores.group.Get(ctx, e.ID)
-		if err != nil {
-			return err
-		}
-		if g == nil {
-			return l.cat.ApplyGroupDelete(e.ID)
-		}
-		return l.cat.ApplyGroupUpsert(g)
-
+		return applyRow(ctx, e, l.stores.group, l.cat.ApplyGroupUpsert, l.cat.ApplyGroupDelete)
 	case "role":
-		if e.Op == "delete" {
-			return l.cat.ApplyRoleDelete(e.ID)
-		}
-		r, err := l.stores.role.Get(ctx, e.ID)
-		if err != nil {
-			return err
-		}
-		if r == nil {
-			return l.cat.ApplyRoleDelete(e.ID)
-		}
-		return l.cat.ApplyRoleUpsert(r)
-
+		return applyRow(ctx, e, l.stores.role, l.cat.ApplyRoleUpsert, l.cat.ApplyRoleDelete)
 	case "rolebinding":
-		if e.Op == "delete" {
-			return l.cat.ApplyRoleBindingDelete(e.ID)
-		}
-		b, err := l.stores.roleBinding.Get(ctx, e.ID)
-		if err != nil {
-			return err
-		}
-		if b == nil {
-			return l.cat.ApplyRoleBindingDelete(e.ID)
-		}
-		return l.cat.ApplyRoleBindingUpsert(b)
-
+		return applyRow(ctx, e, l.stores.roleBinding, l.cat.ApplyRoleBindingUpsert, l.cat.ApplyRoleBindingDelete)
 	case "hostbinding":
-		// PR1: bindings aren't consumed by routing yet, and the COW
-		// incremental reconciler doesn't know this kind. Fall back to a
-		// full reload — bindings change rarely (catalog edits), so the
-		// cost is acceptable. PR2 adds incremental ApplyHostBinding* when
-		// routing reads bindings.
+		// Binding changes can affect several model indexes at once.
 		return l.cat.Reload(ctx)
 
 	case "overlay":

@@ -27,7 +27,6 @@ import (
 	"github.com/wyolet/relay/app/serviceaccount"
 	"github.com/wyolet/relay/pkg/catalogkind/policy"
 	"github.com/wyolet/relay/pkg/catalogkind/ratelimit"
-	"github.com/wyolet/relay/pkg/meta"
 )
 
 // pseudoNamer mints names against the rows in d's stores, listing each kind's names once.
@@ -48,21 +47,21 @@ func (d Deps) namesTaken(kind string) func(string) bool {
 	s := d.Stores
 	switch kind {
 	case "service-account":
-		return slugTakenFn(s.ServiceAccount, func(r *serviceaccount.ServiceAccount) *meta.Metadata { return &r.Meta })
+		return slugTakenFn(s.ServiceAccount, serviceAccountResource.metaOf)
 	case "account":
-		return slugTakenFn(s.Account, func(r *account.Account) *meta.Metadata { return &r.Meta })
+		return slugTakenFn(s.Account, accountResource.metaOf)
 	case "pool":
-		return slugTakenFn(s.Pool, func(r *pool.Pool) *meta.Metadata { return &r.Meta })
+		return slugTakenFn(s.Pool, poolResource.metaOf)
 	case "policy":
-		return slugTakenFn(s.Policy, func(r *policy.Policy) *meta.Metadata { return &r.Meta })
+		return slugTakenFn(s.Policy, policyResource.metaOf)
 	case "key":
-		return slugTakenFn(s.Key, func(r *key.Key) *meta.Metadata { return &r.Meta })
+		return slugTakenFn(s.Key, keyResource.metaOf)
 	case "host-key":
-		return slugTakenFn(s.HostKey, func(r *hostkey.HostKey) *meta.Metadata { return &r.Meta })
+		return slugTakenFn(s.HostKey, hostKeyResource.metaOf)
 	case "budget":
-		return slugTakenFn(s.Budget, func(r *budget.Budget) *meta.Metadata { return &r.Meta })
+		return slugTakenFn(s.Budget, budgetResource.metaOf)
 	case "rate-limit":
-		return slugTakenFn(s.RateLimit, func(r *ratelimit.RateLimit) *meta.Metadata { return &r.Meta })
+		return slugTakenFn(s.RateLimit, rateLimitResource.metaOf)
 	}
 	return func(string) bool { return false }
 }
@@ -154,6 +153,13 @@ func refusedRow(ctx context.Context, refused error) audit.Row {
 	return audit.Row{Action: plural + ".create", Resource: audit.Resource{Kind: strings.TrimSuffix(plural, "s")}, Status: status, Code: code}
 }
 
+func (res resource[T]) createStep(ctx context.Context, d Deps, row *T) error {
+	if err := checkCreate(ctx, res.checks(d), "", res.metaOf(row), row); err != nil {
+		return err
+	}
+	return insertRow(ctx, res.store(d.Stores), row)
+}
+
 func (w *pseudoWrite) create(ctx context.Context, tx *appcatalog.Stores, r pseudo.Row) error {
 	d := w.d.boundTo(tx)
 	var err error
@@ -163,25 +169,17 @@ func (w *pseudoWrite) create(ctx context.Context, tx *appcatalog.Stores, r pseud
 	case *account.Account:
 		err = d.createPseudoAccount(ctx, v)
 	case *pool.Pool:
-		if err = checkCreate(ctx, poolChecks(d), "", &v.Meta, v); err == nil {
-			err = insertRow(ctx, d.Stores.Pool, v)
-		}
+		err = poolResource.createStep(ctx, d, v)
 	case *policy.Policy:
-		if err = checkCreate(ctx, policyChecks(d), "", &v.Meta, v); err == nil {
-			err = insertRow(ctx, d.Stores.Policy, v)
-		}
+		err = policyResource.createStep(ctx, d, v)
 	case *pseudo.PolicyCopy:
 		if err = checkCreate(ctx, policyChecksCopying(d, refcheck.PolicyLinks(v.Source)), "", &v.Policy.Meta, v.Policy); err == nil {
 			err = insertRow(ctx, d.Stores.Policy, v.Policy)
 		}
 	case *budget.Budget:
-		if err = checkCreate(ctx, budgetChecks(d), "", &v.Meta, v); err == nil {
-			err = insertRow(ctx, d.Stores.Budget, v)
-		}
+		err = budgetResource.createStep(ctx, d, v)
 	case *ratelimit.RateLimit:
-		if err = checkCreate(ctx, rateLimitChecks(d), "", &v.Meta, v); err == nil {
-			err = insertRow(ctx, d.Stores.RateLimit, v)
-		}
+		err = rateLimitResource.createStep(ctx, d, v)
 	case *key.Key:
 		var plaintext string
 		plaintext, err = d.createKey(ctx, v, createKeySpec{AccountID: v.Spec.AccountID, ExpiresAt: v.Spec.ExpiresAt, Enabled: v.Spec.Enabled, PassthroughAllowed: v.Spec.PassthroughAllowed, PayloadLoggingEnabled: v.Spec.PayloadLoggingEnabled})

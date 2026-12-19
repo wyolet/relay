@@ -18,47 +18,38 @@ import (
 )
 
 func (b *builder) planTenancy(ctx context.Context, teamDocs []*manifest.TeamDTO, projDocs []*manifest.ProjectDTO) error {
-	if err := planKind(ctx, b, kindWiring[manifest.TeamDTO, team.Team]{
+	if err := planDirectory(ctx, b, converted((*team.Team).ToDirectory), kindWiring[manifest.TeamDTO, team.Team]{
 		Kind: "Team", Docs: teamDocs, Names: b.idx.Teams, Rows: b.rows.Teams,
-		To: manifest.ToTeam, Meta: func(t *team.Team) *meta.Metadata { return &t.Meta },
-		Upsert: throughDirectory(b, converted((*team.Team).ToDirectory)), Delete: deleteThroughDirectory(b, "Team"),
+		To: manifest.ToTeam, Meta: teamMeta,
 	}); err != nil {
 		return err
 	}
-	if err := planKind(ctx, b, kindWiring[manifest.ProjectDTO, project.Project]{
+	return planDirectory(ctx, b, converted((*project.Project).ToDirectory), kindWiring[manifest.ProjectDTO, project.Project]{
 		Kind: "Project", Docs: projDocs, Names: b.idx.Projects, Rows: b.rows.Projects,
-		To: manifest.ToProject, Meta: func(p *project.Project) *meta.Metadata { return &p.Meta },
-		Upsert: throughDirectory(b, converted((*project.Project).ToDirectory)), Delete: deleteThroughDirectory(b, "Project"),
+		To: manifest.ToProject, Meta: projectMeta,
 		Check: refsFor(b, refcheck.Checker.Project),
-	}); err != nil {
-		return err
-	}
-	return nil
+	})
 }
 
 // planServiceAccounts plans service accounts right after their projects: an account shared with one is held by it, so the service account is written first.
 func (b *builder) planServiceAccounts(ctx context.Context, saDocs []*manifest.ServiceAccountDTO) error {
-	return planKind(ctx, b, kindWiring[manifest.ServiceAccountDTO, serviceaccount.ServiceAccount]{
+	return planDirectory(ctx, b, converted((*serviceaccount.ServiceAccount).ToDirectory), kindWiring[manifest.ServiceAccountDTO, serviceaccount.ServiceAccount]{
 		Kind: "ServiceAccount", Docs: saDocs, Names: b.idx.ServiceAccounts, Rows: b.rows.ServiceAccounts,
-		To: manifest.ToServiceAccount, Meta: func(sa *serviceaccount.ServiceAccount) *meta.Metadata { return &sa.Meta },
-		Upsert: throughDirectory(b, converted((*serviceaccount.ServiceAccount).ToDirectory)), Delete: deleteThroughDirectory(b, "ServiceAccount"),
+		To: manifest.ToServiceAccount, Meta: serviceAccountMeta,
 		Check: b.checkServiceAccount(),
 	})
 }
 
 func (b *builder) planKeys(ctx context.Context, keyDocs []*manifest.KeyDTO) error {
 	s := b.opts.Stores
-	if err := planKind(ctx, b, kindWiring[manifest.KeyDTO, key.Key]{
+	return planKind(ctx, b, kindWiring[manifest.KeyDTO, key.Key]{
 		Kind: "Key", Docs: keyDocs, Names: b.idx.Keys, Rows: b.rows.Keys,
-		To: manifest.ToKey, Meta: func(k *key.Key) *meta.Metadata { return &k.Meta },
+		To: manifest.ToKey, Meta: keyMeta,
 		Upsert: b.upsertKey, Delete: s.Key.Delete,
 		Check:       refsFor(b, refcheck.Checker.Key),
 		Keep:        keepKeyServerFields,
 		CheckCreate: b.checkKeyCreate,
-	}); err != nil {
-		return err
-	}
-	return nil
+	})
 }
 
 // keepKeyServerFields carries the rotation state a manifest cannot author
@@ -164,7 +155,7 @@ func (b *builder) serviceAccountDependents(id string, gone project.Gone, visible
 	}
 	sa := rolebinding.Subject{Kind: rolebinding.SubjectServiceAccount, ID: id}
 	subject := sa.Key()
-	for _, rb := range afterRun(b, b.rows.RoleBindings, func(x *rolebinding.RoleBinding) *meta.Metadata { return &x.Meta }) {
+	for _, rb := range afterRun(b, b.rows.RoleBindings, roleBindingMeta) {
 		if namesSubject(rb.Spec.Subjects, subject) {
 			add("RoleBinding", rb.Meta)
 		}
@@ -228,7 +219,7 @@ func (b *builder) checkDocsAtPrunedScopes(ctx context.Context) error {
 	if len(gone) == 0 && len(goneAccounts) == 0 {
 		return nil
 	}
-	serviceAccount := lookup(b, b.rows.ServiceAccounts, func(x *serviceaccount.ServiceAccount) *meta.Metadata { return &x.Meta })
+	serviceAccount := lookup(b, b.rows.ServiceAccounts, serviceAccountMeta)
 	for _, e := range b.entries {
 		var err error
 		switch e.Kind {

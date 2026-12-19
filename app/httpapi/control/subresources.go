@@ -131,95 +131,73 @@ type policyRateLimitsOut struct {
 	}
 }
 
+func registerSubresource[Parent, Row, Out any](
+	api huma.API, d Deps, protect huma.Middlewares, kind string, op huma.Operation,
+	list func(*catalogview.Service, context.Context, string) (Parent, []Row, error),
+	fill func(*Out, Parent, []Row),
+) {
+	op.Method = "GET"
+	op.Tags = []string{authz.Plural(kind)}
+	op.Middlewares = protect
+	op.Errors = []int{401, 404}
+	huma.Register(api, op, func(ctx context.Context, in *refInput) (*Out, error) {
+		parent, rows, err := list(viewService(ctx, d), ctx, in.Ref)
+		if err != nil {
+			return nil, notFound(err, kind+" not found")
+		}
+		out := new(Out)
+		fill(out, parent, rows)
+		return out, nil
+	})
+}
+
 func registerSubresources(api huma.API, d Deps, protect huma.Middlewares) {
-	huma.Register(api, huma.Operation{
-		OperationID: "model_hosts", Method: "GET", Path: "/models/{ref}/hosts",
+	registerSubresource(api, d, protect, "model", huma.Operation{
+		OperationID: "model_hosts", Path: "/models/{ref}/hosts",
 		Summary:     "List the hosts that serve this model, with binding + pricing",
 		Description: "Every host bound to the model, disabled ones included, with the binding and its pricing. {ref} is a slug or id.",
-		Tags:        []string{"models"}, Middlewares: protect, Errors: []int{401, 404},
-	}, func(ctx context.Context, in *refInput) (*modelHostsOut, error) {
-		m, rows, err := viewService(ctx, d).ModelHosts(ctx, in.Ref)
-		if err != nil {
-			return nil, notFound(err, "model not found")
-		}
-		out := &modelHostsOut{}
-		out.Body.Model, out.Body.Hosts = m, rows
-		return out, nil
+	}, (*catalogview.Service).ModelHosts, func(out *modelHostsOut, model catalogview.ModelRef, rows []catalogview.ModelHostRow) {
+		out.Body.Model, out.Body.Hosts = model, rows
 	})
 
-	huma.Register(api, huma.Operation{
-		OperationID: "model_pricing", Method: "GET", Path: "/models/{ref}/pricing",
+	registerSubresource(api, d, protect, "model", huma.Operation{
+		OperationID: "model_pricing", Path: "/models/{ref}/pricing",
 		Summary:     "List this model's pricing per host",
 		Description: "The pricing sheet each host applies to the model. {ref} is a slug or id.",
-		Tags:        []string{"models"}, Middlewares: protect, Errors: []int{401, 404},
-	}, func(ctx context.Context, in *refInput) (*modelPricingOut, error) {
-		m, rows, err := viewService(ctx, d).ModelPricing(ctx, in.Ref)
-		if err != nil {
-			return nil, notFound(err, "model not found")
-		}
-		out := &modelPricingOut{}
-		out.Body.Model, out.Body.Pricing = m, rows
-		return out, nil
+	}, (*catalogview.Service).ModelPricing, func(out *modelPricingOut, model catalogview.ModelRef, rows []catalogview.ModelPriceRow) {
+		out.Body.Model, out.Body.Pricing = model, rows
 	})
 
-	huma.Register(api, huma.Operation{
-		OperationID: "model_policies", Method: "GET", Path: "/models/{ref}/policies",
+	registerSubresource(api, d, protect, "model", huma.Operation{
+		OperationID: "model_policies", Path: "/models/{ref}/policies",
 		Summary:     "List the policies that grant this model, with the limits each applies to it",
 		Description: "Policies the caller may see whose model list allows the model, host tier presets included, each with the rate-limit rules it applies to the model. {ref} is a slug or id.",
-		Tags:        []string{"models"}, Middlewares: protect, Errors: []int{401, 404},
-	}, func(ctx context.Context, in *refInput) (*modelPoliciesOut, error) {
-		m, rows, err := viewService(ctx, d).ModelPolicies(ctx, in.Ref)
-		if err != nil {
-			return nil, notFound(err, "model not found")
-		}
-		out := &modelPoliciesOut{}
-		out.Body.Model, out.Body.Policies = m, rows
-		return out, nil
+	}, (*catalogview.Service).ModelPolicies, func(out *modelPoliciesOut, model catalogview.ModelRef, rows []catalogview.ModelPolicyRow) {
+		out.Body.Model, out.Body.Policies = model, rows
 	})
 
-	huma.Register(api, huma.Operation{
-		OperationID: "host_models", Method: "GET", Path: "/hosts/{ref}/models",
+	registerSubresource(api, d, protect, "host", huma.Operation{
+		OperationID: "host_models", Path: "/hosts/{ref}/models",
 		Summary:     "List the models this host serves, with binding + pricing",
 		Description: "Every model bound to the host, with the binding and its pricing. {ref} is a slug or id.",
-		Tags:        []string{"hosts"}, Middlewares: protect, Errors: []int{401, 404},
-	}, func(ctx context.Context, in *refInput) (*hostModelsOut, error) {
-		h, rows, err := viewService(ctx, d).HostModels(ctx, in.Ref)
-		if err != nil {
-			return nil, notFound(err, "host not found")
-		}
-		out := &hostModelsOut{}
-		out.Body.Host, out.Body.Models = h, rows
-		return out, nil
+	}, (*catalogview.Service).HostModels, func(out *hostModelsOut, host catalogview.HostRef, rows []catalogview.HostModelRow) {
+		out.Body.Host, out.Body.Models = host, rows
 	})
 
-	huma.Register(api, huma.Operation{
-		OperationID: "host_keys", Method: "GET", Path: "/hosts/{ref}/keys",
+	registerSubresource(api, d, protect, "host", huma.Operation{
+		OperationID: "host_keys", Path: "/hosts/{ref}/keys",
 		Summary:     "List the upstream credentials this host owns (secret-free)",
 		Description: "Host keys that authenticate to the host, without secrets. Keys the caller may not see are left out. {ref} is a slug or id.",
-		Tags:        []string{"hosts"}, Middlewares: protect, Errors: []int{401, 404},
-	}, func(ctx context.Context, in *refInput) (*hostKeysOut, error) {
-		h, rows, err := viewService(ctx, d).HostKeyList(ctx, in.Ref)
-		if err != nil {
-			return nil, notFound(err, "host not found")
-		}
-		out := &hostKeysOut{}
-		out.Body.Host, out.Body.Keys = h, rows
-		return out, nil
+	}, (*catalogview.Service).HostKeyList, func(out *hostKeysOut, host catalogview.HostRef, rows []catalogview.HostKeyView) {
+		out.Body.Host, out.Body.Keys = host, rows
 	})
 
-	huma.Register(api, huma.Operation{
-		OperationID: "host_policies", Method: "GET", Path: "/hosts/{ref}/policies",
+	registerSubresource(api, d, protect, "host", huma.Operation{
+		OperationID: "host_policies", Path: "/hosts/{ref}/policies",
 		Summary:     "List the host-tier serving policies this host owns, with limits",
 		Description: "The host's tier presets: policies the host owns, ready to bind to an account, host key or the host itself. Each lists the rate limits it links. {ref} is a slug or id.",
-		Tags:        []string{"hosts"}, Middlewares: protect, Errors: []int{401, 404},
-	}, func(ctx context.Context, in *refInput) (*hostPoliciesOut, error) {
-		h, rows, err := viewService(ctx, d).HostPolicies(ctx, in.Ref)
-		if err != nil {
-			return nil, notFound(err, "host not found")
-		}
-		out := &hostPoliciesOut{}
-		out.Body.Host, out.Body.Policies = h, rows
-		return out, nil
+	}, (*catalogview.Service).HostPolicies, func(out *hostPoliciesOut, host catalogview.HostRef, rows []catalogview.HostPolicyRow) {
+		out.Body.Host, out.Body.Policies = host, rows
 	})
 
 	huma.Register(api, huma.Operation{

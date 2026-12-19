@@ -54,7 +54,7 @@ func (d Deps) duplicatePolicy(ctx context.Context, ref string, in duplicatePolic
 	if err != nil {
 		return nil, err
 	}
-	polmeta := func(p *policy.Policy) *meta.Metadata { return &p.Meta }
+	polmeta := policyResource.metaOf
 	cp := &policy.Policy{Spec: src.Spec}
 	m := &cp.Meta
 	m.ID = ids.New()
@@ -111,7 +111,7 @@ func (d Deps) readPolicy(ctx context.Context, ref string) (*policy.Policy, error
 	notFound := huma.Error404NotFound(fmt.Sprintf("policy %q not found", ref))
 	id := ref
 	if !ids.Valid(ref) {
-		resolved, err := listScanResolver(d.Stores.Policy, func(p *policy.Policy) *meta.Metadata { return &p.Meta })(ref)
+		resolved, err := listScanResolver(d.Stores.Policy, policyResource.metaOf)(ref)
 		if err != nil {
 			return nil, notFound
 		}
