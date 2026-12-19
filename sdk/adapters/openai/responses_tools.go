@@ -3,6 +3,8 @@ package openai
 import (
 	"encoding/json"
 	"fmt"
+
+	"github.com/wyolet/relay/sdk/internal/jsonunion"
 )
 
 // ResponsesFunctionTool is a JSON-schema tool definition.
@@ -50,17 +52,9 @@ func (ts ResponsesTools) MarshalJSON() ([]byte, error) {
 }
 
 func (ts *ResponsesTools) UnmarshalJSON(data []byte) error {
-	var raws []json.RawMessage
-	if err := json.Unmarshal(data, &raws); err != nil {
-		return fmt.Errorf("tools array: %w", err)
-	}
-	result := make(ResponsesTools, 0, len(raws))
-	for _, raw := range raws {
-		t, err := responsesUnmarshalTool(raw)
-		if err != nil {
-			return err
-		}
-		result = append(result, t)
+	result, err := jsonunion.Array(data, "tools", responsesUnmarshalTool)
+	if err != nil {
+		return err
 	}
 	*ts = result
 	return nil
@@ -84,19 +78,13 @@ func (r *ResponsesRawTool) MarshalJSON() ([]byte, error)         { return r.Raw,
 
 // responsesUnmarshalTool decodes a single tool. Function, custom and namespace tools map to canonical; every other (hosted-tool) type is captured verbatim as a ResponsesRawTool.
 func responsesUnmarshalTool(data []byte) (ResponsesTool, error) {
-	var probe struct {
-		Type ResponsesToolType `json:"type"`
+	typ, err := jsonunion.Type[ResponsesToolType](data, "tool")
+	if err != nil {
+		return nil, err
 	}
-	if err := json.Unmarshal(data, &probe); err != nil {
-		return nil, fmt.Errorf("tool: %w", err)
-	}
-	switch probe.Type {
+	switch typ {
 	case ResponsesToolTypeFunction:
-		var v ResponsesFunctionTool
-		if err := json.Unmarshal(data, &v); err != nil {
-			return nil, fmt.Errorf("function tool: %w", err)
-		}
-		return &v, nil
+		return jsonunion.Decode[ResponsesTool](data, &ResponsesFunctionTool{}, "function tool")
 	case ResponsesToolTypeCustom:
 		var v ResponsesCustomTool
 		if err := json.Unmarshal(data, &v); err != nil {
@@ -112,7 +100,7 @@ func responsesUnmarshalTool(data []byte) (ResponsesTool, error) {
 		v.Raw = append(json.RawMessage(nil), data...)
 		return &v, nil
 	default:
-		return &ResponsesRawTool{Type: probe.Type, Raw: append(json.RawMessage(nil), data...)}, nil
+		return &ResponsesRawTool{Type: typ, Raw: append(json.RawMessage(nil), data...)}, nil
 	}
 }
 

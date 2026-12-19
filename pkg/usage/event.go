@@ -25,7 +25,7 @@ import (
 type Event struct {
 	// Identity / trace
 	RequestID string    `json:"request_id" doc:"Request id."`
-	Source    string    `json:"source"     enum:"pipeline,proxy,ws,batch,count,otlp" doc:"Which path served the request: pipeline (relay-routed), proxy (caller's own upstream credential), ws (WebSocket), batch, count (token counting), or otlp (reported by a client)."` // "pipeline" | "proxy" | "ws" | "batch" | "count" | "otlp"
+	Source    string    `json:"source"     enum:"pipeline,proxy,ws,count,otlp" doc:"Which path served the request: pipeline (relay-routed), proxy (caller's own upstream credential), ws (WebSocket), count (token counting), or otlp (reported by a client)."` // "pipeline" | "proxy" | "ws" | "count" | "otlp"
 	Timestamp time.Time `json:"ts"         doc:"When the request started."`
 
 	// Outcome
@@ -143,4 +143,9 @@ func (e Event) Aggregated(refusals bool) bool { return !e.LogOnly() || (refusals
 // CountsRefused reports whether an aggregate over q grouped by groupBy counts relay's own refusals: only one that filters or groups by refusal, so every other aggregate keeps its served-request numbers.
 func CountsRefused(q EventQuery, groupBy string) bool {
 	return len(q.Refusal) > 0 || groupBy == "refusal"
+}
+
+// SetDeliveryFailure updates an event collected before response delivery ended.
+func (e *Event) SetDeliveryFailure(status int, kind, message string) {
+	e.Status, e.ErrorKind, e.ErrorMessage = status, kind, message
 }

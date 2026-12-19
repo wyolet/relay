@@ -117,7 +117,6 @@ func main() {
 	defer closeLimiter()
 	// Deferred after the limiter's close, so it runs first: queued settles land before a hybrid limiter's last sync and before the post-flight store closes.
 	settles, closeSettles := buildSettleQueue(cfg, postFlightKV)
-	defer closeSettles()
 	pl, lifecycleReg := buildPipeline(counting, selector, postFlight, cat, stores.HostKey, plans)
 	pl.Settles = settles
 	proxyPipeline := buildProxy(cfg, counting, lifecycleReg)
@@ -144,8 +143,10 @@ func main() {
 	defer payloadCtl.Close()
 
 	tokenCalibrator := buildTokenCalibrator(kvStore, postFlightKV, lifecycleReg)
-	stopLastUsed := buildLastUsed(listenerCtx, cfg, st, lifecycleReg)
+	// Keep collecting through the post-flight drain, then flush once on return.
+	stopLastUsed := buildLastUsed(bootCtx, cfg, st, lifecycleReg)
 	defer stopLastUsed()
+	defer closeSettles()
 	admission := registerAdmission(listenerCtx, cfg, lifecycleReg)
 	registerMetrics(lifecycleReg, usageCtl, payloadCtl)
 
@@ -167,10 +168,9 @@ func main() {
 	catalogRegistrar := buildCatalogRegistrar(cfg, catalogFollower)
 
 	auth := &inference.Auth{Catalog: cat, Plans: plans.plans, Revoked: revoked.Set(), Tokens: tokenVerifier, Lifecycle: lifecycleReg}
-	batchQueue, batchSvc := buildBatch(bootCtx, listenerCtx, st, auth, pl, specRegistry, cfg.BatchMaxItems)
 
 	inferSrv, inferErr := startInference(cfg, st, auth, pl, proxyPipeline, lifecycleReg,
-		specRegistry, profiles, tokenCalibrator, admission, kvPoolBusy(kvStore), batchSvc, buildOTLPReceiver(cfg, cat, usageCtl, payloadCtl, kvStore, limiter),
+		specRegistry, profiles, tokenCalibrator, admission, kvPoolBusy(kvStore), buildOTLPReceiver(cfg, cat, usageCtl, payloadCtl, kvStore, limiter),
 		catalogFollower)
 	runCatalogFollow(listenerCtx, cfg, cat, catalogFollower, catalogRegistrar)
 
@@ -188,7 +188,7 @@ func main() {
 	pprofSrv, pprofErr := startPprof(cfg)
 
 	exitCode = waitForStop(inferErr, ctrlErr, pprofErr)
-	shutdown(cfg, ctrlSrv, inferSrv, pprofSrv, cancelListener, batchQueue)
+	shutdown(cfg, ctrlSrv, inferSrv, pprofSrv, cancelListener, lifecycleReg)
 }
 
 func watchParsing(cat *appcatalog.Catalog) {

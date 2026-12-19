@@ -282,19 +282,24 @@ func TestBufferCanonical(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			d := Deps{}
-			outcomes := watchOutcomes(&d)
 			lc := lifecycle.NewContext("req", "pipeline", time.Now())
 			r := httptest.NewRequest(http.MethodPost, "/v1/generate", nil)
 			r = r.WithContext(lifecycle.ContextWith(r.Context(), lc))
 			rec := httptest.NewRecorder()
 			rec.Header().Set("Content-Length", "999")
 
-			bufferCanonical(d, rec, r, io.NopCloser(tt.body), http.StatusOK, false, nil, tt.upstream, tt.inbound)
+			failure := bufferCanonical(d, rec, r, io.NopCloser(tt.body), http.StatusOK, false, nil, tt.upstream, tt.inbound)
 
 			if tt.status != http.StatusOK {
 				wantAnswer(t, rec, tt.status, tt.wantErr, map[string]string{HeaderOrigin: "relay"})
-				wantOutcome(t, outcomes, outcome{Kind: tt.wantErr.Code, Message: tt.wantErr.Message})
+				want := &lifecycle.PostFlightEvent{Status: tt.status, ErrorKind: tt.wantErr.Code, ErrorMessage: tt.wantErr.Message}
+				if diff := cmp.Diff(want, failure); diff != "" {
+					t.Errorf("delivery failure (-want +got): %s", diff)
+				}
 				return
+			}
+			if failure != nil {
+				t.Fatalf("unexpected delivery failure: %v", failure)
 			}
 			var got map[string]any
 			if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {

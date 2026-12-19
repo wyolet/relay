@@ -6,11 +6,11 @@ import (
 	"sync"
 )
 
-// streamCopyBufPool recycles the per-request 32 KB copy buffer. The buffer
-// never escapes streamCopy (bytes are written straight to the caller and not
+// copyResponseBufPool recycles the per-request 32 KB copy buffer. The buffer
+// never escapes copyResponse (bytes are written straight to the caller and not
 // retained), so it is safe to pool — unlike the pipeline's non-streamed tee
 // buffer, which escapes into the post-flight goroutine.
-var streamCopyBufPool = sync.Pool{
+var copyResponseBufPool = sync.Pool{
 	New: func() any { b := make([]byte, 32*1024); return &b },
 }
 
@@ -23,21 +23,12 @@ var scannerBufPool = sync.Pool{
 	New: func() any { b := make([]byte, 64*1024); return &b },
 }
 
-// streamCopy pipes src→dst calling Flush after every Write. Used by
-// byte-pass paths (runBytePass, handleProxy) so SSE chunks reach the
-// caller as they arrive instead of sitting behind Go's default
-// http.ResponseWriter buffer (~4 KB).
-//
-// dst is an io.Writer rather than an http.ResponseWriter so the keepalive wrapper (pkg/sse) can sit in between; both it and the ResponseWriter satisfy the http.Flusher assertion below.
-//
-// For non-streaming responses the extra Flush calls are harmless;
-// avoiding the branch keeps the code path single and simple. Returns
-// the number of bytes copied + any read/write error io.Copy would
-// have returned.
-func streamCopy(dst io.Writer, src io.Reader) (int64, error) {
+// copyResponse flushes each chunk and distinguishes upstream read errors
+// from downstream write errors for both proxy and native responses.
+func copyResponse(dst io.Writer, src io.Reader) (int64, string, error) {
 	flusher, _ := dst.(http.Flusher)
-	bufp := streamCopyBufPool.Get().(*[]byte)
-	defer streamCopyBufPool.Put(bufp)
+	bufp := copyResponseBufPool.Get().(*[]byte)
+	defer copyResponseBufPool.Put(bufp)
 	buf := *bufp
 	var written int64
 	for {
@@ -49,17 +40,17 @@ func streamCopy(dst io.Writer, src io.Reader) (int64, error) {
 				flusher.Flush()
 			}
 			if werr != nil {
-				return written, werr
+				return written, "write_response", werr
 			}
 			if wn < n {
-				return written, io.ErrShortWrite
+				return written, "write_response", io.ErrShortWrite
 			}
 		}
 		if rerr != nil {
 			if rerr == io.EOF {
-				return written, nil
+				return written, "", nil
 			}
-			return written, rerr
+			return written, "read_response", rerr
 		}
 	}
 }

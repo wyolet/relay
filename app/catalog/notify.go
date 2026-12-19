@@ -82,53 +82,29 @@ func parseEvent(payload string) (notifyEvent, bool) {
 
 // ── narrow store interfaces ───────────────────────────────────────────────────
 
+type rowGetter[T any] interface {
+	Get(ctx context.Context, id string) (*T, error)
+}
+
 type listenerStores struct {
-	provider interface {
-		Get(ctx context.Context, id string) (*provider.Provider, error)
-	}
-	host interface {
-		Get(ctx context.Context, id string) (*host.Host, error)
-	}
-	model interface {
-		Get(ctx context.Context, id string) (*model.Model, error)
-	}
-	hostkey interface {
-		Get(ctx context.Context, id string) (*hostkey.HostKey, error)
-	}
-	ratelimit interface {
-		Get(ctx context.Context, id string) (*ratelimit.RateLimit, error)
-	}
-	policy interface {
-		Get(ctx context.Context, id string) (*policy.Policy, error)
-	}
-	pricing interface {
-		Get(ctx context.Context, id string) (*pricing.Pricing, error)
-	}
-	key interface {
-		Get(ctx context.Context, id string) (*key.Key, error)
-	}
-	overlay interface {
+	provider  rowGetter[provider.Provider]
+	host      rowGetter[host.Host]
+	model     rowGetter[model.Model]
+	hostkey   rowGetter[hostkey.HostKey]
+	ratelimit rowGetter[ratelimit.RateLimit]
+	policy    rowGetter[policy.Policy]
+	pricing   rowGetter[pricing.Pricing]
+	key       rowGetter[key.Key]
+	overlay   interface {
 		Get(ctx context.Context, kind, resourceID string) (*overlay.Overlay, error)
 	}
-	team interface {
-		Get(ctx context.Context, id string) (*team.Team, error)
-	}
-	serviceAccount interface {
-		Get(ctx context.Context, id string) (*serviceaccount.ServiceAccount, error)
-	}
-	group interface {
-		Get(ctx context.Context, id string) (*group.Group, error)
-	}
-	role interface {
-		Get(ctx context.Context, id string) (*role.Role, error)
-	}
-	roleBinding interface {
-		Get(ctx context.Context, id string) (*rolebinding.RoleBinding, error)
-	}
-	project interface {
-		Get(ctx context.Context, id string) (*project.Project, error)
-	}
-	settings SettingsLister
+	team           rowGetter[team.Team]
+	serviceAccount rowGetter[serviceaccount.ServiceAccount]
+	group          rowGetter[group.Group]
+	role           rowGetter[role.Role]
+	roleBinding    rowGetter[rolebinding.RoleBinding]
+	project        rowGetter[project.Project]
+	settings       SettingsLister
 	// secretKeys reloads the secret key ring; nil when stored secrets are not wired.
 	secretKeys secretKeyEvents
 }

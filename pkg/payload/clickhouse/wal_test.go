@@ -2,6 +2,7 @@ package clickhouse
 
 import (
 	"bytes"
+	"log/slog"
 	"slices"
 	"sync"
 	"testing"
@@ -10,6 +11,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/wyolet/relay/pkg/payload"
+	"github.com/wyolet/relay/pkg/wal"
 )
 
 // collector is a flush function that records what reached the sink and whether two flushes ever overlapped.
@@ -117,4 +119,17 @@ func TestSegmentQueueRecoversUnflushedRecords(t *testing.T) {
 	if diff := cmp.Diff(recs, c.got); diff != "" {
 		t.Errorf("records recovered (-written +flushed):\n%s", diff)
 	}
+}
+
+type segmentQueue = wal.Queue[payload.Record]
+
+func newSegmentQueue(
+	dir string,
+	maxLines, maxBytes int,
+	flushInterval time.Duration,
+	maxSegments int,
+	log *slog.Logger,
+	flushFn func([]payload.Record) error,
+) (*segmentQueue, error) {
+	return wal.Open(walConfig(Config{WALDir: dir, MaxLines: maxLines, MaxBytes: maxBytes, FlushInterval: flushInterval, MaxSegments: maxSegments}, log), flushFn)
 }

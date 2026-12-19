@@ -6,6 +6,7 @@ import (
 	"compress/gzip"
 	"compress/zlib"
 	"testing"
+	"time"
 
 	"github.com/andybalholm/brotli"
 	"github.com/klauspost/compress/zstd"
@@ -70,6 +71,7 @@ func TestDecode_PerCoding(t *testing.T) {
 		{"deflate raw", rawFlateBuf.Bytes(), "deflate"},
 		{"br", brBuf.Bytes(), "br"},
 		{"zstd", zstded(t, plain), "zstd"},
+		{"chain", zstded(t, gzipped(t, plain)), "gzip, zstd"},
 		{"identity", plain, "identity"},
 		{"empty encoding plain body", plain, ""},
 		{"sniffed gzip no header", gzipped(t, plain), ""},
@@ -77,6 +79,16 @@ func TestDecode_PerCoding(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			var dst bytes.Buffer
+			o := NewObserver(&dst, tc.encoding)
+			for i := range tc.body {
+				if n, err := o.Write(tc.body[i : i+1]); n != 1 || err != nil {
+					t.Fatalf("wire write %d: %d, %v", i, n, err)
+				}
+			}
+			if err := o.Close(); err != nil || !bytes.Equal(dst.Bytes(), plain) {
+				t.Fatalf("stream: %q, %v", dst.Bytes(), err)
+			}
 			got, err := Decode(tc.body, tc.encoding)
 			if err != nil {
 				t.Fatalf("Decode: %v", err)
@@ -106,5 +118,46 @@ func TestDecode_Errors(t *testing.T) {
 	}
 	if _, err := Decode([]byte("\x1f\x8bnot really gzip"), "gzip"); err == nil {
 		t.Fatal("corrupt gzip: want error")
+	}
+}
+
+type chunks chan string
+
+func (c chunks) Write(p []byte) (int, error) { c <- string(p); return len(p), nil }
+
+func TestObserverBeforeClose(t *testing.T) {
+	dst := make(chunks, 1)
+	o := NewObserver(dst, "gzip")
+	gz := gzip.NewWriter(o)
+	_, _ = gz.Write(plain)
+	if err := gz.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case got := <-dst:
+		if got != string(plain) {
+			t.Errorf("got %q", got)
+		}
+	case <-time.After(2 * time.Second):
+		t.Error("no decoded bytes before close")
+	}
+	// A client disconnect leaves the gzip footer unread.
+	if err := o.Close(); err == nil {
+		t.Error("missing truncation error")
+	}
+}
+
+func TestObserverFailuresStayOffWire(t *testing.T) {
+	for _, enc := range []string{"gzip", "br", "zstd", "deflate", "unknown", "gzip,gzip,gzip,gzip,gzip"} {
+		var dst bytes.Buffer
+		o := NewObserver(&dst, enc)
+		for range 3 {
+			if n, err := o.Write(plain); n != len(plain) || err != nil {
+				t.Fatalf("%s: wire write %d, %v", enc, n, err)
+			}
+		}
+		if err := o.Close(); err == nil {
+			t.Errorf("%s: expected decode error", enc)
+		}
 	}
 }

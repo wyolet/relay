@@ -139,76 +139,67 @@ type rowState struct {
 	updatedAt time.Time
 }
 
+func providerMeta(row *provider.Provider) *meta.Metadata                   { return &row.Meta }
+func hostMeta(row *host.Host) *meta.Metadata                               { return &row.Meta }
+func rateLimitMeta(row *ratelimit.RateLimit) *meta.Metadata                { return &row.Meta }
+func hostKeyMeta(row *hostkey.HostKey) *meta.Metadata                      { return &row.Meta }
+func modelMeta(row *model.Model) *meta.Metadata                            { return &row.Meta }
+func pricingMeta(row *pricing.Pricing) *meta.Metadata                      { return &row.Meta }
+func hostBindingMeta(row *binding.Binding) *meta.Metadata                  { return &row.Meta }
+func policyMeta(row *policy.Policy) *meta.Metadata                         { return &row.Meta }
+func accountMeta(row *account.Account) *meta.Metadata                      { return &row.Meta }
+func poolMeta(row *apppool.Pool) *meta.Metadata                            { return &row.Meta }
+func budgetMeta(row *budget.Budget) *meta.Metadata                         { return &row.Meta }
+func keyMeta(row *key.Key) *meta.Metadata                                  { return &row.Meta }
+func teamMeta(row *team.Team) *meta.Metadata                               { return &row.Meta }
+func projectMeta(row *project.Project) *meta.Metadata                      { return &row.Meta }
+func serviceAccountMeta(row *serviceaccount.ServiceAccount) *meta.Metadata { return &row.Meta }
+func groupMeta(row *group.Group) *meta.Metadata                            { return &row.Meta }
+func roleMeta(row *role.Role) *meta.Metadata                               { return &row.Meta }
+func roleBindingMeta(row *rolebinding.RoleBinding) *meta.Metadata          { return &row.Meta }
+
+func addRowStates[T any](out map[string]map[string]rowState, kind string, rows []*T, metaOf func(*T) *meta.Metadata) {
+	if len(rows) == 0 {
+		return
+	}
+	states := make(map[string]rowState, len(rows))
+	for _, row := range rows {
+		m := metaOf(row)
+		states[m.Name] = rowState{present: true, dirty: m.Dirty, updatedAt: m.UpdatedAt}
+	}
+	out[kind] = states
+}
+
 // rowStates indexes every loaded row's provenance by kind and name, so
 // Execute can tell whether the rows it is about to write still look the way
 // Plan saw them.
 func rowStates(r *Rows) map[string]map[string]rowState {
-	out := make(map[string]map[string]rowState, 17)
-	add := func(kind string, m *meta.Metadata) {
-		byName, ok := out[kind]
-		if !ok {
-			byName = map[string]rowState{}
-			out[kind] = byName
+	out := make(map[string]map[string]rowState)
+	addRowStates(out, "Provider", r.Providers, providerMeta)
+	addRowStates(out, "Host", r.Hosts, hostMeta)
+	addRowStates(out, "RateLimit", r.RateLimits, rateLimitMeta)
+	addRowStates(out, "HostKey", r.HostKeys, hostKeyMeta)
+	addRowStates(out, "Model", r.Models, modelMeta)
+	addRowStates(out, "Pricing", r.Pricings, pricingMeta)
+	addRowStates(out, "HostBinding", r.Bindings, hostBindingMeta)
+	addRowStates(out, "Policy", r.Policies, policyMeta)
+	addRowStates(out, "Account", r.Accounts, accountMeta)
+	addRowStates(out, "Pool", r.Pools, poolMeta)
+	addRowStates(out, "Budget", r.Budgets, budgetMeta)
+	addRowStates(out, "Key", r.Keys, keyMeta)
+	addRowStates(out, "Team", r.Teams, teamMeta)
+	addRowStates(out, "Project", r.Projects, projectMeta)
+	addRowStates(out, "ServiceAccount", r.ServiceAccounts, serviceAccountMeta)
+	addRowStates(out, "Group", r.Groups, groupMeta)
+	addRowStates(out, "Role", r.Roles, roleMeta)
+	addRowStates(out, "RoleBinding", r.RoleBindings, roleBindingMeta)
+	// Users have no metadata envelope.
+	if len(r.Users) > 0 {
+		users := make(map[string]rowState, len(r.Users))
+		for _, u := range r.Users {
+			users[u.Username] = rowState{present: true, updatedAt: u.UpdatedAt}
 		}
-		byName[m.Name] = rowState{present: true, dirty: m.Dirty, updatedAt: m.UpdatedAt}
-	}
-	for _, x := range r.Providers {
-		add("Provider", &x.Meta)
-	}
-	for _, x := range r.Hosts {
-		add("Host", &x.Meta)
-	}
-	for _, x := range r.RateLimits {
-		add("RateLimit", &x.Meta)
-	}
-	for _, x := range r.HostKeys {
-		add("HostKey", &x.Meta)
-	}
-	for _, x := range r.Models {
-		add("Model", &x.Meta)
-	}
-	for _, x := range r.Pricings {
-		add("Pricing", &x.Meta)
-	}
-	for _, x := range r.Bindings {
-		add("HostBinding", &x.Meta)
-	}
-	for _, x := range r.Policies {
-		add("Policy", &x.Meta)
-	}
-	for _, x := range r.Accounts {
-		add("Account", &x.Meta)
-	}
-	for _, x := range r.Pools {
-		add("Pool", &x.Meta)
-	}
-	for _, x := range r.Budgets {
-		add("Budget", &x.Meta)
-	}
-	for _, x := range r.Keys {
-		add("Key", &x.Meta)
-	}
-	for _, x := range r.Teams {
-		add("Team", &x.Meta)
-	}
-	for _, x := range r.Projects {
-		add("Project", &x.Meta)
-	}
-	for _, x := range r.ServiceAccounts {
-		add("ServiceAccount", &x.Meta)
-	}
-	for _, x := range r.Groups {
-		add("Group", &x.Meta)
-	}
-	for _, x := range r.Roles {
-		add("Role", &x.Meta)
-	}
-	for _, x := range r.RoleBindings {
-		add("RoleBinding", &x.Meta)
-	}
-	// Accounts carry no metadata envelope; their username and last write stand in for it.
-	for _, u := range r.Users {
-		add("User", &meta.Metadata{Name: u.Username, UpdatedAt: u.UpdatedAt})
+		out["User"] = users
 	}
 	return out
 }

@@ -72,7 +72,6 @@ jobs:
               - 'app/tokencount/**'
               - 'app/otlpreceiver/**'
               - 'app/pipeline/**'
-              - 'jobq/**'
               - 'integration/**'
               - '**/*integration_test.go'
               - 'Makefile'

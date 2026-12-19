@@ -21,7 +21,7 @@
   },
   "packageRules": [
     {
-      "description": "The sdk and jobq modules are replaced locally and released with relay",
+      "description": "The sdk, auth and secret modules are replaced locally and released with relay",
       "matchManagers": ["gomod"],
       "matchPackageNames": ["github.com/wyolet/relay/**"],
       "enabled": false

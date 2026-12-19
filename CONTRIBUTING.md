@@ -33,7 +33,9 @@ make lint                     # golangci-lint over every module
 go vet ./...
 ```
 
-Relay builds and tests with `GOEXPERIMENT=jsonv2`: `encoding/json` keeps its v1 API and results but runs on the faster v2 engine. `build.env` sets it for the Makefile, CI and the Dockerfile. A bare `go build` or `go test` runs on the classic engine and still passes (allocation pins that differ per engine are picked by the `goexperiment.jsonv2` build tag); set `GOEXPERIMENT=jsonv2` to test what ships. `make bench-gate` measures against a v2-only baseline.
+The SDK's live client tests require the `live` build tag. Set `OPENAI_API_KEY` or `OLLAMA_BASE_URL` and run `go test -tags=live -count=1 -run '^TestLive_' ./sdk/client` to contact the corresponding providers. Provider charges may apply.
+
+Go 1.27 uses the v2 JSON engine by default. The Makefile, CI and Docker builds share [build.env](build.env). Run `make bench-gate` against the matching allocation baseline.
 
 `make lint` needs [golangci-lint](https://golangci-lint.run/) v2 on `PATH` (CI pins the version in `.github/workflows/ci.yml`); the enabled linters live in `.golangci.yml`.
 
@@ -48,7 +50,7 @@ The ClickHouse sink tests run only when `RELAY_TEST_CH_DSN` names a server; test
 
 `make smoke-mock` replays recorded OpenAI fixtures through relay against a local spec-mock-openai server; `RELAY_MOCK_BASE_URL` (e.g. `http://localhost:5180`) must be set or the target exits immediately with an error.
 
-The repo is a **multi-module monorepo**: the server module (`github.com/wyolet/relay`) plus four standalone modules it depends on — the public, vendorable SDK (`github.com/wyolet/relay/sdk`), the job engine (`github.com/wyolet/relay/jobq`), the general-purpose auth primitives (`github.com/wyolet/relay/auth`), and the secret references and encryption primitives (`github.com/wyolet/relay/secret`). A repo-root `go.work` wires them for local dev. The dependency direction is **server → module, never the reverse**: the standalone modules import nothing from the server module.
+The repo is a **multi-module monorepo**: the server module (`github.com/wyolet/relay`) plus three standalone modules it depends on — the public, vendorable SDK (`github.com/wyolet/relay/sdk`), the general-purpose auth primitives (`github.com/wyolet/relay/auth`), and the secret references and encryption primitives (`github.com/wyolet/relay/secret`). A repo-root `go.work` wires them for local dev. The dependency direction is **server → module, never the reverse**: the standalone modules import nothing from the server module.
 
 ## Repository layout
 
@@ -94,6 +96,15 @@ on every commit.
 
 The request path is performance-critical. In particular: no Postgres calls on the request path (reads come from the in-memory snapshot); token counts come from the provider response, not relay-side tokenization; usage and payload emits are async via bounded channels with drop-on-full — never block the response.
 
+## Request completion
+
+- Before execution, the inference handler records its own refusals. Once a runner accepts the request, it owns the outcome. Always close a returned response body, including when translation fails or a client disconnects.
+- A provider can perform billable work even if delivery fails. Keep its usage and credential health separate from the error the client sees. Failover ends when response bytes start flowing.
+- A stream session observes each upstream frame once. Inline usage and durable logging consume the same result. `Registry.Finalize` invokes collectors on every call, so only the completion owner may invoke it.
+- Start detached accounting work with `Registry.PostFlight`. Shutdown stops HTTP admission, cancels upgraded connections, then waits for pending work for up to five additional seconds. Settlement and logging queues close before their stores.
+
+Run `go test -race ./pkg/lifecycle ./app/pipeline ./app/proxy ./app/httpapi/inference` after changing these boundaries. Exercise failure cases through the dispatcher and check the client response, the number of collector calls, and the final charge.
+
 ## Schema changes
 
 A column added to the usage or payload tables (ClickHouse or Postgres) must carry a default. The sinks insert by column name, so a relay one version behind keeps writing during a rolling upgrade only if the store can fill every column it doesn't know. In ClickHouse, set an explicit `DEFAULT` when the type's zero value would read as real data, as `cost_nanos DEFAULT -1` does for "unpriced".
@@ -112,7 +123,7 @@ A column added to the usage or payload tables (ClickHouse or Postgres) must carr
 
 ## Branches, CI & releases
 
-`dev` collects the work for the next release; `main` holds released code. Open PRs against `dev`; they're squash-merged and run lint, the build and the unit tests, plus the integration tests when they touch storage, kv, migrations, the pipeline or jobq. The full suite runs on PRs into `main`, on `main` itself, and every three hours on `dev`. A `vX.Y.Z` tag on `main` publishes the images to Docker Hub and GHCR and the Helm chart to `oci://ghcr.io/wyolet/charts/relay`.
+`dev` collects the work for the next release; `main` holds released code. Open PRs against `dev`; they're squash-merged and run lint, the build and the unit tests, plus the integration tests when they touch storage, kv, migrations or the pipeline. The full suite runs on PRs into `main`, on `main` itself, and every three hours on `dev`. A `vX.Y.Z` tag on `main` publishes the images to Docker Hub and GHCR and the Helm chart to `oci://ghcr.io/wyolet/charts/relay`.
 
 The tiers, the scheduled run, what to do when it fails, releasing, hotfixes, the pinned UI and catalog, and the branch rules are in [`.claude/ci.md`](.claude/ci.md).
 

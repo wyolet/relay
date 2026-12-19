@@ -2,6 +2,7 @@ package manifest
 
 import (
 	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -107,5 +108,33 @@ func TestOverlayRoundTrip(t *testing.T) {
 
 	if _, err := ToOverlay(dto, MapResolver{}); err == nil || err.Error() != `overlay: model "gpt-4o" not found` {
 		t.Errorf("an overlay naming an unknown model: err = %v", err)
+	}
+}
+
+// A DTO added to Document must participate in rendering and apply together.
+func TestDocumentAlternatives(t *testing.T) {
+	typ := reflect.TypeFor[Document]()
+	for i := 0; i < typ.NumField(); i++ {
+		f := typ.Field(i)
+		var d Document
+		dest := reflect.ValueOf(&d).Elem().Field(i)
+		if f.Name == "Foreign" {
+			dest.SetString("Foreign")
+		} else {
+			dest.Set(reflect.New(f.Type.Elem()))
+		}
+		if d.Kind() != f.Name {
+			t.Errorf("%s kind = %q", f.Name, d.Kind())
+		}
+		switch f.Name {
+		case "User", "Setting", "Foreign":
+			if d.Payload() != nil || d.Meta() != nil {
+				t.Errorf("unexpected Relay payload for %s", f.Name)
+			}
+		default:
+			if d.Payload() != dest.Interface() || d.Meta() == nil || d.Meta() != dest.Elem().FieldByName("Metadata").Addr().Interface() {
+				t.Errorf("%s failed to expose its own payload and metadata", f.Name)
+			}
+		}
 	}
 }

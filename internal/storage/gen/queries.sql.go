@@ -127,62 +127,6 @@ func (q *Queries) CountSecretValuesUsingDataKey(ctx context.Context, dekID pgtyp
 	return count, err
 }
 
-const createBatch = `-- name: CreateBatch :exec
-
-INSERT INTO batches (id, relay_key_hash, policy_id, inbound_shape, status, total_items,
-                     project_id, team_id, principal_kind, principal_id, credential_kind, credential_id)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
-`
-
-type CreateBatchParams struct {
-	ID             string `db:"id" json:"id"`
-	RelayKeyHash   string `db:"relay_key_hash" json:"relay_key_hash"`
-	PolicyID       string `db:"policy_id" json:"policy_id"`
-	InboundShape   string `db:"inbound_shape" json:"inbound_shape"`
-	Status         string `db:"status" json:"status"`
-	TotalItems     int32  `db:"total_items" json:"total_items"`
-	ProjectID      string `db:"project_id" json:"project_id"`
-	TeamID         string `db:"team_id" json:"team_id"`
-	PrincipalKind  string `db:"principal_kind" json:"principal_kind"`
-	PrincipalID    string `db:"principal_id" json:"principal_id"`
-	CredentialKind string `db:"credential_kind" json:"credential_kind"`
-	CredentialID   string `db:"credential_id" json:"credential_id"`
-}
-
-// ===== batches =====
-func (q *Queries) CreateBatch(ctx context.Context, arg CreateBatchParams) error {
-	_, err := q.db.Exec(ctx, createBatch,
-		arg.ID,
-		arg.RelayKeyHash,
-		arg.PolicyID,
-		arg.InboundShape,
-		arg.Status,
-		arg.TotalItems,
-		arg.ProjectID,
-		arg.TeamID,
-		arg.PrincipalKind,
-		arg.PrincipalID,
-		arg.CredentialKind,
-		arg.CredentialID,
-	)
-	return err
-}
-
-const createBatchItem = `-- name: CreateBatchItem :exec
-INSERT INTO batch_items (batch_id, idx, job_id) VALUES ($1, $2, $3)
-`
-
-type CreateBatchItemParams struct {
-	BatchID string `db:"batch_id" json:"batch_id"`
-	Idx     int32  `db:"idx" json:"idx"`
-	JobID   string `db:"job_id" json:"job_id"`
-}
-
-func (q *Queries) CreateBatchItem(ctx context.Context, arg CreateBatchItemParams) error {
-	_, err := q.db.Exec(ctx, createBatchItem, arg.BatchID, arg.Idx, arg.JobID)
-	return err
-}
-
 const deleteAccount = `-- name: DeleteAccount :exec
 DELETE FROM accounts WHERE id = $1
 `
@@ -567,34 +511,6 @@ func (q *Queries) GetAccount(ctx context.Context, id string) (Account, error) {
 		&i.ShareUserID,
 		&i.GroupedByRelay,
 		&i.PolicyID,
-	)
-	return i, err
-}
-
-const getBatch = `-- name: GetBatch :one
-SELECT id, relay_key_hash, policy_id, inbound_shape, status, total_items, created_at, completed_at,
-       project_id, team_id, principal_kind, principal_id, credential_kind, credential_id
-FROM batches WHERE id = $1
-`
-
-func (q *Queries) GetBatch(ctx context.Context, id string) (Batch, error) {
-	row := q.db.QueryRow(ctx, getBatch, id)
-	var i Batch
-	err := row.Scan(
-		&i.ID,
-		&i.RelayKeyHash,
-		&i.PolicyID,
-		&i.InboundShape,
-		&i.Status,
-		&i.TotalItems,
-		&i.CreatedAt,
-		&i.CompletedAt,
-		&i.ProjectID,
-		&i.TeamID,
-		&i.PrincipalKind,
-		&i.PrincipalID,
-		&i.CredentialKind,
-		&i.CredentialID,
 	)
 	return i, err
 }
@@ -1773,71 +1689,6 @@ func (q *Queries) ListAuditEvents(ctx context.Context, arg ListAuditEventsParams
 			&i.Method,
 			&i.Path,
 			&i.ChangedFields,
-		); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listBatchItems = `-- name: ListBatchItems :many
-SELECT batch_id, idx, job_id FROM batch_items WHERE batch_id = $1 ORDER BY idx ASC
-`
-
-func (q *Queries) ListBatchItems(ctx context.Context, batchID string) ([]BatchItem, error) {
-	rows, err := q.db.Query(ctx, listBatchItems, batchID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []BatchItem
-	for rows.Next() {
-		var i BatchItem
-		if err := rows.Scan(&i.BatchID, &i.Idx, &i.JobID); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const listBatchesByRelayKey = `-- name: ListBatchesByRelayKey :many
-SELECT id, relay_key_hash, policy_id, inbound_shape, status, total_items, created_at, completed_at,
-       project_id, team_id, principal_kind, principal_id, credential_kind, credential_id
-FROM batches WHERE relay_key_hash = $1 ORDER BY created_at DESC
-`
-
-func (q *Queries) ListBatchesByRelayKey(ctx context.Context, relayKeyHash string) ([]Batch, error) {
-	rows, err := q.db.Query(ctx, listBatchesByRelayKey, relayKeyHash)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []Batch
-	for rows.Next() {
-		var i Batch
-		if err := rows.Scan(
-			&i.ID,
-			&i.RelayKeyHash,
-			&i.PolicyID,
-			&i.InboundShape,
-			&i.Status,
-			&i.TotalItems,
-			&i.CreatedAt,
-			&i.CompletedAt,
-			&i.ProjectID,
-			&i.TeamID,
-			&i.PrincipalKind,
-			&i.PrincipalID,
-			&i.CredentialKind,
-			&i.CredentialID,
 		); err != nil {
 			return nil, err
 		}
@@ -3055,34 +2906,6 @@ type SetAccountPolicyParams struct {
 
 func (q *Queries) SetAccountPolicy(ctx context.Context, arg SetAccountPolicyParams) error {
 	_, err := q.db.Exec(ctx, setAccountPolicy, arg.ID, arg.PolicyID)
-	return err
-}
-
-const setBatchCompleted = `-- name: SetBatchCompleted :exec
-UPDATE batches SET status = $2, completed_at = NOW() WHERE id = $1
-`
-
-type SetBatchCompletedParams struct {
-	ID     string `db:"id" json:"id"`
-	Status string `db:"status" json:"status"`
-}
-
-func (q *Queries) SetBatchCompleted(ctx context.Context, arg SetBatchCompletedParams) error {
-	_, err := q.db.Exec(ctx, setBatchCompleted, arg.ID, arg.Status)
-	return err
-}
-
-const setBatchStatus = `-- name: SetBatchStatus :exec
-UPDATE batches SET status = $2 WHERE id = $1
-`
-
-type SetBatchStatusParams struct {
-	ID     string `db:"id" json:"id"`
-	Status string `db:"status" json:"status"`
-}
-
-func (q *Queries) SetBatchStatus(ctx context.Context, arg SetBatchStatusParams) error {
-	_, err := q.db.Exec(ctx, setBatchStatus, arg.ID, arg.Status)
 	return err
 }
 

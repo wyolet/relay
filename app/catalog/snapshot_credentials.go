@@ -15,22 +15,12 @@ func (s *Snapshot) HostKey(id string) (*hostkey.HostKey, bool) {
 
 // AllHostKeys returns every HostKey in the snapshot, sorted by slug.
 func (s *Snapshot) AllHostKeys() []*hostkey.HostKey {
-	out := make([]*hostkey.HostKey, 0, len(s.hostKeysByID))
-	for _, k := range s.hostKeysByID {
-		out = append(out, k)
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Meta.Name < out[j].Meta.Name })
-	return out
+	return bySlug(s.hostKeysByID, func(row *hostkey.HostKey) string { return row.Meta.Name })
 }
 
 // AllKeys returns every Key in the snapshot, sorted by slug.
 func (s *Snapshot) AllKeys() []*key.Key {
-	out := make([]*key.Key, 0, len(s.keysByID))
-	for _, k := range s.keysByID {
-		out = append(out, k)
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Meta.Name < out[j].Meta.Name })
-	return out
+	return bySlug(s.keysByID, func(row *key.Key) string { return row.Meta.Name })
 }
 
 // HostKeysForHost returns every enabled HostKey whose Spec.HostID

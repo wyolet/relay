@@ -14,6 +14,7 @@ import (
 	"github.com/wyolet/relay/pkg/adapters"
 	"github.com/wyolet/relay/pkg/catalogkind/model"
 	"github.com/wyolet/relay/pkg/httpmw"
+	"github.com/wyolet/relay/pkg/lifecycle"
 	"github.com/wyolet/relay/pkg/slug"
 )
 
@@ -97,5 +98,18 @@ func TestWSReadLimit(t *testing.T) {
 		if got := wsReadLimit(maxBody); got != want {
 			t.Errorf("wsReadLimit(%d) = %d, want %d", maxBody, got, want)
 		}
+	}
+}
+
+func TestDrainStopsUpgradedConnection(t *testing.T) {
+	cat, pr := buildDispatchCatalog(t, "openai", adapters.OpenAI)
+	d := buildDeps(t, cat)
+	d.Lifecycle = lifecycle.New()
+	conn, ctx := wsConn(t, d, pr)
+	if err := d.Lifecycle.Drain(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := conn.Read(ctx); err == nil || ctx.Err() != nil {
+		t.Fatalf("expected closed connection before deadline, got %v", err)
 	}
 }

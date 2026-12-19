@@ -105,3 +105,17 @@ func TestEvent_UnpricedVsZeroCostJSON(t *testing.T) {
 		t.Fatalf("zero-cost row lost its stamp: %s → %+v", zero, back)
 	}
 }
+
+func TestDeliveryErrorKeepsProviderUsage(t *testing.T) {
+	ev := Event{Status: 200, Tokens: sdkusage.Tokens{"input": 7}, CostNanos: new(int64(50))}
+	ev.SetDeliveryFailure(502, "translate_response", "invalid response")
+	if ev.Status != 502 || ev.ErrorKind != "translate_response" || ev.ErrorMessage != "invalid response" || ev.Tokens["input"] != 7 || *ev.CostNanos != 50 || !ev.Aggregated(false) {
+		t.Fatalf("delivery failure changed accounting: %+v", ev)
+	}
+}
+
+func TestCountsRefused(t *testing.T) {
+	if CountsRefused(EventQuery{}, "source") || !CountsRefused(EventQuery{}, "refusal") || !CountsRefused(EventQuery{Refusal: []string{"no_capacity"}}, "source") {
+		t.Fatal("refusals should count only when grouped or filtered by refusal")
+	}
+}

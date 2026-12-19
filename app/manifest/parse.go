@@ -44,53 +44,60 @@ type Document struct {
 
 // Kind returns the kind string of the contained document.
 func (d Document) Kind() string {
+	kind, _ := d.unpack()
+	return kind
+}
+
+// User has its own renderer. Settings and foreign documents have no
+// renderable Relay payload, but still need a kind for diagnostics.
+func (d Document) unpack() (string, any) {
 	switch {
 	case d.Provider != nil:
-		return "Provider"
+		return "Provider", d.Provider
 	case d.Host != nil:
-		return "Host"
+		return "Host", d.Host
 	case d.Model != nil:
-		return "Model"
+		return "Model", d.Model
 	case d.HostKey != nil:
-		return "HostKey"
+		return "HostKey", d.HostKey
 	case d.Policy != nil:
-		return "Policy"
+		return "Policy", d.Policy
 	case d.Account != nil:
-		return "Account"
+		return "Account", d.Account
 	case d.Pool != nil:
-		return "Pool"
+		return "Pool", d.Pool
 	case d.Budget != nil:
-		return "Budget"
+		return "Budget", d.Budget
 	case d.RateLimit != nil:
-		return "RateLimit"
+		return "RateLimit", d.RateLimit
 	case d.Key != nil:
-		return "Key"
+		return "Key", d.Key
 	case d.Pricing != nil:
-		return "Pricing"
+		return "Pricing", d.Pricing
 	case d.HostBinding != nil:
-		return "HostBinding"
+		return "HostBinding", d.HostBinding
 	case d.Setting != nil:
-		return "Setting"
+		return "Setting", nil
 	case d.Team != nil:
-		return "Team"
+		return "Team", d.Team
 	case d.Project != nil:
-		return "Project"
+		return "Project", d.Project
 	case d.ServiceAccount != nil:
-		return "ServiceAccount"
+		return "ServiceAccount", d.ServiceAccount
 	case d.Group != nil:
-		return "Group"
+		return "Group", d.Group
 	case d.Role != nil:
-		return "Role"
+		return "Role", d.Role
 	case d.RoleBinding != nil:
-		return "RoleBinding"
+		return "RoleBinding", d.RoleBinding
 	case d.Overlay != nil:
-		return "Overlay"
+		return "Overlay", d.Overlay
 	case d.User != nil:
-		return authmanifest.KindUser
+		return authmanifest.KindUser, nil
 	case d.Foreign != "":
-		return d.Foreign
+		return d.Foreign, nil
 	default:
-		return ""
+		return "", nil
 	}
 }
 
@@ -99,7 +106,7 @@ var relayParser = newRelayParser()
 
 // Parse reads one or more YAML documents from r and returns a Document slice.
 // Multi-doc YAML (--- separated) is fully supported. The auth module's kinds
-// are decoded by the module, strictly, under either apiVersion.
+// are decoded strictly only under the auth apiVersion.
 func Parse(r io.Reader) ([]Document, error) {
 	docs, err := relayParser.Parse(r)
 	return fromParsed(docs), err

@@ -13,16 +13,14 @@ import (
 
 	"github.com/wyolet/relay/app/account"
 	"github.com/wyolet/relay/app/authz"
-	"github.com/wyolet/relay/app/budget"
-	"github.com/wyolet/relay/app/hostkey"
+
 	"github.com/wyolet/relay/app/plan"
-	"github.com/wyolet/relay/app/pool"
+
 	"github.com/wyolet/relay/app/project"
 	"github.com/wyolet/relay/app/serviceaccount"
 	"github.com/wyolet/relay/app/team"
 	"github.com/wyolet/relay/app/user"
-	"github.com/wyolet/relay/pkg/catalogkind/policy"
-	"github.com/wyolet/relay/pkg/catalogkind/ratelimit"
+
 	"github.com/wyolet/relay/pkg/engine"
 	"github.com/wyolet/relay/pkg/meta"
 )
@@ -93,12 +91,12 @@ var reachedByKinds = []struct {
 	kind   engine.Kind
 	find   findRow
 }{
-	{"host-keys", plan.KindCredential, readableRow("host-key", func(r *hostkey.HostKey) *meta.Metadata { return &r.Meta })},
+	{"host-keys", plan.KindCredential, readableRow("host-key", hostKeyResource.metaOf)},
 	{"accounts", plan.KindAccount, readableAccount},
-	{"pools", plan.KindPool, readableRow("pool", func(r *pool.Pool) *meta.Metadata { return &r.Meta })},
-	{"policies", plan.KindPolicy, readableRow("policy", func(r *policy.Policy) *meta.Metadata { return &r.Meta })},
-	{"budgets", plan.KindBudget, readableRow("budget", func(r *budget.Budget) *meta.Metadata { return &r.Meta })},
-	{"rate-limits", plan.KindRateLimit, readableRow("rate-limit", func(r *ratelimit.RateLimit) *meta.Metadata { return &r.Meta })},
+	{"pools", plan.KindPool, readableRow("pool", poolResource.metaOf)},
+	{"policies", plan.KindPolicy, readableRow("policy", policyResource.metaOf)},
+	{"budgets", plan.KindBudget, readableRow("budget", budgetResource.metaOf)},
+	{"rate-limits", plan.KindRateLimit, readableRow("rate-limit", rateLimitResource.metaOf)},
 }
 
 func registerReachedBy(api huma.API, d Deps, protect huma.Middlewares) {

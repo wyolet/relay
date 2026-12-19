@@ -314,3 +314,45 @@ func TestContextCarriers(t *testing.T) {
 		t.Error("a nil value was attached")
 	}
 }
+
+func TestDrainWaitsForLastFrameSettlement(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := New()
+		ctx, release := r.TrackUpgrade(t.Context())
+		finish := make(chan struct{})
+		go func() {
+			<-ctx.Done()
+			r.PostFlight(func() { <-finish })
+			release()
+		}()
+		drained := make(chan error, 1)
+		go func() { drained <- r.Drain(t.Context()) }()
+		synctest.Wait()
+		if ctx.Err() == nil {
+			t.Fatal("upgrade still accepting requests")
+		}
+		select {
+		case err := <-drained:
+			t.Fatalf("drained before settlement: %v", err)
+		default:
+		}
+		close(finish)
+		if err := <-drained; err != nil {
+			t.Fatal(err)
+		}
+	})
+}
+
+func TestDrainHonorsRemainingDeadline(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := New()
+		finish := make(chan struct{})
+		defer close(finish)
+		r.PostFlight(func() { <-finish })
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
+		if err := r.Drain(ctx); !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("Drain = %v", err)
+		}
+	})
+}

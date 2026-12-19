@@ -34,6 +34,7 @@ type usageBackendBoot struct {
 // backend packages are named. Each backend's sink also serves as its reader
 // (file is the exception — separate sink + reader).
 func usageBackendBuilder(boot usageBackendBoot) usagelog.BackendBuilder {
+	var builder chsink.Builder
 	return func(ctx context.Context, cfg settings.UsageLogging) (usagelog.Backend, error) {
 		backend := cfg.Backend
 		if backend == "" {
@@ -48,7 +49,7 @@ func usageBackendBuilder(boot usageBackendBoot) usagelog.BackendBuilder {
 			if cfg.CH.WALDir != "" {
 				walDir = cfg.CH.WALDir
 			}
-			ch, err := chsink.New(chsink.Config{DSN: boot.CHDSN, RetentionDays: cfg.RetentionDays, WALDir: walDir})
+			ch, err := builder.Build(chsink.Config{DSN: boot.CHDSN, RetentionDays: cfg.RetentionDays, WALDir: walDir})
 			if err != nil {
 				return usagelog.Backend{}, err
 			}

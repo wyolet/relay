@@ -79,7 +79,7 @@ func (p *Pipeline) Run(ctx context.Context, req *Request) (res *Result, err erro
 		if err != nil {
 			// Settled before the error returns, so a caller retrying at once never finds its own hold.
 			st.abandon()
-			go p.fireFailure(req, st.host, err)
+			p.Lifecycle.PostFlight(func() { p.fireFailure(req, st.host, err) })
 		}
 	}()
 
@@ -192,7 +192,7 @@ hops:
 			connected = connected || action != actNextHop
 			switch action {
 			case actNextKey:
-				st.closeAttempt()
+				st.closeAttempt(p.Lifecycle)
 				excluded[i] = true
 			case actNextHop:
 				// Released before moving on, not detached: when no hop is left the error returns next, and a caller retrying at once must not meet its own hold.
@@ -352,13 +352,13 @@ func (p *Pipeline) handleFailure(ctx context.Context, a *attempt, modelID string
 			return actRetrySame, fresh
 		case keypool.VerdictFail:
 			if toBreaker {
-				go p.recordFailure(ctx, a.slot, kind, retryAfter)
+				p.recordFailure(ctx, a.slot, kind, retryAfter)
 			}
 			return actStop, ""
 		}
 	}
 	if toBreaker {
-		go p.recordFailure(ctx, a.slot, kind, retryAfter)
+		p.recordFailure(ctx, a.slot, kind, retryAfter)
 	}
 	return actNextKey, ""
 }
@@ -385,7 +385,7 @@ func coolAccountModel(s *plan.KeySlot, modelID string, kind keypool.FailureKind,
 
 func (p *Pipeline) recordFailure(ctx context.Context, s *plan.KeySlot, kind keypool.FailureKind, retryAfter time.Duration) {
 	if sel := p.postSelector(); sel != nil {
-		sel.RecordFailure(ctx, s.Credential.KeyHash, kind, retryAfter)
+		p.Lifecycle.PostFlight(func() { sel.RecordFailure(ctx, s.Credential.KeyHash, kind, retryAfter) })
 	}
 }
 
@@ -624,7 +624,7 @@ func stampAttempt(lc *lifecycle.Context, a *attempt, attempts int) {
 }
 
 // closeAttempt settles the reservation of an attempt the walk moves on from: kept when the call may have reached the upstream, released otherwise. Detached: the next attempt does not wait on it.
-func (st *runState) closeAttempt() {
+func (st *runState) closeAttempt(reg *lifecycle.Registry) {
 	if st.cur == nil || st.cur.res == nil {
 		st.cur = nil
 		return
@@ -632,7 +632,7 @@ func (st *runState) closeAttempt() {
 	// A copy: the next attempt reuses st.att while this one settles.
 	a := *st.cur
 	st.cur = nil
-	go a.close()
+	reg.PostFlight(a.close)
 }
 
 func (a *attempt) close() {

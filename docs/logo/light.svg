@@ -2,8 +2,8 @@
   <title>Wyolet Relay</title>
   <defs>
     <linearGradient id="wyolet-mark-grad" gradientUnits="userSpaceOnUse" x1="156" y1="16" x2="516" y2="308">
-      <stop offset="0" stop-color="#9b7cf6"/>
-      <stop offset="1" stop-color="#7c3aed"/>
+      <stop offset="0" stop-color="#c1628a"/>
+      <stop offset="1" stop-color="#513b8d"/>
     </linearGradient>
   </defs>
   <g transform="translate(8 16) scale(0.235) translate(-156 -16)" fill="url(#wyolet-mark-grad)">

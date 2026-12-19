@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 
@@ -110,7 +111,7 @@ func registerExport(api huma.API, d Deps, protect huma.Middlewares) {
 type exporter struct {
 	d     Deps
 	rows  *apply.Rows
-	rev   manifest.MapReverseResolver
+	rev   manifest.ReverseResolver
 	kinds map[string]bool
 
 	includeSystem bool
@@ -130,7 +131,11 @@ func newExporter(ctx context.Context, d Deps, in *exportInput) (*exporter, error
 	if err != nil {
 		return nil, err
 	}
-	e := &exporter{d: d, rows: rows, rev: reverseResolver(rows), includeSystem: in.IncludeSystem}
+	return exportRows(d, rows, in)
+}
+
+func exportRows(d Deps, rows *apply.Rows, in *exportInput) (*exporter, error) {
+	e := &exporter{d: d, rows: rows, rev: rows.ReverseResolver(), includeSystem: in.IncludeSystem}
 
 	if in.Kinds != "" {
 		e.kinds = map[string]bool{}
@@ -139,7 +144,7 @@ func newExporter(ctx context.Context, d Deps, in *exportInput) (*exporter, error
 			if k == "" {
 				continue
 			}
-			if !sliceHas(exportOrder, k) {
+			if !slices.Contains(exportOrder, k) {
 				return nil, fmt.Errorf("kind %q is not exportable", k)
 			}
 			e.kinds[k] = true
@@ -178,10 +183,7 @@ var tenantOwnedKinds = map[string]bool{
 
 // wanted reports whether a row belongs in the bundle: an exportable
 // provenance, inside the requested scope, and visible to the caller.
-func (e *exporter) wanted(ctx context.Context, plural, singular string, m *meta.Metadata) bool {
-	if e.kinds != nil && !e.kinds[plural] {
-		return false
-	}
+func (e *exporter) wanted(ctx context.Context, singular string, m *meta.Metadata) bool {
 	// Teams, groups, roles and role bindings are the organization's by rule, so
 	// the kind, not provenance, decides membership. The scope filter still
 	// applies: a global row only survives an unscoped export.
@@ -232,47 +234,29 @@ func (e *exporter) documents(ctx context.Context) ([]manifest.Document, error) {
 		}
 		switch plural {
 		case "teams":
-			docs = appendKind(ctx, e, docs, plural, "team", e.rows.Teams,
-				func(t *team.Team) *meta.Metadata { return &t.Meta },
-				func(t *team.Team) manifest.Document {
-					dto := manifest.FromTeam(t, e.rev)
-					return manifest.Document{Team: &dto}
-				})
+			docs = appendKind(ctx, e, docs, "team", e.rows.Teams, teamResource.metaOf, func(row *team.Team) manifest.Document {
+				return manifest.Document{Team: new(manifest.FromTeam(row, e.rev))}
+			})
 		case "projects":
-			docs = appendKind(ctx, e, docs, plural, "project", e.rows.Projects,
-				func(p *project.Project) *meta.Metadata { return &p.Meta },
-				func(p *project.Project) manifest.Document {
-					dto := manifest.FromProject(p, e.rev)
-					return manifest.Document{Project: &dto}
-				})
+			docs = appendKind(ctx, e, docs, "project", e.rows.Projects, projectResource.metaOf, func(row *project.Project) manifest.Document {
+				return manifest.Document{Project: new(manifest.FromProject(row, e.rev))}
+			})
 		case "groups":
-			docs = appendKind(ctx, e, docs, plural, "group", e.rows.Groups,
-				func(g *group.Group) *meta.Metadata { return &g.Meta },
-				func(g *group.Group) manifest.Document {
-					dto := manifest.FromGroup(g, e.rev)
-					return manifest.Document{Group: &dto}
-				})
+			docs = appendKind(ctx, e, docs, "group", e.rows.Groups, groupResource.metaOf, func(row *group.Group) manifest.Document {
+				return manifest.Document{Group: new(manifest.FromGroup(row, e.rev))}
+			})
 		case "roles":
-			docs = appendKind(ctx, e, docs, plural, "role", e.rows.Roles,
-				func(r *role.Role) *meta.Metadata { return &r.Meta },
-				func(r *role.Role) manifest.Document {
-					dto := manifest.FromRole(r, e.rev)
-					return manifest.Document{Role: &dto}
-				})
+			docs = appendKind(ctx, e, docs, "role", e.rows.Roles, roleResource.metaOf, func(row *role.Role) manifest.Document {
+				return manifest.Document{Role: new(manifest.FromRole(row, e.rev))}
+			})
 		case "rate-limits":
-			docs = appendKind(ctx, e, docs, plural, "rate-limit", e.rows.RateLimits,
-				func(r *ratelimit.RateLimit) *meta.Metadata { return &r.Meta },
-				func(r *ratelimit.RateLimit) manifest.Document {
-					dto := manifest.FromRateLimit(r, e.rev)
-					return manifest.Document{RateLimit: &dto}
-				})
+			docs = appendKind(ctx, e, docs, "rate-limit", e.rows.RateLimits, rateLimitResource.metaOf, func(row *ratelimit.RateLimit) manifest.Document {
+				return manifest.Document{RateLimit: new(manifest.FromRateLimit(row, e.rev))}
+			})
 		case "budgets":
-			docs = appendKind(ctx, e, docs, plural, "budget", e.rows.Budgets,
-				func(b *budget.Budget) *meta.Metadata { return &b.Meta },
-				func(b *budget.Budget) manifest.Document {
-					dto := manifest.FromBudget(b, e.rev)
-					return manifest.Document{Budget: &dto}
-				})
+			docs = appendKind(ctx, e, docs, "budget", e.rows.Budgets, budgetResource.metaOf, func(row *budget.Budget) manifest.Document {
+				return manifest.Document{Budget: new(manifest.FromBudget(row, e.rev))}
+			})
 		case "accounts":
 			// Caller accounts follow the tenancy rows they stand for, so a bundle carries a caller account only for the policy it names; keys still name caller accounts.
 			exported := make([]*account.Account, 0, len(e.rows.Accounts))
@@ -281,54 +265,33 @@ func (e *exporter) documents(ctx context.Context) ([]manifest.Document, error) {
 					exported = append(exported, a)
 				}
 			}
-			docs = appendKind(ctx, e, docs, plural, "account", exported,
-				func(a *account.Account) *meta.Metadata { return &a.Meta },
-				func(a *account.Account) manifest.Document {
-					dto := manifest.FromAccount(a, e.rev)
-					return manifest.Document{Account: &dto}
-				})
+			docs = appendKind(ctx, e, docs, "account", exported, accountResource.metaOf, func(row *account.Account) manifest.Document {
+				return manifest.Document{Account: new(manifest.FromAccount(row, e.rev))}
+			})
 		case "pools":
-			docs = appendKind(ctx, e, docs, plural, "pool", e.rows.Pools,
-				func(p *pool.Pool) *meta.Metadata { return &p.Meta },
-				func(p *pool.Pool) manifest.Document {
-					dto := manifest.FromPool(p, e.rev)
-					return manifest.Document{Pool: &dto}
-				})
+			docs = appendKind(ctx, e, docs, "pool", e.rows.Pools, poolResource.metaOf, func(row *pool.Pool) manifest.Document {
+				return manifest.Document{Pool: new(manifest.FromPool(row, e.rev))}
+			})
 		case "policies":
-			docs = appendKind(ctx, e, docs, plural, "policy", e.rows.Policies,
-				func(p *policy.Policy) *meta.Metadata { return &p.Meta },
-				func(p *policy.Policy) manifest.Document {
-					dto := manifest.FromPolicy(p, e.rev)
-					return manifest.Document{Policy: &dto}
-				})
+			docs = appendKind(ctx, e, docs, "policy", e.rows.Policies, policyResource.metaOf, func(row *policy.Policy) manifest.Document {
+				return manifest.Document{Policy: new(manifest.FromPolicy(row, e.rev))}
+			})
 		case "host-keys":
-			docs = appendKind(ctx, e, docs, plural, "host-key", e.rows.HostKeys,
-				func(k *hostkey.HostKey) *meta.Metadata { return &k.Meta },
-				func(k *hostkey.HostKey) manifest.Document {
-					dto := manifest.FromHostKey(k, e.rev)
-					return manifest.Document{HostKey: &dto}
-				})
+			docs = appendKind(ctx, e, docs, "host-key", e.rows.HostKeys, hostKeyResource.metaOf, func(row *hostkey.HostKey) manifest.Document {
+				return manifest.Document{HostKey: new(manifest.FromHostKey(row, e.rev))}
+			})
 		case "service-accounts":
-			docs = appendKind(ctx, e, docs, plural, "service-account", e.rows.ServiceAccounts,
-				func(sa *serviceaccount.ServiceAccount) *meta.Metadata { return &sa.Meta },
-				func(sa *serviceaccount.ServiceAccount) manifest.Document {
-					dto := manifest.FromServiceAccount(sa, e.rev)
-					return manifest.Document{ServiceAccount: &dto}
-				})
+			docs = appendKind(ctx, e, docs, "service-account", e.rows.ServiceAccounts, serviceAccountResource.metaOf, func(row *serviceaccount.ServiceAccount) manifest.Document {
+				return manifest.Document{ServiceAccount: new(manifest.FromServiceAccount(row, e.rev))}
+			})
 		case "keys":
-			docs = appendKind(ctx, e, docs, plural, "key", e.rows.Keys,
-				func(k *key.Key) *meta.Metadata { return &k.Meta },
-				func(k *key.Key) manifest.Document {
-					dto := manifest.FromKey(k, e.rev)
-					return manifest.Document{Key: &dto}
-				})
+			docs = appendKind(ctx, e, docs, "key", e.rows.Keys, keyResource.metaOf, func(row *key.Key) manifest.Document {
+				return manifest.Document{Key: new(manifest.FromKey(row, e.rev))}
+			})
 		case "role-bindings":
-			docs = appendKind(ctx, e, docs, plural, "role-binding", e.rows.RoleBindings,
-				func(b *rolebinding.RoleBinding) *meta.Metadata { return &b.Meta },
-				func(b *rolebinding.RoleBinding) manifest.Document {
-					dto := manifest.FromRoleBinding(b, e.rev)
-					return manifest.Document{RoleBinding: &dto}
-				})
+			docs = appendKind(ctx, e, docs, "role-binding", e.rows.RoleBindings, roleBindingResource.metaOf, func(row *rolebinding.RoleBinding) manifest.Document {
+				return manifest.Document{RoleBinding: new(manifest.FromRoleBinding(row, e.rev))}
+			})
 		case "overlays":
 			// Overlays are keyed by their target row, not by a tenant, so a
 			// scoped export leaves them out rather than guessing.
@@ -356,14 +319,14 @@ func appendKind[T any](
 	ctx context.Context,
 	e *exporter,
 	docs []manifest.Document,
-	plural, singular string,
+	singular string,
 	rows []*T,
 	metaOf func(*T) *meta.Metadata,
 	doc func(*T) manifest.Document,
 ) []manifest.Document {
 	kept := make([]*T, 0, len(rows))
 	for _, r := range rows {
-		if e.wanted(ctx, plural, singular, metaOf(r)) {
+		if e.wanted(ctx, singular, metaOf(r)) {
 			kept = append(kept, r)
 		}
 	}
@@ -374,13 +337,4 @@ func appendKind[T any](
 		docs = append(docs, d)
 	}
 	return docs
-}
-
-func sliceHas(list []string, want string) bool {
-	for _, v := range list {
-		if v == want {
-			return true
-		}
-	}
-	return false
 }

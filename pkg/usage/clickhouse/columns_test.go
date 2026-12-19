@@ -52,7 +52,7 @@ func sampleEvents() []usage.Event {
 			Tags: map[string]string{"leg": "translate"}, Model: "gpt-x", RelayKey: "indexer-prod",
 		},
 		{
-			RequestID: "req-5xx", Source: "batch", Timestamp: time.Unix(1_800_000_001, 0).UTC(),
+			RequestID: "req-5xx", Source: "ws", Timestamp: time.Unix(1_800_000_001, 0).UTC(),
 			Status: 503, DurationMs: 50, Attempts: 3, ErrorKind: "upstream_5xx",
 			Upstream:      &sdkusage.UpstreamTiming{Start: 0, ResponseStart: 0, ResponseEnd: 0},
 			Tokens:        sdkusage.Tokens{"input": 7},

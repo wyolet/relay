@@ -6,7 +6,6 @@ import (
 	"slices"
 
 	"github.com/wyolet/relay/app/account"
-	"github.com/wyolet/relay/pkg/catalogkind/policy"
 	"github.com/wyolet/relay/pkg/meta"
 )
 
@@ -96,19 +95,6 @@ func poolsLosingShares(ctx context.Context, d Deps, goes func(*account.Account) 
 	return out, nil
 }
 
-// sharesOwnedBy matches the shares a team or project receives; a service account's are owned by the service account's owner too, so they go with it.
-func sharesOwnedBy(kind meta.OwnerKind, id string) func(*account.Account) bool {
-	return func(a *account.Account) bool { return ownedBy(a.Meta.Owner, kind, id) }
-}
-
-// sharesHeldBy matches the shares a service account receives.
-func sharesHeldBy(id string) func(*account.Account) bool {
-	return func(a *account.Account) bool {
-		h := a.Spec.Holder
-		return h != nil && h.Kind == account.HolderServiceAccount && h.ID == id
-	}
-}
-
 // keysInAccounts lists the relay keys whose default lane in matches: a lane's delete would take them with it.
 func keysInAccounts(ctx context.Context, d Deps, in func(accountID string) bool) ([]referenceItem, error) {
 	out := []referenceItem{}
@@ -128,15 +114,9 @@ func keysInAccounts(ctx context.Context, d Deps, in func(accountID string) bool)
 }
 
 // scanPoolRefs finds nothing that blocks a pool's delete: the policies linking
-// it keep its id and narrow (droppedLinkScans).
+// it keep its id and narrow.
 func scanPoolRefs(context.Context, Deps, string) ([]referenceItem, error) {
 	return []referenceItem{}, nil
-}
-
-// scanBudgetRefs lists the policies linking the budget. They block its delete:
-// a policy that lost the link would stop counting the cap, widening.
-func scanBudgetRefs(ctx context.Context, d Deps, id string) ([]referenceItem, error) {
-	return policiesLinking(ctx, d, "spec.budgets[].budgetId", func(p *policy.Policy) bool { return slices.Contains(p.BudgetIDs(), id) })
 }
 
 // scanUpstreamAtHost lists the accounts and pools held at a host; neither

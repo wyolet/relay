@@ -7,8 +7,7 @@
 // Accept-Encoding so Go's transport hands it decompressed bodies. The
 // proxy runner forwards Accept-Encoding verbatim (transparency is its
 // contract), so its tee'd copy arrives however the upstream compressed
-// it. Decoding belongs post-flight, off the hot path: the wire bytes
-// stay untouched for the caller.
+// it. Streams decode incrementally on the observation side only.
 //
 // Deliberately server-side (pkg/, not sdk/): brotli and zstd pull in
 // third-party decoders the vendorable SDK must not carry. The SDK's
@@ -17,6 +16,7 @@
 package contentcoding
 
 import (
+	"bufio"
 	"bytes"
 	"compress/flate"
 	"compress/gzip"
@@ -82,34 +82,34 @@ func sniff(body []byte) string {
 }
 
 func decodeOne(body []byte, coding string) ([]byte, error) {
+	r, err := decoder(bytes.NewReader(body), coding)
+	if err != nil {
+		return nil, fmt.Errorf("contentcoding: %s: %w", coding, err)
+	}
+	defer r.Close()
+	return readAll(r, coding)
+}
+
+func decoder(src io.Reader, coding string) (io.ReadCloser, error) {
 	switch coding {
 	case "gzip", "x-gzip":
-		gr, err := gzip.NewReader(bytes.NewReader(body))
-		if err != nil {
-			return nil, fmt.Errorf("contentcoding: gzip: %w", err)
-		}
-		defer gr.Close()
-		return readAll(gr, coding)
+		return gzip.NewReader(src)
 	case "deflate":
-		// RFC says zlib-wrapped, but raw-deflate senders exist in the wild.
-		zr, err := zlib.NewReader(bytes.NewReader(body))
-		if err != nil {
-			fr := flate.NewReader(bytes.NewReader(body))
-			defer fr.Close()
-			return readAll(fr, coding)
+		// Peek before consuming: raw deflate senders omit the RFC 1950 header.
+		br := bufio.NewReader(src)
+		h, err := br.Peek(2)
+		if err == nil && h[0]&15 == 8 && h[0]>>4 <= 7 && (int(h[0])<<8|int(h[1]))%31 == 0 {
+			return zlib.NewReader(br)
 		}
-		defer zr.Close()
-		return readAll(zr, coding)
+		return flate.NewReader(br), nil
 	case "br":
-		return readAll(brotli.NewReader(bytes.NewReader(body)), coding)
+		return io.NopCloser(brotli.NewReader(src)), nil
 	case "zstd":
-		zr, err := zstd.NewReader(bytes.NewReader(body),
-			zstd.WithDecoderMaxMemory(maxDecodedBytes))
+		zr, err := zstd.NewReader(src, zstd.WithDecoderMaxMemory(maxDecodedBytes), zstd.WithDecoderConcurrency(1))
 		if err != nil {
-			return nil, fmt.Errorf("contentcoding: zstd: %w", err)
+			return nil, err
 		}
-		defer zr.Close()
-		return readAll(zr.IOReadCloser(), coding)
+		return zr.IOReadCloser(), nil
 	default:
 		return nil, fmt.Errorf("contentcoding: unsupported coding %q", coding)
 	}

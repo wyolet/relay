@@ -117,7 +117,7 @@ func (s *anthropicToCanonicalStream) handleMessageStart(data []byte) ([]byte, er
 		Model: s.model,
 	})
 	s.lifecycleEmitted = true
-	return marshalCanonFrames([]v1.SSEFrame{{Event: v1.EventGenerationCreated, Data: createdData}}), nil
+	return (v1.SSEFrame{Event: v1.EventGenerationCreated, Data: createdData}).Bytes(), nil
 }
 
 func (s *anthropicToCanonicalStream) handleMessageDelta(data []byte) ([]byte, error) {
@@ -165,7 +165,7 @@ func (s *anthropicToCanonicalStream) handleMessageStop() ([]byte, error) {
 	}
 
 	completedData, _ := json.Marshal(gen)
-	return marshalCanonFrames([]v1.SSEFrame{{Event: v1.EventGenerationCompleted, Data: completedData}}), nil
+	return (v1.SSEFrame{Event: v1.EventGenerationCompleted, Data: completedData}).Bytes(), nil
 }
 
 func (s *anthropicToCanonicalStream) handleError(data []byte) ([]byte, error) {
@@ -184,5 +184,5 @@ func (s *anthropicToCanonicalStream) handleError(data []byte) ([]byte, error) {
 		Code:    e.Error.Type,
 		Message: msg,
 	})
-	return marshalCanonFrames([]v1.SSEFrame{{Event: v1.EventError, Data: errData}}), nil
+	return (v1.SSEFrame{Event: v1.EventError, Data: errData}).Bytes(), nil
 }

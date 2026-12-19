@@ -86,7 +86,7 @@ func (s *geminiToCanonicalStream) translateEvent(data []byte) ([]byte, error) {
 			Code:    frame.Error.Status,
 			Message: msg,
 		})
-		return marshalCanonFrames([]v1.SSEFrame{{Event: v1.EventError, Data: errData}}), nil
+		return (v1.SSEFrame{Event: v1.EventError, Data: errData}).Bytes(), nil
 	}
 	gr := &frame.geminiResponse
 
@@ -106,7 +106,7 @@ func (s *geminiToCanonicalStream) translateEvent(data []byte) ([]byte, error) {
 			ID:    s.responseID,
 			Model: s.model,
 		})
-		out = append(out, marshalCanonFrames([]v1.SSEFrame{{Event: v1.EventGenerationCreated, Data: createdData}})...)
+		out = append(out, (v1.SSEFrame{Event: v1.EventGenerationCreated, Data: createdData}).Bytes()...)
 	}
 
 	if len(gr.Candidates) == 0 {
@@ -162,7 +162,7 @@ func (s *geminiToCanonicalStream) translateEvent(data []byte) ([]byte, error) {
 				Name:     p.FunctionCall.Name,
 				CallID:   cmp.Or(p.FunctionCall.ID, geminiCallID(p.FunctionCall.Name, idx)),
 			})
-			out = append(out, marshalCanonFrames([]v1.SSEFrame{{Event: v1.EventItemStarted, Data: startData}})...)
+			out = append(out, (v1.SSEFrame{Event: v1.EventItemStarted, Data: startData}).Bytes()...)
 
 			deltaData, _ := json.Marshal(v1.ItemDeltaEvent{
 				ItemID: itemID,
@@ -170,7 +170,7 @@ func (s *geminiToCanonicalStream) translateEvent(data []byte) ([]byte, error) {
 				Kind:   v1.DeltaKindArguments,
 				Delta:  argsStr,
 			})
-			out = append(out, marshalCanonFrames([]v1.SSEFrame{{Event: v1.EventItemDelta, Data: deltaData}})...)
+			out = append(out, (v1.SSEFrame{Event: v1.EventItemDelta, Data: deltaData}).Bytes()...)
 
 			// Function call arrives complete in one frame.
 			out = append(out, s.closeCurrentItem()...)
@@ -193,7 +193,7 @@ func (s *geminiToCanonicalStream) translateEvent(data []byte) ([]byte, error) {
 				Kind:   v1.DeltaKindReasoning,
 				Delta:  p.Text,
 			})
-			out = append(out, marshalCanonFrames([]v1.SSEFrame{{Event: v1.EventItemDelta, Data: deltaData}})...)
+			out = append(out, (v1.SSEFrame{Event: v1.EventItemDelta, Data: deltaData}).Bytes()...)
 
 		} else if !p.Thought && p.Text == "" && p.ThoughtSignature != "" && p.InlineData == nil && p.FileData == nil {
 			// A signature-only part signs the open unsigned message or reasoning, or stands alone as a reasoning item.
@@ -220,7 +220,7 @@ func (s *geminiToCanonicalStream) translateEvent(data []byte) ([]byte, error) {
 				Kind:   v1.DeltaKindText,
 				Delta:  p.Text,
 			})
-			out = append(out, marshalCanonFrames([]v1.SSEFrame{{Event: v1.EventItemDelta, Data: deltaData}})...)
+			out = append(out, (v1.SSEFrame{Event: v1.EventItemDelta, Data: deltaData}).Bytes()...)
 		}
 	}
 
@@ -259,7 +259,7 @@ func (s *geminiToCanonicalStream) openItem(itemType v1.ItemType, idPrefix string
 		ItemType: itemType,
 		Index:    idx,
 	})
-	return append(out, marshalCanonFrames([]v1.SSEFrame{{Event: v1.EventItemStarted, Data: startData}})...)
+	return append(out, (v1.SSEFrame{Event: v1.EventItemStarted, Data: startData}).Bytes()...)
 }
 
 func (s *geminiToCanonicalStream) closeCurrentItem() []byte {
@@ -316,7 +316,7 @@ func (s *geminiToCanonicalStream) closeCurrentItem() []byte {
 	})
 	s.currentItemID = ""
 	s.currentItemType = ""
-	return marshalCanonFrames([]v1.SSEFrame{{Event: v1.EventItemCompleted, Data: completedData}})
+	return (v1.SSEFrame{Event: v1.EventItemCompleted, Data: completedData}).Bytes()
 }
 
 func (s *geminiToCanonicalStream) emitCompletion(finishReason string, um *usageMetadata) []byte {
@@ -333,7 +333,7 @@ func (s *geminiToCanonicalStream) completedFrame(status v1.Status, finish v1.Fin
 		IncompleteDetails: incomplete,
 	}
 	completedData, _ := json.Marshal(gen)
-	return marshalCanonFrames([]v1.SSEFrame{{Event: v1.EventGenerationCompleted, Data: completedData}})
+	return (v1.SSEFrame{Event: v1.EventGenerationCompleted, Data: completedData}).Bytes()
 }
 
 // ---- shared helpers ----
@@ -347,17 +347,5 @@ func geminiSSEBytes(v any) ([]byte, error) {
 }
 
 func geminiSSEBytesRaw(data []byte) []byte {
-	var sb strings.Builder
-	sb.WriteString("data: ")
-	sb.Write(data)
-	sb.WriteString("\n\n")
-	return []byte(sb.String())
-}
-
-func marshalCanonFrames(frames []v1.SSEFrame) []byte {
-	var buf []byte
-	for _, f := range frames {
-		buf = append(buf, f.Bytes()...)
-	}
-	return buf
+	return (v1.SSEFrame{Data: data}).Bytes()
 }

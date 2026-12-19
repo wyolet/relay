@@ -142,7 +142,6 @@ More in [Architecture](https://docs.wyolet.com/concepts/architecture).
 
 | Feature | Docs |
 |---|---|
-| Async batch API `/v1/batches`: submit, poll, fetch results, cancel; items go through the same policy, rate-limit and key-pool path as realtime traffic | [Batch](https://docs.wyolet.com/batch) |
 | Claude Code gateway: `/claude-code` prefix, model discovery, token counting | [Claude Code](https://docs.wyolet.com/claude-code) |
 | Codex CLI gateway (`/codex`) and OpenCode gateway (`/opencode`) | [Codex](https://docs.wyolet.com/codex) · [OpenCode](https://docs.wyolet.com/opencode) |
 | Go SDK with proxy, telemetry and direct modes | [Go SDK](https://docs.wyolet.com/go-sdk) |
@@ -170,7 +169,6 @@ More in [Architecture](https://docs.wyolet.com/concepts/architecture).
 |---|---|---|
 | server | `github.com/wyolet/relay` | the `relay` binary and its tools |
 | [SDK](sdk/README.md) | `github.com/wyolet/relay/sdk` | Go client, canonical protocol, vendor translators, embedded catalog with cost lookup |
-| [jobq](jobq/README.md) | `github.com/wyolet/relay/jobq` | Postgres-backed durable job queue |
 | [auth](auth/README.md) | `github.com/wyolet/relay/auth` | authentication and authorization primitives: OIDC, SCIM, RBAC, sessions, signed tokens |
 | [secret](secret/README.md) | `github.com/wyolet/relay/secret` | secret references, sealed format, per-scope key ring |
 

@@ -18,6 +18,7 @@ import (
 // of that binary. S3 credentials are secret.Refs resolved through the shared
 // registry; the CH DSN comes from boot (chBoot), not the settings row.
 func payloadSinkBuilder(resolver *secret.Registry, chBoot payloadCHBoot) payloadlog.SinkBuilder {
+	var builder chpayload.Builder
 	return func(ctx context.Context, cfg settings.PayloadLogging) (payloadlog.Sink, error) {
 		switch cfg.Backend {
 		case "s3":
@@ -26,7 +27,7 @@ func payloadSinkBuilder(resolver *secret.Registry, chBoot payloadCHBoot) payload
 			if chBoot.DSN == "" {
 				return nil, fmt.Errorf("payloadlog: clickhouse backend selected but no CH DSN configured (set RELAY_CH_DSN)")
 			}
-			return chpayload.New(chBoot.config(cfg))
+			return builder.Build(chBoot.config(cfg))
 		default: // "file"
 			path := cfg.File.Path
 			if path == "" {

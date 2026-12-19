@@ -27,7 +27,7 @@ type Context struct {
 	// Identity (immutable after construction).
 
 	RequestID string
-	Source    string // runner label: "pipeline" | "proxy" | "ws" | "batch"
+	Source    string // runner label: "pipeline" | "proxy" | "ws"
 
 	// Timing carries the per-request checkpoints. Timing.Start is the
 	// absolute anchor (set at construction); the runner stamps the
@@ -186,6 +186,10 @@ type Context struct {
 	// is skipped (a streamed request pre-fills the collected set) can still
 	// read the outcome. 0 until stamped.
 	ResponseStatus int
+
+	// DeliveryFailure records a failure serving an accepted response. The handler
+	// sets it before closing the body. ResponseStatus remains the provider status.
+	DeliveryFailure *PostFlightEvent
 
 	// Translator is the per-request vendor adapter, set by the runner
 	// when routing decides the upstream. Observers that want a

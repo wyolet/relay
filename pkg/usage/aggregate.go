@@ -7,6 +7,39 @@ import (
 	"time"
 )
 
+// measurements accumulates the same counters for a whole group or one
+// bucket of its time series. Time bounds and labels belong to the caller.
+type measurements struct {
+	count            int64
+	errs             errorCounts
+	tokens           map[string]int64
+	latencies, ttfts []int64
+	cost, unpriced   int64
+	distinct         distinctValues
+}
+
+func (m *measurements) add(ev *Event, distinct string) {
+	if m.count == 0 {
+		m.tokens = map[string]int64{}
+		m.distinct = newDistinctValues(distinct)
+	}
+	m.count++
+	m.distinct.add(*ev, distinct)
+	m.errs.add(ev.Status)
+	for k, v := range ev.Tokens {
+		m.tokens[k] += v
+	}
+	m.latencies = append(m.latencies, ev.DurationMs)
+	if ttft, ok := ttftUs(*ev); ok {
+		m.ttfts = append(m.ttfts, ttft)
+	}
+	if ev.CostNanos != nil {
+		m.cost += *ev.CostNanos
+	} else {
+		m.unpriced++
+	}
+}
+
 // Summarize groups the (already-filtered) events by groupBy and builds
 // per-group totals + latency percentiles, sorted by request count desc.
 // LogOnly events (pre-upstream rejections) are skipped — they belong to
@@ -29,14 +62,8 @@ func SummarizeWithDistinct(events []Event, groupBy, distinct string, refusals bo
 	}
 
 	type bucket struct {
-		count          int64
-		errs           errorCounts
-		tokens         map[string]int64
-		latencies      []int64
-		ttfts          []int64
-		first, last    time.Time
-		cost, unpriced int64
-		distinct       distinctValues
+		measurements
+		first, last time.Time
 	}
 	groups := map[string]*bucket{}
 	var labels LatestLabels
@@ -50,24 +77,10 @@ func SummarizeWithDistinct(events []Event, groupBy, distinct string, refusals bo
 		labels.addEvent(groupBy, key, ev)
 		b, ok := groups[key]
 		if !ok {
-			b = &bucket{tokens: map[string]int64{}, first: ev.Timestamp, last: ev.Timestamp, distinct: newDistinctValues(distinct)}
+			b = &bucket{first: ev.Timestamp, last: ev.Timestamp}
 			groups[key] = b
 		}
-		b.count++
-		b.distinct.add(ev, distinct)
-		b.errs.add(ev.Status)
-		for k, v := range ev.Tokens {
-			b.tokens[k] += v
-		}
-		b.latencies = append(b.latencies, ev.DurationMs)
-		if ttft, ok := ttftUs(ev); ok {
-			b.ttfts = append(b.ttfts, ttft)
-		}
-		if ev.CostNanos != nil {
-			b.cost += *ev.CostNanos
-		} else {
-			b.unpriced++
-		}
+		b.add(&ev, distinct)
 		if ev.Timestamp.Before(b.first) {
 			b.first = ev.Timestamp
 		}
@@ -136,17 +149,8 @@ func BucketizeWithDistinct(events []Event, interval time.Duration, groupBy, dist
 		return TimeSeriesResult{}, fmt.Errorf("usage.Bucketize: interval must be >= 1s")
 	}
 
-	type point struct {
-		requests       int64
-		errs           errorCounts
-		tokens         map[string]int64
-		latencies      []int64
-		ttfts          []int64
-		cost, unpriced int64
-		distinct       distinctValues
-	}
 	// seriesKey -> bucketUnix -> point
-	series := map[string]map[int64]*point{}
+	series := map[string]map[int64]*measurements{}
 	totals := map[string]int64{}
 	var labels LatestLabels
 	from, to := time.Time{}, time.Time{}
@@ -159,31 +163,17 @@ func BucketizeWithDistinct(events []Event, interval time.Duration, groupBy, dist
 		labels.addEvent(groupBy, sk, ev)
 		buckets, ok := series[sk]
 		if !ok {
-			buckets = map[int64]*point{}
+			buckets = map[int64]*measurements{}
 			series[sk] = buckets
 		}
 		bu := ev.Timestamp.Unix() - (ev.Timestamp.Unix() % intervalSec)
 		p, ok := buckets[bu]
 		if !ok {
-			p = &point{tokens: map[string]int64{}, distinct: newDistinctValues(distinct)}
+			p = &measurements{}
 			buckets[bu] = p
 		}
-		p.requests++
-		p.distinct.add(ev, distinct)
+		p.add(&ev, distinct)
 		totals[sk]++
-		p.errs.add(ev.Status)
-		for k, v := range ev.Tokens {
-			p.tokens[k] += v
-		}
-		p.latencies = append(p.latencies, ev.DurationMs)
-		if ttft, ok := ttftUs(ev); ok {
-			p.ttfts = append(p.ttfts, ttft)
-		}
-		if ev.CostNanos != nil {
-			p.cost += *ev.CostNanos
-		} else {
-			p.unpriced++
-		}
 		if from.IsZero() || ev.Timestamp.Before(from) {
 			from = ev.Timestamp
 		}
@@ -205,7 +195,7 @@ func BucketizeWithDistinct(events []Event, interval time.Duration, groupBy, dist
 			p := buckets[bu]
 			points = append(points, TimeSeriesPoint{
 				Bucket:     time.Unix(bu, 0).UTC(),
-				Requests:   p.requests,
+				Requests:   p.count,
 				ErrorCount: p.errs.total,
 				Errors4xx:  p.errs.c4xx,
 				Errors5xx:  p.errs.c5xx,

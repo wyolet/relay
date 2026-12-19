@@ -3,10 +3,12 @@ package apply
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/wyolet/relay/app/account"
 	"github.com/wyolet/relay/app/hostkey"
 	"github.com/wyolet/relay/app/manifest"
+	"github.com/wyolet/relay/app/user"
 	"github.com/wyolet/relay/pkg/catalogkind/host"
 	"github.com/wyolet/relay/pkg/meta"
 )
@@ -123,5 +125,59 @@ func TestApplyRefusesAHostKeyOnAReservedEnvRef(t *testing.T) {
 			}
 			wantRefused(t, err, "HostKey", "env-key", hostkey.ErrReservedEnv)
 		})
+	}
+}
+
+func TestApplyStoredIdentityAndWriteState(t *testing.T) {
+	rows, hk := storedHostKeyRows(hostkey.ValueKindStored)
+	hk.Meta.Dirty = true
+	hk.Meta.UpdatedAt = time.Unix(100, 0)
+	u := &user.User{ID: meta.NewID(), Username: hk.Meta.Name, UpdatedAt: time.Unix(200, 0)}
+	rows.Users = []*user.User{u}
+	doc := &manifest.HostKeyDTO{APIVersion: manifest.APIVersion, Kind: "HostKey"}
+	doc.Metadata.Name = hk.Meta.Name
+	doc.Metadata.ID = meta.NewID()
+	doc.Metadata.DisplayName = "Renamed"
+	doc.Spec = manifest.HostKeySpec{HostID: "acme-api", Account: "acme-org", ValueFrom: manifest.HostKeyValueFrom{Kind: "stored"}}
+	b := &builder{opts: Options{Stores: &Stores{}}, rows: rows, idx: newIndex(rows)}
+	if err := b.run(t.Context(), []manifest.Document{{HostKey: doc}}); err != nil {
+		t.Fatal(err)
+	}
+	e := entryFor(t, b, "HostKey", hk.Meta.Name)
+	if e.ID != hk.Meta.ID || e.IDMismatch != doc.Metadata.ID || e.Action != ActionSkipDirty {
+		t.Fatalf("host key plan = %+v", e)
+	}
+	states := rowStates(rows)
+	if got := states["HostKey"][hk.Meta.Name]; got != (rowState{present: true, dirty: true, updatedAt: hk.Meta.UpdatedAt}) {
+		t.Fatalf("host key state = %+v", got)
+	}
+	if got := states["User"][u.Username]; got != (rowState{present: true, updatedAt: u.UpdatedAt}) || b.idx.Users[u.Username] != u.ID {
+		t.Fatalf("user state = %+v, ID = %q", got, b.idx.Users[u.Username])
+	}
+}
+
+func TestExportNamesPreserveDistinctIDs(t *testing.T) {
+	rows := &Rows{
+		Hosts: []*host.Host{
+			{Meta: meta.Metadata{ID: "first", Name: "shared"}},
+			{Meta: meta.Metadata{ID: "second", Name: "shared"}},
+		},
+		Users: []*user.User{{ID: "u", Username: "alice"}},
+	}
+	idx := newIndex(rows)
+	rev := rows.ReverseResolver()
+	for _, id := range []string{"first", "second"} {
+		if name, ok := rev.HostName(id); !ok || name != "shared" {
+			t.Fatalf("HostName(%s) = %q, %v", id, name, ok)
+		}
+	}
+	if id, ok := idx.HostID("shared"); !ok || id != "second" {
+		t.Fatalf("HostID = %q, %v", id, ok)
+	}
+	if name, ok := rev.Username("u"); !ok || name != "alice" {
+		t.Fatalf("Username = %q, %v", name, ok)
+	}
+	if id, ok := idx.UserID("alice"); !ok || id != "u" {
+		t.Fatalf("UserID = %q, %v", id, ok)
 	}
 }

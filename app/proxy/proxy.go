@@ -14,8 +14,9 @@
 //     limits. Anonymous requests hold only inference-api-proxy-anonymous,
 //     keyed by client IP.
 //   - Same tee + detached post-flight pattern as app/pipeline: the
-//     post-flight goroutine commits the reservation and extracts
-//     tokens for usage logging. Never blocks the response.
+//     stream session observes decoded SSE as it arrives. Post-flight
+//     finishes observers and settles the reservation. Non-SSE responses
+//     and requests without stream observers keep the buffered path.
 //
 // The package is HTTP-aware only at the upstream-call boundary (one
 // outbound http.Request). The inbound *http.Request is consumed by the
@@ -33,7 +34,6 @@ import (
 	"net/http"
 	"net/http/httptrace"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"time"
 
@@ -46,46 +46,15 @@ import (
 	"github.com/wyolet/relay/pkg/metrics"
 	pkgratelimit "github.com/wyolet/relay/pkg/ratelimit"
 	sdkusage "github.com/wyolet/relay/sdk/usage"
-	v1 "github.com/wyolet/relay/sdk/v1"
 )
 
 // TokenExtractor extracts upstream usage from a response body. The
 // inference handler picks the right extractor by inbound endpoint
 // (OpenAI shape for /v1/chat/completions, Anthropic shape for
 // /v1/messages) and passes it in.
-type TokenExtractor interface {
-	ExtractTokens(body []byte) sdkusage.Tokens
-}
+type TokenExtractor = lifecycle.TokenExtractor
 
-// ResponseSummarizer is the optional capability of a TokenExtractor that reads a response's canonical Summary, which then serves both the commit and the usage hook. false means it has no translator for the body.
-type ResponseSummarizer interface {
-	SummarizeResponse(body []byte) (v1.Summary, bool)
-}
-
-// chargedTokens returns the tokens the commit charges: the Summary's, decoded once and shared with the usage hook. A Summary without tokens (a stream that ended on an error event or before its terminal frame) can sit beside usage the upstream did report; those tokens were served, so ExtractTokens is asked for them.
-func chargedTokens(lc *lifecycle.Context, e TokenExtractor, body []byte) sdkusage.Tokens {
-	var tokens sdkusage.Tokens
-	if sum, ok := responseSummary(lc, e, body); ok {
-		tokens = sum.Tokens
-	}
-	if len(tokens) == 0 && e != nil {
-		tokens = e.ExtractTokens(body)
-	}
-	return tokens
-}
-
-// responseSummary returns the Summary e reads from body, recorded on lc so the usage hook does not decode the body again.
-func responseSummary(lc *lifecycle.Context, e TokenExtractor, body []byte) (v1.Summary, bool) {
-	rs, ok := e.(ResponseSummarizer)
-	if !ok {
-		return v1.Summary{}, false
-	}
-	s, ok := rs.SummarizeResponse(body)
-	if ok {
-		lc.SetResponseSummary(s)
-	}
-	return s, ok
-}
+type ResponseSummarizer = lifecycle.ResponseSummarizer
 
 // Request is the pre-resolved input to Run.
 type Request struct {
@@ -128,8 +97,9 @@ type Request struct {
 	// Pricing prices the tokens settled against budgets; nil when the request routed to no priced binding.
 	Pricing *pricing.Pricing
 
-	// Extractor parses the upstream response body for usage logging.
-	// nil disables extraction (post-flight still commits the reservation).
+	// Extractor reads buffered responses and recovers reported usage when
+	// a stream ends without a completion. Streams use Lifecycle.Translator
+	// for the canonical summary.
 	Extractor TokenExtractor
 
 	// ModelName is for logging only — proxy mode does not consult the
@@ -229,7 +199,7 @@ func (p *Pipeline) Run(ctx context.Context, req *Request) (res *Result, err erro
 					reservation.Release()
 				}
 			}
-			go p.fireFailure(req, err)
+			p.Lifecycle.PostFlight(func() { p.fireFailure(req, err) })
 		}
 	}()
 
@@ -274,34 +244,32 @@ func (p *Pipeline) Run(ctx context.Context, req *Request) (res *Result, err erro
 		return nil, fmt.Errorf("proxy: upstream call: %w", err)
 	}
 
-	// Tee for post-flight token extraction. Same pattern as pipeline:
-	// io.TeeReader copies bytes to a collector as the caller reads. The
-	// first-byte reader stamps the upstream TTFT + response-end marks.
-	var collected bytes.Buffer
-	tee := io.TeeReader(resp.Body, &collected)
-	if req.Lifecycle != nil {
-		req.Lifecycle.Streamed = strings.Contains(
-			strings.ToLower(resp.Header.Get("Content-Type")), "event-stream")
-	}
-	pfTriggered := &sync.Once{}
 	status := resp.StatusCode
-	// The tee'd copy arrives however the upstream compressed it — the
-	// proxy forwards Accept-Encoding verbatim, so unlike the pipeline
-	// path nothing decompressed it. Post-flight decodes by this value.
-	respEncoding := resp.Header.Get("Content-Encoding")
-
-	body := &postFlightReadCloser{
-		Reader: req.Lifecycle.FirstByteReader(tee),
-		closer: func() error {
-			pfTriggered.Do(func() {
-				// End = response closed. Stamped here, not in the post-flight
-				// goroutine — see pipeline.makeResult for the rationale.
-				req.Lifecycle.MarkEnd()
-				go p.runPostFlight(req, reservation, collected.Bytes(), status, respEncoding, refusing)
-			})
-			return resp.Body.Close()
-		},
+	encoding := strings.Join(resp.Header.Values("Content-Encoding"), ",")
+	var collected bytes.Buffer
+	var dst io.Writer = &collected
+	var observer *contentcoding.Observer
+	if lc := req.Lifecycle; lc != nil {
+		lc.Streamed = strings.Contains(strings.ToLower(resp.Header.Get("Content-Type")), "event-stream")
+		lc.ResponseStatus = status
+		// Non-SSE and hook-only deployments need the buffered event. Production
+		// registers stream factories and supplies the endpoint translator.
+		if lc.Streamed && p.Lifecycle != nil {
+			if sess := p.Lifecycle.NewStreamSession(lc); sess != nil {
+				sess.Fallback = req.Extractor
+				lc.SetStreamSession(sess)
+				observer = contentcoding.NewObserver(sess, encoding)
+				dst = observer
+			}
+		}
 	}
+	tee := io.TeeReader(resp.Body, dst)
+	body := req.Lifecycle.ResponseBody(tee, func() error {
+		p.Lifecycle.PostFlight(func() {
+			p.runPostFlight(req, reservation, collected.Bytes(), status, encoding, refusing, observer)
+		})
+		return resp.Body.Close()
+	})
 
 	return &Result{
 		Status:  resp.StatusCode,
@@ -311,7 +279,7 @@ func (p *Pipeline) Run(ctx context.Context, req *Request) (res *Result, err erro
 	}, nil
 }
 
-func (p *Pipeline) runPostFlight(req *Request, res limits.Reservation, body []byte, status int, encoding string, refusing RefusingBody) {
+func (p *Pipeline) runPostFlight(req *Request, res limits.Reservation, body []byte, status int, encoding string, refusing RefusingBody, observer *contentcoding.Observer) {
 	// post_flight_seconds spans this whole goroutine — extraction, observer
 	// fan-out, and the commit RTT below — not just the Finalize fan-out.
 	pfStart := time.Now()
@@ -320,12 +288,24 @@ func (p *Pipeline) runPostFlight(req *Request, res limits.Reservation, body []by
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	// Decode ONCE, before every consumer: the extractor would otherwise
-	// parse compressed bytes (silent zero tokens on br/zstd upstreams) and
-	// payload capture would store — and worse, MaxBytes-clip — compressed
-	// data, leaving records permanently undecodable. Decode failure keeps
-	// the raw bytes: a garbled capture beats no capture.
-	if len(body) > 0 {
+	ev := &lifecycle.PostFlightEvent{Status: status}
+	if refusing != nil {
+		if refused := refusing.Refusal(); refused != nil {
+			ev.ErrorKind, ev.ErrorMessage = refused.Kind, refused.Error()
+		}
+	}
+	if observer != nil {
+		// Join before touching the session. Unsupported or damaged streams
+		// retain only frames decoded so far, never an unbounded raw replay.
+		if err := observer.Close(); err != nil && p.Logger != nil {
+			level := slog.LevelWarn
+			if failure := req.Lifecycle.DeliveryFailure; failure != nil && failure.ErrorKind == "client_canceled" {
+				level = slog.LevelDebug
+			}
+			p.Logger.Log(ctx, level, "proxy: incomplete stream observation", "err", err, "content_encoding", encoding)
+		}
+		req.Lifecycle.StreamSession().Finish()
+	} else if len(body) > 0 {
 		if decoded, err := contentcoding.Decode(body, encoding); err == nil {
 			body = decoded
 		} else if p.Logger != nil {
@@ -346,18 +326,11 @@ func (p *Pipeline) runPostFlight(req *Request, res limits.Reservation, body []by
 		)
 	}
 
-	tokens := chargedTokens(req.Lifecycle, req.Extractor, body)
+	tokens := lifecycle.ChargedTokens(req.Lifecycle, req.Extractor, body)
 
 	// Finalize before the commit: usage/payload hooks need the response body.
 	// lc carries persistent identity; the event carries this-request's outcome.
-	ev := &lifecycle.PostFlightEvent{Status: status, ResponseBody: body}
-	var refused *BodyError
-	if refusing != nil {
-		refused = refusing.Refusal()
-	}
-	if refused != nil {
-		ev.ErrorKind, ev.ErrorMessage = refused.Kind, refused.Error()
-	}
+	ev.ResponseBody = body
 	if p.Lifecycle != nil && req.Lifecycle != nil {
 		p.Lifecycle.Finalize(ctx, req.Lifecycle, ev)
 	}
@@ -386,7 +359,9 @@ func costNanos(pr *pricing.Pricing, lc *lifecycle.Context, tokens sdkusage.Token
 		return 0
 	}
 	tier := ""
-	if s, ok := lc.ResponseSummary(); ok {
+	if s, ok := lc.StreamSummary(); ok {
+		tier = s.ServiceTier
+	} else if s, ok := lc.ResponseSummary(); ok {
 		tier = s.ServiceTier
 	}
 	n, _, ok := pr.CostNanosForServiceTier(tokens, tier)
@@ -443,16 +418,4 @@ func classifyFailure(err error) (kind string, status int) {
 		// Build-request or upstream Do() failure (network, DNS, TLS).
 		return "upstream_error", 0
 	}
-}
-
-type postFlightReadCloser struct {
-	io.Reader
-	closer func() error
-}
-
-func (r *postFlightReadCloser) Close() error {
-	if r.closer != nil {
-		return r.closer()
-	}
-	return nil
 }

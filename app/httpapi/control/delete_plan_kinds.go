@@ -6,26 +6,8 @@ import (
 
 	"github.com/wyolet/relay/app/account"
 	"github.com/wyolet/relay/app/authz"
-	"github.com/wyolet/relay/app/budget"
-	appcatalog "github.com/wyolet/relay/app/catalog"
-	"github.com/wyolet/relay/app/group"
-	"github.com/wyolet/relay/app/hostkey"
-	"github.com/wyolet/relay/app/key"
 	"github.com/wyolet/relay/app/overlay"
-	"github.com/wyolet/relay/app/pool"
-	"github.com/wyolet/relay/app/project"
-	"github.com/wyolet/relay/app/role"
-	"github.com/wyolet/relay/app/rolebinding"
-	"github.com/wyolet/relay/app/serviceaccount"
 	"github.com/wyolet/relay/app/share"
-	"github.com/wyolet/relay/app/team"
-	"github.com/wyolet/relay/pkg/catalogkind/binding"
-	"github.com/wyolet/relay/pkg/catalogkind/host"
-	"github.com/wyolet/relay/pkg/catalogkind/model"
-	"github.com/wyolet/relay/pkg/catalogkind/policy"
-	"github.com/wyolet/relay/pkg/catalogkind/pricing"
-	"github.com/wyolet/relay/pkg/catalogkind/provider"
-	"github.com/wyolet/relay/pkg/catalogkind/ratelimit"
 	"github.com/wyolet/relay/pkg/meta"
 )
 
@@ -41,26 +23,26 @@ type planKind struct {
 	remove    func(ctx context.Context, d Deps, id string) error
 }
 
-func planKindOf[T any](store func(*appcatalog.Stores) entityStore[T], metaOf func(*T) *meta.Metadata, checks func(Deps) kindChecks[T], remove func(Deps, string) func(context.Context) error) planKind {
+func (r resource[T]) plan(remove func(Deps, string) func(context.Context) error) planKind {
 	return planKind{
 		read: func(ctx context.Context, d Deps, id string) (*meta.Metadata, any, error) {
-			v, err := store(d.Stores).Get(ctx, id)
+			v, err := r.store(d.Stores).Get(ctx, id)
 			if err != nil || v == nil {
 				return nil, nil, err
 			}
-			return metaOf(v), v, nil
+			return r.metaOf(v), v, nil
 		},
 		mayDelete: func(ctx context.Context, d Deps, m *meta.Metadata, row any) error {
-			return mayDeleteRow(ctx, checks(d), m, row.(*T))
+			return mayDeleteRow(ctx, r.checks(d), m, row.(*T))
 		},
 		mayUpdate: func(ctx context.Context, d Deps, m *meta.Metadata) error {
-			return checks(d).mayUpdate(ctx, m.ID, m)
+			return r.checks(d).mayUpdate(ctx, m.ID, m)
 		},
 		remove: func(ctx context.Context, d Deps, id string) error {
 			if remove != nil {
 				return remove(d, id)(ctx)
 			}
-			return store(d.Stores).Delete(ctx, id)
+			return r.store(d.Stores).Delete(ctx, id)
 		},
 	}
 }
@@ -91,50 +73,26 @@ func removeAccount(d Deps, id string) func(context.Context) error {
 
 // planKinds are the kinds a delete plan takes along or edits, by API singular.
 var planKinds = map[string]planKind{
-	"key": planKindOf(func(s *appcatalog.Stores) entityStore[key.Key] { return s.Key },
-		func(v *key.Key) *meta.Metadata { return &v.Meta }, keyChecks, nil),
-	"role-binding": planKindOf(func(s *appcatalog.Stores) entityStore[rolebinding.RoleBinding] { return s.RoleBinding },
-		func(v *rolebinding.RoleBinding) *meta.Metadata { return &v.Meta }, roleBindingChecks,
-		throughDirectory(func(k directoryKinds) func(context.Context, string) error { return k.roleBindings.Delete })),
-	"pool": planKindOf(func(s *appcatalog.Stores) entityStore[pool.Pool] { return s.Pool },
-		func(v *pool.Pool) *meta.Metadata { return &v.Meta }, poolChecks, nil),
-	"account": planKindOf(func(s *appcatalog.Stores) entityStore[account.Account] { return s.Account },
-		func(v *account.Account) *meta.Metadata { return &v.Meta }, accountChecks, removeAccount),
-	"host-key": planKindOf(func(s *appcatalog.Stores) entityStore[hostkey.HostKey] { return s.HostKey },
-		func(v *hostkey.HostKey) *meta.Metadata { return &v.Meta }, hostKeyChecks, nil),
-	"service-account": planKindOf(func(s *appcatalog.Stores) entityStore[serviceaccount.ServiceAccount] { return s.ServiceAccount },
-		func(v *serviceaccount.ServiceAccount) *meta.Metadata { return &v.Meta }, serviceAccountChecks,
-		throughDirectory(func(k directoryKinds) func(context.Context, string) error { return k.serviceAccounts.Delete })),
-	"project": planKindOf(func(s *appcatalog.Stores) entityStore[project.Project] { return s.Project },
-		func(v *project.Project) *meta.Metadata { return &v.Meta }, projectChecks,
-		throughDirectory(func(k directoryKinds) func(context.Context, string) error { return k.projects.Delete })),
-	"team": planKindOf(func(s *appcatalog.Stores) entityStore[team.Team] { return s.Team },
-		func(v *team.Team) *meta.Metadata { return &v.Meta }, teamChecks,
-		throughDirectory(func(k directoryKinds) func(context.Context, string) error { return k.teams.Delete })),
-	"policy": planKindOf(func(s *appcatalog.Stores) entityStore[policy.Policy] { return s.Policy },
-		func(v *policy.Policy) *meta.Metadata { return &v.Meta }, policyChecks, nil),
-	"budget": planKindOf(func(s *appcatalog.Stores) entityStore[budget.Budget] { return s.Budget },
-		func(v *budget.Budget) *meta.Metadata { return &v.Meta }, budgetChecks, nil),
-	"rate-limit": planKindOf(func(s *appcatalog.Stores) entityStore[ratelimit.RateLimit] { return s.RateLimit },
-		func(v *ratelimit.RateLimit) *meta.Metadata { return &v.Meta }, rateLimitChecks, nil),
-	"host-binding": planKindOf(func(s *appcatalog.Stores) entityStore[binding.Binding] { return s.Binding },
-		func(v *binding.Binding) *meta.Metadata { return &v.Meta }, bindingChecks, nil),
-	"pricing": planKindOf(func(s *appcatalog.Stores) entityStore[pricing.Pricing] { return s.Pricing },
-		func(v *pricing.Pricing) *meta.Metadata { return &v.Meta }, pricingChecks, nil),
-	"model": planKindOf(func(s *appcatalog.Stores) entityStore[model.Model] { return s.Model },
-		func(v *model.Model) *meta.Metadata { return &v.Meta }, modelChecks, nil),
-	"provider": planKindOf(func(s *appcatalog.Stores) entityStore[provider.Provider] { return s.Provider },
-		func(v *provider.Provider) *meta.Metadata { return &v.Meta }, providerChecks, nil),
-	"host": planKindOf(func(s *appcatalog.Stores) entityStore[host.Host] { return s.Host },
-		func(v *host.Host) *meta.Metadata { return &v.Meta }, hostChecks, nil),
-	"group": planKindOf(func(s *appcatalog.Stores) entityStore[group.Group] { return s.Group },
-		func(v *group.Group) *meta.Metadata { return &v.Meta }, groupChecks,
-		throughDirectory(func(k directoryKinds) func(context.Context, string) error { return k.groups.Delete })),
-	"role": planKindOf(func(s *appcatalog.Stores) entityStore[role.Role] { return s.Role },
-		func(v *role.Role) *meta.Metadata { return &v.Meta }, roleChecks,
-		throughDirectory(func(k directoryKinds) func(context.Context, string) error { return k.roles.Delete })),
-	"overlay": overlayPlanKind,
-	"user":    userPlanKind,
+	"key":             keyResource.plan(nil),
+	"role-binding":    roleBindingResource.plan(throughDirectory(func(k directoryKinds) func(context.Context, string) error { return k.roleBindings.Delete })),
+	"pool":            poolResource.plan(nil),
+	"account":         accountResource.plan(removeAccount),
+	"host-key":        hostKeyResource.plan(nil),
+	"service-account": serviceAccountResource.plan(throughDirectory(func(k directoryKinds) func(context.Context, string) error { return k.serviceAccounts.Delete })),
+	"project":         projectResource.plan(throughDirectory(func(k directoryKinds) func(context.Context, string) error { return k.projects.Delete })),
+	"team":            teamResource.plan(throughDirectory(func(k directoryKinds) func(context.Context, string) error { return k.teams.Delete })),
+	"policy":          policyResource.plan(nil),
+	"budget":          budgetResource.plan(nil),
+	"rate-limit":      rateLimitResource.plan(nil),
+	"host-binding":    bindingResource.plan(nil),
+	"pricing":         pricingResource.plan(nil),
+	"model":           modelResource.plan(nil),
+	"provider":        providerResource.plan(nil),
+	"host":            hostResource.plan(nil),
+	"group":           groupResource.plan(throughDirectory(func(k directoryKinds) func(context.Context, string) error { return k.groups.Delete })),
+	"role":            roleResource.plan(throughDirectory(func(k directoryKinds) func(context.Context, string) error { return k.roles.Delete })),
+	"overlay":         overlayPlanKind,
+	"user":            userPlanKind,
 }
 
 // overlayPlanKind reads a model's overlay as a row of its own, named and owned as its model, versioned by its last write.

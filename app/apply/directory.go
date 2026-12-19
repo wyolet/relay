@@ -47,6 +47,12 @@ func newDirectory(opts Options) (*directory.Directory, error) {
 	})
 }
 
+func planDirectory[D, T any](ctx context.Context, b *builder, toRow func(*T) (any, error), k kindWiring[D, T]) error {
+	k.Upsert = throughDirectory(b, toRow)
+	k.Delete = deleteThroughDirectory(b, k.Kind)
+	return planKind(ctx, b, k)
+}
+
 // throughDirectory is a kind's Upsert: the relay row converted to the directory's and written as the caller in ctx.
 func throughDirectory[T any](b *builder, toRow func(*T) (any, error)) func(context.Context, *T) error {
 	return func(ctx context.Context, row *T) error {

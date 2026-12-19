@@ -2,6 +2,7 @@ package usagetest
 
 import (
 	"testing"
+	"time"
 
 	"github.com/wyolet/relay/pkg/usage"
 )
@@ -151,4 +152,53 @@ func runEvents(t *testing.T, r usage.Reader) {
 		}
 		assertEqual(t, "refusal and status", [2]any{events[0].Refusal, events[0].Status}, [2]any{"no_capacity", 429})
 	})
+}
+
+// Project and bearer grants overlap on r01/r02. The bearer also adds r03,
+// the principal adds r06/r11, and the status filter removes r00. Log
+// listings retain r11 but usage aggregates exclude that refusal.
+func runScopedReads(t *testing.T, r usage.Reader) {
+	ctx := t.Context()
+	q := Window()
+	q.ScopeProjectID = []string{"project-a"}
+	q.ScopeRelayKeyHash = []string{"hash-a"}
+	q.ScopePrincipalID = []string{"principal-a"}
+	q.Status = []int{200, 429}
+	events, err := r.Events(ctx, q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for _, e := range events {
+		ids = append(ids, e.RequestID)
+	}
+	assertEqual(t, "visible events", ids, []string{"r11", "r06", "r03", "r02", "r01"})
+	n, err := r.Count(ctx, q, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertEqual(t, "visible count", n, int64(5))
+	summary, err := r.Summary(ctx, usage.SummaryQuery{EventQuery: q, GroupBy: usage.GroupByNone, Distinct: "host_id"})
+	if err != nil || len(summary.Rows) != 1 {
+		t.Fatalf("summary: %+v (%v)", summary, err)
+	}
+	total := summary.Rows[0]
+	assertEqual(t, "served", total.Requests, int64(4))
+	assertEqual(t, "distinct hosts", total.Distinct, new(int64(2)))
+	assertEqual(t, "input tokens", total.Tokens["input"], int64(60))
+	series, err := r.TimeSeries(ctx, usage.TimeSeriesQuery{EventQuery: q, Interval: time.Hour, Distinct: "host_id"})
+	if err != nil || len(series.Rows) != 1 || len(series.Rows[0].Points) != 2 {
+		t.Fatalf("series: %+v (%v)", series, err)
+	}
+	points := series.Rows[0].Points
+	for i, want := range []int64{2, 1} {
+		assertEqual(t, "distinct hosts in bucket", points[i].Distinct, new(want))
+	}
+	assertEqual(t, "first bucket cache", points[0].Tokens["cache_read"], int64(7))
+	assertEqual(t, "second bucket cache", points[1].Tokens["cache_read"], int64(0))
+	facets, err := r.Facet(ctx, usage.FacetQuery{EventQuery: q, Dim: "host_id"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertEqual(t, "visible hosts", facets, []usage.FacetValue{fv("hid-1", "host-new", 3), fv("hid-2", "host-b", 1)})
 }

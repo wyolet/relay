@@ -11,7 +11,7 @@ import (
 	"github.com/wyolet/relay/app/audit"
 	"github.com/wyolet/relay/app/authz"
 	appcatalog "github.com/wyolet/relay/app/catalog"
-	"github.com/wyolet/relay/app/key"
+
 	"github.com/wyolet/relay/app/pool"
 	"github.com/wyolet/relay/app/pseudo"
 	"github.com/wyolet/relay/pkg/catalogkind/policy"
@@ -23,7 +23,7 @@ func (w *pseudoWrite) write(ctx context.Context, tx *appcatalog.Stores, r pseudo
 	case pseudo.OpUpdate:
 		return w.update(ctx, tx, r)
 	case pseudo.OpDelete:
-		return w.remove(ctx, tx, r)
+		return w.removeRow(ctx, w.d.boundTo(tx), r)
 	}
 	return w.create(ctx, tx, r)
 }
@@ -36,9 +36,9 @@ func (w *pseudoWrite) update(ctx context.Context, tx *appcatalog.Stores, r pseud
 	case *pseudo.AccountPolicy:
 		return w.setPolicyStep(ctx, d, v)
 	case *policy.Policy:
-		fields, err = updateStep(ctx, d.Stores.Policy, policyChecks(d), func(p *policy.Policy) *meta.Metadata { return &p.Meta }, v)
+		fields, err = policyResource.updateStep(ctx, d, v)
 	case *pool.Pool:
-		fields, err = updateStep(ctx, d.Stores.Pool, poolChecks(d), poolMeta, v)
+		fields, err = poolResource.updateStep(ctx, d, v)
 	default:
 		err = fmt.Errorf("no update for a %T row", r.Value)
 	}
@@ -49,44 +49,16 @@ func (w *pseudoWrite) update(ctx context.Context, tx *appcatalog.Stores, r pseud
 	return nil
 }
 
-func (w *pseudoWrite) remove(ctx context.Context, tx *appcatalog.Stores, r pseudo.Row) error {
-	d := w.d.boundTo(tx)
-	switch r.Value.(type) {
-	case *pool.Pool:
-		stored, err := storedRow(ctx, d.Stores.Pool, poolMeta, r)
-		if err != nil {
-			return err
-		}
-		dropped, err := checkDelete(ctx, poolChecks(d), d.refuseInUse, &stored.Meta, stored)
-		if err != nil {
-			return err
-		}
-		if err := d.Stores.Pool.Delete(ctx, stored.Meta.ID); err != nil {
-			return err
-		}
-		w.audit = append(w.audit, audit.Row{Action: "pools.delete", Resource: d.auditResource("pool", stored.Meta.ID, stored.Meta.Name, stored.Meta.Owner), Fields: []string{audit.AnyField}})
-		if dropped != nil {
-			w.audit = append(w.audit, dropped.rows...)
-		}
-		return nil
-	case *key.Key, *policy.Policy, *pseudo.Removal:
-		return w.removeRow(ctx, d, r)
-	}
-	return fmt.Errorf("no delete for a %T row", r.Value)
-}
-
-func poolMeta(p *pool.Pool) *meta.Metadata { return &p.Meta }
-
 // storedRow reads the stored row r's step changes, at the version r was read at: one written since answers meta.ErrStaleResourceVersion.
-func storedRow[T any](ctx context.Context, store entityStore[T], metaOf func(*T) *meta.Metadata, r pseudo.Row) (*T, error) {
-	v, err := store.Get(ctx, r.Meta.ID)
+func (res resource[T]) storedRow(ctx context.Context, d Deps, r pseudo.Row) (*T, error) {
+	v, err := res.store(d.Stores).Get(ctx, r.Meta.ID)
 	if err != nil {
 		return nil, err
 	}
 	if v == nil {
 		return nil, huma.Error404NotFound(fmt.Sprintf("%s with id %q not found", r.Kind, r.Meta.ID))
 	}
-	if r.Meta.ResourceVersion != "" && metaOf(v).ResourceVersion != r.Meta.ResourceVersion {
+	if r.Meta.ResourceVersion != "" && res.metaOf(v).ResourceVersion != r.Meta.ResourceVersion {
 		return nil, meta.ErrStaleResourceVersion
 	}
 	pseudo.Record(ctx, r.Meta.ID, v)
@@ -94,7 +66,8 @@ func storedRow[T any](ctx context.Context, store entityStore[T], metaOf func(*T)
 }
 
 // updateStep runs the update checks on v, which replaces the stored row of its id, and writes it; it returns the fields the update changed. A stored row written since v was read is the store's meta.ErrStaleResourceVersion.
-func updateStep[T any](ctx context.Context, store entityStore[T], checks kindChecks[T], metaOf func(*T) *meta.Metadata, v *T) ([]string, error) {
+func (res resource[T]) updateStep(ctx context.Context, d Deps, v *T) ([]string, error) {
+	store, checks, metaOf := res.store(d.Stores), res.checks(d), res.metaOf
 	m := metaOf(v)
 	existing, err := store.Get(ctx, m.ID)
 	if err != nil {

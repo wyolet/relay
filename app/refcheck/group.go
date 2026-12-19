@@ -4,10 +4,11 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 
+	"github.com/wyolet/relay/app/internal/relationship"
 	"github.com/wyolet/relay/app/rolebinding"
-	"github.com/wyolet/relay/pkg/meta"
 )
 
 // CodeInUse is the error code of a write refused because other rows still
@@ -21,29 +22,24 @@ const maxNamedBindings = 10
 // names the old one. Group subjects match by name, so the rename would
 // silently detach every such binding from the group's members.
 func (c Checker) GroupRename(ctx context.Context, oldName, newName string) error {
-	if oldName == newName {
+	if oldName == newName || c.Rows.RoleBindings == nil {
 		return nil
 	}
-	want := (&rolebinding.Subject{Kind: rolebinding.SubjectGroup, Name: oldName}).Key()
+	rbs, err := c.Rows.RoleBindings(ctx)
+	if err != nil {
+		return &Error{Status: http.StatusInternalServerError, Msg: err.Error(), Err: err}
+	}
+	matches := relationship.MatchesSubject(rolebinding.Subject{Kind: rolebinding.SubjectGroup, Name: oldName})
 	var named []string
 	total := 0
-	add := func(kind, id, name string, owner meta.Owner, subjects []rolebinding.Subject) {
-		if !namesSubject(subjects, want) {
-			return
+	for _, rb := range rbs {
+		if !slices.ContainsFunc(rb.Spec.Subjects, matches) {
+			continue
 		}
 		total++
 		// A binding the caller may not see still blocks, but is only counted.
-		if len(named) < maxNamedBindings && Visible(ctx, c.Authz, kind, id, owner) {
-			named = append(named, fmt.Sprintf("%s %q", kind, name))
-		}
-	}
-	if c.Rows.RoleBindings != nil {
-		rbs, err := c.Rows.RoleBindings(ctx)
-		if err != nil {
-			return &Error{Status: http.StatusInternalServerError, Msg: err.Error(), Err: err}
-		}
-		for _, rb := range rbs {
-			add("role-binding", rb.Meta.ID, rb.Meta.Name, rb.Meta.Owner, rb.Spec.Subjects)
+		if len(named) < maxNamedBindings && Visible(ctx, c.Authz, "role-binding", rb.Meta.ID, rb.Meta.Owner) {
+			named = append(named, fmt.Sprintf("role-binding %q", rb.Meta.Name))
 		}
 	}
 	if total == 0 {
@@ -66,13 +62,4 @@ func (c Checker) GroupRename(ctx context.Context, oldName, newName string) error
 		Msg: fmt.Sprintf("group %q is named by %d %s (%s); remove the group from them or point them at the new name first",
 			oldName, total, noun, list),
 	}
-}
-
-func namesSubject(subjects []rolebinding.Subject, key string) bool {
-	for i := range subjects {
-		if subjects[i].Key() == key {
-			return true
-		}
-	}
-	return false
 }
