@@ -10,6 +10,7 @@ import (
 
 	"github.com/wyolet/relay/app/audit"
 	"github.com/wyolet/relay/app/authz"
+	"github.com/wyolet/relay/app/internal/relationship"
 	"github.com/wyolet/relay/app/refcheck"
 	"github.com/wyolet/relay/app/rolebinding"
 	"github.com/wyolet/relay/app/settings"
@@ -39,7 +40,8 @@ type goneRows struct {
 }
 
 func (t detachTarget) gone() goneRows {
-	return goneRows{id: is(t.id), subject: t.isSubject, role: is(t.name)}
+	want := bindingSubject(t.kind, t.id, t.name)
+	return goneRows{id: is(t.id), subject: relationship.MatchesSubject(want), role: is(t.name)}
 }
 
 // editRefusal is why a referencing row cannot let go: "" when it can.
@@ -240,14 +242,12 @@ func failOrKeep(err error) error {
 	return err
 }
 
-// isSubject reports whether a role binding subject names t: a service
-// account by id, a group by name.
-func (t detachTarget) isSubject(s rolebinding.Subject) bool {
-	want := rolebinding.Subject{Kind: rolebinding.SubjectServiceAccount, ID: t.id}
-	if t.kind == "group" {
-		want = rolebinding.Subject{Kind: rolebinding.SubjectGroup, Name: t.name}
+// Groups are named by slug, service accounts by id.
+func bindingSubject(kind, id, name string) rolebinding.Subject {
+	if kind == "group" {
+		return rolebinding.Subject{Kind: rolebinding.SubjectGroup, Name: name}
 	}
-	return s.Key() == want.Key()
+	return rolebinding.Subject{Kind: rolebinding.SubjectServiceAccount, ID: id}
 }
 
 // clearMatching empties ref when match selects it.

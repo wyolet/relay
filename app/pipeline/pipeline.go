@@ -18,7 +18,6 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/wyolet/relay/app/keypool"
@@ -422,37 +421,24 @@ func (p *Pipeline) makeResult(req *Request, st *runState, resp *http.Response, c
 		return collected.Bytes(), 0
 	}
 
-	pfTriggered := &sync.Once{}
-	body := &postFlightReadCloser{
-		Reader: req.Lifecycle.FirstByteReader(read),
-		closer: func() error {
-			var err error
-			pfTriggered.Do(func() {
-				// End = response closed. Stamped here, not in the post-flight
-				// goroutine: bookkeeping time (rate-limit commits, observer
-				// fan-out) is relay_post_flight_seconds, never duration_ms /
-				// relay_overhead_seconds.
-				req.Lifecycle.MarkEnd()
-				if read.done {
-					body, frames := finish()
-					go p.runPostFlight(req, st, body, frames, requestBytes, status, read.eof)
-					err = resp.Body.Close()
-					call.release()
-					return
-				}
-				// The caller stopped early; the usage frame is usually still
-				// ahead in the response, so read the rest off the response path.
-				go func() {
-					complete := drainTail(read, call)
-					body, frames := finish()
-					_ = resp.Body.Close()
-					call.release()
-					p.runPostFlight(req, st, body, frames, requestBytes, status, complete)
-				}()
-			})
+	body := req.Lifecycle.ResponseBody(read, func() error {
+		if read.done {
+			data, frames := finish()
+			p.Lifecycle.PostFlight(func() { p.runPostFlight(req, st, data, frames, requestBytes, status, read.eof) })
+			err := resp.Body.Close()
+			call.release()
 			return err
-		},
-	}
+		}
+		// The caller stopped early. Drain the usage tail off the client path.
+		p.Lifecycle.PostFlight(func() {
+			complete := drainTail(read, call)
+			data, frames := finish()
+			_ = resp.Body.Close()
+			call.release()
+			p.runPostFlight(req, st, data, frames, requestBytes, status, complete)
+		})
+		return nil
+	})
 
 	return &Result{
 		Status:      status,
@@ -480,7 +466,7 @@ func (p *Pipeline) runPostFlight(
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 
-	tokens := chargedTokens(req.Lifecycle, st.adapter, body)
+	tokens := lifecycle.ChargedTokens(req.Lifecycle, st.adapter, body)
 	// A response cut short before its end may never have reported usage;
 	// the upstream still did the work, so the budgets are charged a floor
 	// rather than nothing. Usage records keep only what was reported.
@@ -496,10 +482,7 @@ func (p *Pipeline) runPostFlight(
 	// Finalize before the commits: usage/payload hooks need the response body.
 	// lc carries persistent identity; the event carries this-request's outcome.
 	if p.Lifecycle != nil && req.Lifecycle != nil {
-		p.Lifecycle.Finalize(ctx, req.Lifecycle, &lifecycle.PostFlightEvent{
-			Status:       status,
-			ResponseBody: body,
-		})
+		p.Lifecycle.Finalize(ctx, req.Lifecycle, &lifecycle.PostFlightEvent{Status: status, ResponseBody: body})
 	}
 
 	// Body consumed. Drop the reference so the buffered response is GC-eligible
@@ -529,40 +512,7 @@ type TranslatorProvider interface {
 	Translator() v1.Translator
 }
 
-// ResponseSummarizer is the optional capability of an Adapter that reads the canonical Summary of a buffered response, so post-flight decodes the body once for the rate-limit commit and usage alike. false means it has no translator for the body; the caller then uses ExtractTokens.
-type ResponseSummarizer interface {
-	SummarizeResponse(body []byte) (v1.Summary, bool)
-}
-
-// chargedTokens returns the tokens the rate-limit commit charges: the ones the stream session extracted incrementally, else the buffered body's Summary's, decoded once and shared with the usage hook. A Summary without tokens (a stream that ended on an error event or before its terminal frame) can sit beside usage the upstream did report; those tokens were served, so ExtractTokens is asked for them.
-func chargedTokens(lc *lifecycle.Context, a Adapter, body []byte) sdkusage.Tokens {
-	var tokens sdkusage.Tokens
-	if t, ok := lc.StreamTokens(); ok {
-		tokens = sdkusage.Tokens(t)
-	} else if sum, ok := responseSummary(lc, a, body); ok {
-		tokens = sum.Tokens
-	}
-	if len(tokens) == 0 && len(body) > 0 {
-		tokens = a.ExtractTokens(body)
-	}
-	return tokens
-}
-
-// responseSummary returns the buffered response's Summary: the one the handler recorded while translating it, else the one a decodes now, which is recorded on lc so the usage hook reuses it.
-func responseSummary(lc *lifecycle.Context, a Adapter, body []byte) (v1.Summary, bool) {
-	if s, ok := lc.ResponseSummary(); ok {
-		return s, true
-	}
-	rs, ok := a.(ResponseSummarizer)
-	if !ok {
-		return v1.Summary{}, false
-	}
-	s, ok := rs.SummarizeResponse(body)
-	if ok {
-		lc.SetResponseSummary(s)
-	}
-	return s, ok
-}
+type ResponseSummarizer = lifecycle.ResponseSummarizer
 
 // fireFailure emits a post-flight observer event for a request that
 // never produced a response body. Runs in its own goroutine (the caller
@@ -694,18 +644,6 @@ func classifyFailure(err error) (kind string, status int) {
 	default:
 		return "error", 0
 	}
-}
-
-type postFlightReadCloser struct {
-	io.Reader
-	closer func() error
-}
-
-func (r *postFlightReadCloser) Close() error {
-	if r.closer != nil {
-		return r.closer()
-	}
-	return nil
 }
 
 // RetryAfterHeader parses a Retry-After header. Exported for adapters.

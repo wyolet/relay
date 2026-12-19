@@ -117,7 +117,6 @@ func main() {
 	defer closeLimiter()
 	// Deferred after the limiter's close, so it runs first: queued settles land before a hybrid limiter's last sync and before the post-flight store closes.
 	settles, closeSettles := buildSettleQueue(cfg, postFlightKV)
-	defer closeSettles()
 	pl, lifecycleReg := buildPipeline(counting, selector, postFlight, cat, stores.HostKey, plans)
 	pl.Settles = settles
 	proxyPipeline := buildProxy(cfg, counting, lifecycleReg)
@@ -144,8 +143,10 @@ func main() {
 	defer payloadCtl.Close()
 
 	tokenCalibrator := buildTokenCalibrator(kvStore, postFlightKV, lifecycleReg)
-	stopLastUsed := buildLastUsed(listenerCtx, cfg, st, lifecycleReg)
+	// Keep collecting through the post-flight drain, then flush once on return.
+	stopLastUsed := buildLastUsed(bootCtx, cfg, st, lifecycleReg)
 	defer stopLastUsed()
+	defer closeSettles()
 	admission := registerAdmission(listenerCtx, cfg, lifecycleReg)
 	registerMetrics(lifecycleReg, usageCtl, payloadCtl)
 
@@ -188,7 +189,7 @@ func main() {
 	pprofSrv, pprofErr := startPprof(cfg)
 
 	exitCode = waitForStop(inferErr, ctrlErr, pprofErr)
-	shutdown(cfg, ctrlSrv, inferSrv, pprofSrv, cancelListener, batchQueue)
+	shutdown(cfg, ctrlSrv, inferSrv, pprofSrv, cancelListener, batchQueue, lifecycleReg)
 }
 
 func watchParsing(cat *appcatalog.Catalog) {

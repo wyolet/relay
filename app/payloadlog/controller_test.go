@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/wyolet/relay/app/internal/logsink"
 	"github.com/wyolet/relay/app/settings"
 	"github.com/wyolet/relay/app/settings/settingstest"
 )
@@ -169,11 +170,12 @@ func (s *failingSink) Write(r Record) error {
 }
 
 func TestReloadableSink(t *testing.T) {
+	wrap := func(s Sink) *logsink.Reloadable[Record] { return logsink.New[Record](testLogger(), "records", s) }
 	batch := []Record{rec("a"), rec("b"), rec("c"), rec("d")}
 
 	t.Run("delegates to a batch sink", func(t *testing.T) {
 		inner := openSink()
-		r := &reloadableSink{cur: inner}
+		r := wrap(inner)
 		if err := errors.Join(r.WriteBatch(batch), r.Write(rec("e"))); err != nil {
 			t.Fatal(err)
 		}
@@ -184,7 +186,7 @@ func TestReloadableSink(t *testing.T) {
 
 	t.Run("loops Write for a sink without batches", func(t *testing.T) {
 		inner := openSink()
-		if err := (&reloadableSink{cur: writeOnly{inner}}).WriteBatch(batch); err != nil {
+		if err := wrap(writeOnly{inner}).WriteBatch(batch); err != nil {
 			t.Fatal(err)
 		}
 		if sizes, written := inner.result(); !slices.Equal(sizes, []int{1, 1, 1, 1}) || !slices.Equal(written, []string{"a", "b", "c", "d"}) {
@@ -194,7 +196,7 @@ func TestReloadableSink(t *testing.T) {
 
 	t.Run("loops Write and reports the failures", func(t *testing.T) {
 		inner := &failingSink{}
-		err := (&reloadableSink{cur: inner}).WriteBatch(batch)
+		err := wrap(inner).WriteBatch(batch)
 		if inner.calls != 4 {
 			t.Fatalf("Write calls = %d, want every record attempted", inner.calls)
 		}
@@ -204,7 +206,7 @@ func TestReloadableSink(t *testing.T) {
 	})
 
 	t.Run("no sink installed", func(t *testing.T) {
-		r := &reloadableSink{}
+		r := wrap(nil)
 		if err := errors.Join(r.WriteBatch(batch), r.Write(batch[0]), r.Close()); err != nil {
 			t.Fatal(err)
 		}

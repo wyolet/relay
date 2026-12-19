@@ -57,11 +57,11 @@ type resourceInUseError struct {
 // blockers lists what references the kind's row id, grouped. A kind with no
 // references scan has no blockers.
 func blockers(ctx context.Context, d Deps, kind, id string) ([]blockerGroup, error) {
-	scan, ok := referenceScans[kind]
+	scans, ok := referenceKinds[kind]
 	if !ok {
 		return nil, nil
 	}
-	items, err := scan(ctx, d, id)
+	items, err := scans.blocking(ctx, d, id)
 	if err != nil {
 		return nil, err
 	}
@@ -135,8 +135,8 @@ func (dl *droppedLinks) answer(ctx context.Context) *deleteOutput {
 
 // droppedLinks lists the links a delete of the kind's row takes from rows that stay; nil when it takes none.
 func (d Deps) droppedLinks(ctx context.Context, kind, id string) (*droppedLinks, error) {
-	scan, ok := droppedLinkScans[kind]
-	if !ok {
+	scan := scansFor(kind, id).dropped
+	if scan == nil {
 		return nil, nil
 	}
 	items, err := scan(ctx, d, id)

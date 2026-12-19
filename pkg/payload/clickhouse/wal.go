@@ -17,30 +17,21 @@ package clickhouse
 
 import (
 	"log/slog"
-	"time"
 
 	"github.com/wyolet/relay/pkg/payload"
 	"github.com/wyolet/relay/pkg/wal"
 )
 
-// segmentQueue is the sink's write-ahead log: the shared queue carrying
-// payload records.
-type segmentQueue = wal.Queue[payload.Record]
+// Use one Builder per controller so successive sinks can share its WAL.
+type Builder struct{ stream wal.Stream[payload.Record] }
 
-func newSegmentQueue(
-	dir string,
-	maxLines, maxBytes int,
-	flushInterval time.Duration,
-	maxSegments int,
-	log *slog.Logger,
-	flushFn func([]payload.Record) error,
-) (*segmentQueue, error) {
-	return wal.Open(wal.Config{
-		Dir:           dir,
-		MaxLines:      maxLines,
-		MaxBytes:      maxBytes,
-		FlushInterval: flushInterval,
-		MaxSegments:   maxSegments,
+func walConfig(cfg Config, log *slog.Logger) wal.Config {
+	return wal.Config{
+		Dir:           cfg.WALDir,
+		MaxLines:      cfg.MaxLines,
+		MaxBytes:      cfg.MaxBytes,
+		FlushInterval: cfg.FlushInterval,
+		MaxSegments:   cfg.MaxSegments,
 		// Bodies are MB-scale: decoding and inserting a whole tick's worth at
 		// once spikes heap and CPU on a busy pod.
 		FlushOnRotate: true,
@@ -49,5 +40,5 @@ func newSegmentQueue(
 		FlushWorkers: 1,
 		Kind:         "payload",
 		Logger:       log,
-	}, flushFn)
+	}
 }

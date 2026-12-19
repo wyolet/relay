@@ -244,7 +244,10 @@ func handleProxy(d Deps, w http.ResponseWriter, r *http.Request, adapterKind ada
 
 	ForwardUpstreamHeaders(w.Header(), result.Headers)
 	w.WriteHeader(result.Status)
-	n, copyErr := streamCopy(w, body)
+	n, kind, copyErr := copyResponse(w, body)
+	if copyErr != nil {
+		recordDelivery(lc, ctx, result.Status, &lifecycle.PostFlightEvent{ErrorKind: kind, ErrorMessage: copyErr.Error()})
+	}
 	slog.Debug("proxy: stream complete",
 		"request_id", reqid.From(ctx),
 		"bytes", n,

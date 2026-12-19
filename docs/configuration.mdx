@@ -16,7 +16,7 @@ Behaviour that can change while relay runs (proxy mode, payload logging, usage s
 | `RELAY_LISTEN_HOST` | _(empty: every interface)_ | Host or IP the inference listener binds, and the control listener's default. No port; an IPv6 literal may be bracketed. Set `127.0.0.1` when a reverse proxy on the same host is the only client. Unrelated to `RELAY_BIND_ADDR`, which only sets the host side of the Compose stack's port mappings. |
 | `RELAY_CONTROL_LISTEN_HOST` | _(`RELAY_LISTEN_HOST`)_ | Host or IP the control listener binds. Set `127.0.0.1` to keep the control plane off the network while inference stays reachable. |
 | `RELAY_TRUSTED_PROXIES` | _(empty)_ | Comma-separated IPs or CIDRs of reverse proxies allowed to set `X-Forwarded-For`. Empty trusts none: the client IP is the connection's remote address. |
-| `RELAY_SHUTDOWN_DEADLINE_S` | `15` | Seconds a graceful shutdown waits for in-flight requests. |
+| `RELAY_SHUTDOWN_DEADLINE_S` | `15` | Seconds to wait for active HTTP requests before closing connections. Request accounting then gets up to five additional seconds. |
 
 ## Postgres
 

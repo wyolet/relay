@@ -19,7 +19,7 @@ func enabledCtrl(maxBytes int) (*Controller, *batchSink) {
 	sink := openSink()
 	c := disabledCtrl()
 	c.set(true, maxBytes, settings.PayloadLogging{Enabled: true})
-	c.rsink.swap(sink, c.log)
+	c.rsink.Swap(sink)
 	return c, sink
 }
 

@@ -46,14 +46,20 @@ func TestRunPostFlight_FinalizeBeforeCommits_HookSeesBody(t *testing.T) {
 		t.Fatalf("Body.Close: %v", err)
 	}
 
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	if err := reg.Drain(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(h.store.snapshotCommits()); n != 2 {
+		t.Fatalf("drained with %d commits, want 2", n)
+	}
 	var obs observed
 	select {
 	case obs = <-got:
-	case <-time.After(time.Second):
-		t.Fatal("post-flight hook did not run")
+	default:
+		t.Fatal("drained without running the hook")
 	}
-	// Drain the two commits so they can't outlive the test goroutine.
-	waitForCommits(t, h.store, 2)
 
 	if obs.commitsAtFinalize != 0 {
 		t.Fatalf("commits observed during Finalize = %d, want 0 — Finalize must precede the rate-limit commits", obs.commitsAtFinalize)

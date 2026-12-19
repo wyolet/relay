@@ -1,14 +1,10 @@
-package pipeline
+package lifecycle
 
 import (
-	"context"
 	"maps"
-	"net/http"
 	"testing"
 	"time"
 
-	"github.com/wyolet/relay/app/keypool"
-	"github.com/wyolet/relay/pkg/lifecycle"
 	pkgusage "github.com/wyolet/relay/sdk/usage"
 	v1 "github.com/wyolet/relay/sdk/v1"
 )
@@ -20,17 +16,9 @@ type tokensAdapter struct {
 	extracts  int
 }
 
-func (*tokensAdapter) Call(context.Context, Upstream, string, []byte, http.Header, string, bool, bool) (*http.Response, error) {
-	return nil, nil
-}
-
 func (a *tokensAdapter) ExtractTokens([]byte) pkgusage.Tokens {
 	a.extracts++
 	return a.extracted
-}
-
-func (*tokensAdapter) Retryable(*http.Response) (bool, keypool.FailureKind, time.Duration) {
-	return false, 0, 0
 }
 
 func (a *tokensAdapter) SummarizeResponse([]byte) (v1.Summary, bool) { return a.sum, true }
@@ -49,12 +37,15 @@ func TestChargedTokens(t *testing.T) {
 	}
 	for _, tc := range cases {
 		a := &tokensAdapter{sum: tc.sum, extracted: reported}
-		got := chargedTokens(lifecycle.NewContext("req", "pipeline", time.Now()), a, []byte("event: error\ndata: {}\n\n"))
+		got := ChargedTokens(NewContext("req", "pipeline", time.Now()), a, []byte("event: error\ndata: {}\n\n"))
 		if !maps.Equal(got, tc.want) || a.extracts != tc.wantExtracts {
 			t.Errorf("%s: charged %v with %d extractions, want %v with %d", tc.name, got, a.extracts, tc.want, tc.wantExtracts)
 		}
 	}
-	if got := chargedTokens(lifecycle.NewContext("req", "pipeline", time.Now()), &tokensAdapter{extracted: reported}, nil); len(got) != 0 {
+	if got := ChargedTokens(NewContext("req", "pipeline", time.Now()), &tokensAdapter{extracted: reported}, nil); len(got) != 0 {
 		t.Errorf("no body: charged %v, want nothing", got)
+	}
+	if got := ChargedTokens(NewContext("req", "proxy", time.Now()), nil, []byte("{}")); len(got) != 0 {
+		t.Errorf("no extractor: charged %v, want nothing", got)
 	}
 }

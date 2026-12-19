@@ -2,10 +2,10 @@ package payloadlog
 
 import (
 	"context"
-	"fmt"
 	"log/slog"
 	"sync"
 
+	"github.com/wyolet/relay/app/internal/logsink"
 	"github.com/wyolet/relay/app/settings"
 )
 
@@ -33,9 +33,8 @@ type Controller struct {
 	src     SettingsSource
 	build   SinkBuilder
 	emitter *Emitter
-	rsink   *reloadableSink
+	rsink   *logsink.Reloadable[Record]
 	log     *slog.Logger
-	kick    chan struct{}
 
 	mu         sync.RWMutex
 	enabled    bool
@@ -53,14 +52,13 @@ func NewController(src SettingsSource, build SinkBuilder, queue EmitterOptions, 
 		log = slog.Default()
 	}
 	queue.Logger = log
-	rsink := &reloadableSink{}
+	rsink := logsink.New[Record](log, "records", nil)
 	return &Controller{
 		src:     src,
 		build:   build,
 		emitter: NewEmitter(queue, rsink),
 		rsink:   rsink,
 		log:     log,
-		kick:    make(chan struct{}, 1),
 	}
 }
 
@@ -70,16 +68,7 @@ func NewController(src SettingsSource, build SinkBuilder, queue EmitterOptions, 
 // callback only signals Run; it never rebuilds inline, keeping slow sink
 // I/O off the catalog's serial listener goroutine.
 func (c *Controller) Subscribe() {
-	c.src.OnSettingsChange(settings.SectionPayloadLogging, c.signal)
-}
-
-// signal nudges Run to reconcile. Non-blocking: a pending kick already
-// means "re-read", so a coalesced extra change is a no-op.
-func (c *Controller) signal() {
-	select {
-	case c.kick <- struct{}{}:
-	default:
-	}
+	c.src.OnSettingsChange(settings.SectionPayloadLogging, c.rsink.Signal)
 }
 
 // Emitter is the bounded queue the SinkCollector emits into.
@@ -104,15 +93,7 @@ func (c *Controller) MaxBytes() int {
 // until ctx is cancelled. Call in a goroutine after Subscribe. The
 // rebuild runs here, off the catalog listener.
 func (c *Controller) Run(ctx context.Context) {
-	c.reconcile(ctx)
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-c.kick:
-			c.reconcile(ctx)
-		}
-	}
+	c.rsink.Run(ctx, c.reconcile)
 }
 
 // Close drains the emitter and closes the current sink. Idempotent via the
@@ -133,7 +114,7 @@ func (c *Controller) reconcile(ctx context.Context) {
 	}
 
 	if !cfg.Enabled {
-		c.rsink.swap(nil, c.log)
+		c.rsink.Swap(nil)
 		c.set(false, cfg.MaxBytes, cfg)
 		if has {
 			c.log.Debug("payloadlog: disabled via settings")
@@ -147,7 +128,7 @@ func (c *Controller) reconcile(ctx context.Context) {
 			"err", err, "backend", cfg.Backend)
 		return // leave applied unchanged → retry next tick
 	}
-	c.rsink.swap(sink, c.log)
+	c.rsink.Swap(sink)
 	c.set(true, cfg.MaxBytes, cfg)
 	c.log.Debug("payloadlog: reconciled", "backend", cfg.Backend, "max_bytes", cfg.MaxBytes)
 }
@@ -178,75 +159,4 @@ func (c *Controller) set(enabled bool, maxBytes int, applied settings.PayloadLog
 	c.applied = applied
 	c.hasApplied = true
 	c.mu.Unlock()
-}
-
-// reloadableSink is the Emitter's sink: it delegates to a swappable inner
-// sink under an RWMutex. Write holds the read lock for its full duration,
-// so swap (write lock) waits for any in-flight write before replacing and
-// closing the old sink — no write-after-close race despite the swap coming
-// from a different goroutine than the emitter's drain.
-type reloadableSink struct {
-	mu  sync.RWMutex
-	cur Sink
-}
-
-func (r *reloadableSink) Write(rec Record) error {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-	if r.cur == nil {
-		return nil // no sink configured → drop (disabled/unconfigured)
-	}
-	return r.cur.Write(rec)
-}
-
-func (r *reloadableSink) WriteBatch(recs []Record) error {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-	if r.cur == nil {
-		return nil
-	}
-	if bw, ok := r.cur.(BatchWriter); ok {
-		return bw.WriteBatch(recs)
-	}
-	var firstErr error
-	failed := 0
-	for i := range recs {
-		if err := r.cur.Write(recs[i]); err != nil {
-			failed++
-			if firstErr == nil {
-				firstErr = err
-			}
-		}
-	}
-	if firstErr != nil {
-		return fmt.Errorf("%d of %d records failed: %w", failed, len(recs), firstErr)
-	}
-	return nil
-}
-
-// swap installs s (may be nil to tear down) and closes the previous sink
-// after no write can be holding it.
-func (r *reloadableSink) swap(s Sink, log *slog.Logger) {
-	r.mu.Lock()
-	old := r.cur
-	r.cur = s
-	r.mu.Unlock()
-	closeSink(old, log)
-}
-
-// Close tears down the current sink (emitter calls this after draining).
-func (r *reloadableSink) Close() error {
-	r.swap(nil, slog.Default())
-	return nil
-}
-
-func closeSink(s Sink, log *slog.Logger) {
-	if s == nil {
-		return
-	}
-	if c, ok := s.(Closer); ok {
-		if err := c.Close(); err != nil {
-			log.Warn("payloadlog: sink close failed", "err", err)
-		}
-	}
 }

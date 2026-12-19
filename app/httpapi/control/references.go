@@ -24,11 +24,11 @@ import (
 	"github.com/wyolet/relay/app/authz"
 	appcatalog "github.com/wyolet/relay/app/catalog"
 	"github.com/wyolet/relay/app/catalogprune"
+	"github.com/wyolet/relay/app/internal/relationship"
 	"github.com/wyolet/relay/app/key"
 	"github.com/wyolet/relay/app/overlay"
 	"github.com/wyolet/relay/app/rolebinding"
 	"github.com/wyolet/relay/app/settings"
-	"github.com/wyolet/relay/pkg/catalogkind/policy"
 	"github.com/wyolet/relay/pkg/meta"
 )
 
@@ -63,25 +63,30 @@ type referencesInput struct {
 	ID string `path:"id" doc:"Target resource id."`
 }
 
-// referenceScans maps a kind (API singular) to the scan listing the rows
-// that reference one of its rows. Keys, host bindings and role bindings
-// have no scan: no row points at one.
-var referenceScans = map[string]func(ctx context.Context, d Deps, id string) ([]referenceItem, error){
-	"provider":        scanProviderRefs,
-	"host":            scanHostRefs,
-	"model":           scanModelRefs,
-	"pricing":         scanPricingRefs,
-	"policy":          scanPolicyRefs,
-	"host-key":        scanHostKeyRefs,
-	"rate-limit":      scanRateLimitRefs,
-	"team":            scanTeamRefs,
-	"project":         scanProjectRefs,
-	"service-account": scanServiceAccountRefs,
-	"group":           scanGroupRefs,
-	"role":            scanRoleRefs,
-	"account":         scanAccountRefs,
-	"pool":            scanPoolRefs,
-	"budget":          scanBudgetRefs,
+type referenceScan func(context.Context, Deps, string) ([]referenceItem, error)
+
+type referenceKind struct {
+	blocking referenceScan
+	dropped  referenceScan
+}
+
+// Losing a pool narrows a policy. Losing a cap would widen it.
+var referenceKinds = map[string]referenceKind{
+	"provider":        {blocking: scanProviderRefs},
+	"host":            {blocking: scanHostRefs},
+	"model":           {blocking: scanModelRefs},
+	"pricing":         {blocking: scanPricingRefs},
+	"policy":          {blocking: scanPolicyRefs},
+	"host-key":        {blocking: scanHostKeyRefs, dropped: poolsHolding},
+	"rate-limit":      {blocking: policiesLinking(relationship.RateLimits)},
+	"team":            {blocking: scanTeamRefs},
+	"project":         {blocking: scanProjectRefs},
+	"service-account": {blocking: scanServiceAccountRefs},
+	"group":           {blocking: scanGroupRefs},
+	"role":            {blocking: scanRoleRefs},
+	"account":         {blocking: scanAccountRefs, dropped: poolsDrawingOn},
+	"pool":            {blocking: scanPoolRefs, dropped: policiesLinking(relationship.Pools)},
+	"budget":          {blocking: policiesLinking(relationship.Budgets)},
 }
 
 // referencedPlurals are the kinds with a references scan, in API plural form.
@@ -95,7 +100,6 @@ var referencedPlurals = []string{
 func registerReferences(api huma.API, d Deps, protect huma.Middlewares) {
 	for _, plural := range referencedPlurals {
 		singular := authz.Singular(plural)
-		scan := referenceScans[singular]
 		huma.Register(api, huma.Operation{
 			OperationID: "list_" + singular + "_references",
 			Method:      http.MethodGet,
@@ -106,32 +110,13 @@ func registerReferences(api huma.API, d Deps, protect huma.Middlewares) {
 			Middlewares: protect,
 			Errors:      []int{401, 500},
 		}, func(ctx context.Context, in *referencesInput) (*referencesOutput, error) {
-			items, err := scan(ctx, d, in.ID)
+			items, err := referencesOf(ctx, d, singular, in.ID)
 			if err != nil {
 				return nil, huma.Error500InternalServerError(err.Error())
 			}
-			for i := range items {
-				items[i].Blocks = true
-			}
-			// Links a delete would take without refusing are references too.
-			if dropped, ok := droppedLinkScans[singular]; ok {
-				more, err := dropped(ctx, d, in.ID)
-				if err != nil {
-					return nil, huma.Error500InternalServerError(err.Error())
-				}
-				items = append(items, more...)
-			}
-			// Drop referencing rows the caller may not see — "in use by" must
-			// not leak other users' rows.
-			if s, ok := d.Authz.(authz.Scoper); ok {
-				visible := items[:0:0]
-				for _, it := range items {
-					if it.shownToSharer || s.Visible(ctx, it.Kind, it.ID, it.owner) {
-						visible = append(visible, it)
-					}
-				}
-				items = visible
-			}
+			items = slices.DeleteFunc(items, func(it referenceItem) bool {
+				return !it.listedTo(ctx, d.Authz)
+			})
 			sortReferences(items)
 			out := &referencesOutput{}
 			out.Body.Items = items
@@ -143,13 +128,33 @@ func registerReferences(api huma.API, d Deps, protect huma.Middlewares) {
 // referencesOf lists every row referencing kind's row id: the ones its delete
 // refuses on and the ones it would take a link from.
 func referencesOf(ctx context.Context, d Deps, kind, id string) ([]referenceItem, error) {
-	var items []referenceItem
-	for _, scans := range []map[string]func(context.Context, Deps, string) ([]referenceItem, error){referenceScans, droppedLinkScans} {
-		scan, ok := scans[kind]
-		if !ok {
-			continue
+	return scansFor(kind, id).all(ctx, d, id)
+}
+
+// The plan uses the direct scans and reaches these pools through the shares.
+func scansFor(kind, id string) referenceKind {
+	scans := referenceKinds[kind]
+	if _, mine := accountsTakenBy(kind, id); mine != nil {
+		scans.dropped = func(ctx context.Context, d Deps, _ string) ([]referenceItem, error) {
+			return poolsLosingShares(ctx, d, mine)
 		}
-		more, err := scan(ctx, d, id)
+	}
+	return scans
+}
+
+func (scans referenceKind) all(ctx context.Context, d Deps, id string) ([]referenceItem, error) {
+	if scans.blocking == nil {
+		return nil, nil
+	}
+	items, err := scans.blocking(ctx, d, id)
+	if err != nil {
+		return nil, err
+	}
+	for i := range items {
+		items[i].Blocks = true
+	}
+	if scans.dropped != nil {
+		more, err := scans.dropped(ctx, d, id)
 		if err != nil {
 			return nil, err
 		}
@@ -195,11 +200,7 @@ func scanProviderRefs(ctx context.Context, d Deps, id string) ([]referenceItem, 
 			out = append(out, referenceItem{Kind: "model", ID: m.Meta.ID, Name: m.Meta.Name, Via: "metadata.owner.id", owner: m.Meta.Owner})
 		}
 	}
-	owned, err := scanRateLimitsOwnedBy(ctx, d, meta.OwnerProvider, id)
-	if err != nil {
-		return nil, err
-	}
-	return append(out, owned...), nil
+	return appendOwnedRateLimits(ctx, d, out, meta.OwnerProvider, id)
 }
 
 func scanHostRefs(ctx context.Context, d Deps, id string) ([]referenceItem, error) {
@@ -231,16 +232,11 @@ func scanHostRefs(ctx context.Context, d Deps, id string) ([]referenceItem, erro
 			out = append(out, referenceItem{Kind: "pricing", ID: p.Meta.ID, Name: p.Meta.Name, Via: "metadata.owner.id", owner: p.Meta.Owner})
 		}
 	}
-	pols, err := d.Stores.Policy.List(ctx)
+	out, err = appendOwnedPolicies(ctx, d, out, meta.OwnerHost, id)
 	if err != nil {
-		return nil, fmt.Errorf("list policies: %w", err)
+		return nil, err
 	}
-	for _, p := range pols {
-		if ownedBy(p.Meta.Owner, meta.OwnerHost, id) {
-			out = append(out, referenceItem{Kind: "policy", ID: p.Meta.ID, Name: p.Meta.Name, Via: "metadata.owner.id", owner: p.Meta.Owner})
-		}
-	}
-	owned, err := scanRateLimitsOwnedBy(ctx, d, meta.OwnerHost, id)
+	out, err = appendOwnedRateLimits(ctx, d, out, meta.OwnerHost, id)
 	if err != nil {
 		return nil, err
 	}
@@ -248,13 +244,23 @@ func scanHostRefs(ctx context.Context, d Deps, id string) ([]referenceItem, erro
 	if err != nil {
 		return nil, err
 	}
-	return append(append(out, owned...), held...), nil
+	return append(out, held...), nil
 }
 
-// scanRateLimitsOwnedBy returns the rate limits a provider or host publishes
-// as its own upstream tiers.
-func scanRateLimitsOwnedBy(ctx context.Context, d Deps, kind meta.OwnerKind, id string) ([]referenceItem, error) {
-	out := []referenceItem{}
+func appendOwnedPolicies(ctx context.Context, d Deps, out []referenceItem, kind meta.OwnerKind, id string) ([]referenceItem, error) {
+	pols, err := d.Stores.Policy.List(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list policies: %w", err)
+	}
+	for _, p := range pols {
+		if ownedBy(p.Meta.Owner, kind, id) {
+			out = append(out, referenceItem{Kind: "policy", ID: p.Meta.ID, Name: p.Meta.Name, Via: "metadata.owner.id", owner: p.Meta.Owner})
+		}
+	}
+	return out, nil
+}
+
+func appendOwnedRateLimits(ctx context.Context, d Deps, out []referenceItem, kind meta.OwnerKind, id string) ([]referenceItem, error) {
 	rls, err := d.Stores.RateLimit.List(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("list rate-limits: %w", err)
@@ -358,14 +364,6 @@ func scanHostKeyRefs(ctx context.Context, d Deps, id string) ([]referenceItem, e
 	return out, nil
 }
 
-// scanRateLimitRefs lists the policies linking the rate limit. They block its
-// delete: a policy that lost the link would stop counting the cap, widening.
-func scanRateLimitRefs(ctx context.Context, d Deps, id string) ([]referenceItem, error) {
-	return policiesLinking(ctx, d, "spec.rateLimits[].rateLimitId", func(p *policy.Policy) bool {
-		return slices.ContainsFunc(p.Spec.RateLimits, func(l policy.RateLimitLink) bool { return l.RateLimitID == id })
-	})
-}
-
 func scanTeamRefs(ctx context.Context, d Deps, id string) ([]referenceItem, error) {
 	out := []referenceItem{}
 	projects, err := d.Stores.Project.List(ctx)
@@ -386,62 +384,27 @@ func scanTeamRefs(ctx context.Context, d Deps, id string) ([]referenceItem, erro
 			out = append(out, referenceItem{Kind: "service-account", ID: sa.Meta.ID, Name: sa.Meta.Name, Via: "metadata.owner.id", owner: sa.Meta.Owner})
 		}
 	}
-	pols, err := d.Stores.Policy.List(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("list policies: %w", err)
-	}
-	for _, p := range pols {
-		if ownedBy(p.Meta.Owner, meta.OwnerTeam, id) {
-			out = append(out, referenceItem{Kind: "policy", ID: p.Meta.ID, Name: p.Meta.Name, Via: "metadata.owner.id", owner: p.Meta.Owner})
-		}
-	}
-	keys, err := d.Stores.HostKey.List(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("list host-keys: %w", err)
-	}
-	for _, k := range keys {
-		if ownedBy(k.Meta.Owner, meta.OwnerTeam, id) {
-			out = append(out, referenceItem{Kind: "host-key", ID: k.Meta.ID, Name: k.Meta.Name, Via: "metadata.owner.id", owner: k.Meta.Owner})
-		}
-	}
-	rls, err := d.Stores.RateLimit.List(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("list rate-limits: %w", err)
-	}
-	for _, r := range rls {
-		if ownedBy(r.Meta.Owner, meta.OwnerTeam, id) {
-			out = append(out, referenceItem{Kind: "rate-limit", ID: r.Meta.ID, Name: r.Meta.Name, Via: "metadata.owner.id", owner: r.Meta.Owner})
-		}
-	}
-	scoped, err := scanRoleBindingsScopedTo(ctx, d, meta.OwnerTeam, id)
-	if err != nil {
-		return nil, err
-	}
-	upstream, err := scanUpstreamOwnedBy(ctx, d, meta.OwnerTeam, id)
-	if err != nil {
-		return nil, err
-	}
-	return append(append(out, scoped...), upstream...), nil
+	return scanTenantRefs(ctx, d, out, meta.OwnerTeam, id)
 }
 
 func scanProjectRefs(ctx context.Context, d Deps, id string) ([]referenceItem, error) {
-	out := []referenceItem{}
-	pols, err := d.Stores.Policy.List(ctx)
+	return scanTenantRefs(ctx, d, []referenceItem{}, meta.OwnerProject, id)
+}
+
+func scanTenantRefs(ctx context.Context, d Deps, out []referenceItem, kind meta.OwnerKind, id string) ([]referenceItem, error) {
+	out, err := appendOwnedPolicies(ctx, d, out, kind, id)
 	if err != nil {
-		return nil, fmt.Errorf("list policies: %w", err)
+		return nil, err
 	}
-	for _, p := range pols {
-		if ownedBy(p.Meta.Owner, meta.OwnerProject, id) {
-			out = append(out, referenceItem{Kind: "policy", ID: p.Meta.ID, Name: p.Meta.Name, Via: "metadata.owner.id", owner: p.Meta.Owner})
+	if kind == meta.OwnerProject {
+		rks, err := d.Stores.Key.List(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("list keys: %w", err)
 		}
-	}
-	rks, err := d.Stores.Key.List(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("list keys: %w", err)
-	}
-	for _, k := range rks {
-		if ownedBy(k.Meta.Owner, meta.OwnerProject, id) {
-			out = append(out, referenceItem{Kind: "key", ID: k.Meta.ID, Name: k.Meta.Name, Via: "metadata.owner.id", owner: k.Meta.Owner})
+		for _, k := range rks {
+			if ownedBy(k.Meta.Owner, meta.OwnerProject, id) {
+				out = append(out, referenceItem{Kind: "key", ID: k.Meta.ID, Name: k.Meta.Name, Via: "metadata.owner.id", owner: k.Meta.Owner})
+			}
 		}
 	}
 	keys, err := d.Stores.HostKey.List(ctx)
@@ -449,33 +412,30 @@ func scanProjectRefs(ctx context.Context, d Deps, id string) ([]referenceItem, e
 		return nil, fmt.Errorf("list host-keys: %w", err)
 	}
 	for _, k := range keys {
-		if ownedBy(k.Meta.Owner, meta.OwnerProject, id) {
+		if ownedBy(k.Meta.Owner, kind, id) {
 			out = append(out, referenceItem{Kind: "host-key", ID: k.Meta.ID, Name: k.Meta.Name, Via: "metadata.owner.id", owner: k.Meta.Owner})
 		}
 	}
-	rls, err := d.Stores.RateLimit.List(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("list rate-limits: %w", err)
-	}
-	for _, r := range rls {
-		if ownedBy(r.Meta.Owner, meta.OwnerProject, id) {
-			out = append(out, referenceItem{Kind: "rate-limit", ID: r.Meta.ID, Name: r.Meta.Name, Via: "metadata.owner.id", owner: r.Meta.Owner})
-		}
-	}
-	sas, err := d.Stores.ServiceAccount.List(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("list service-accounts: %w", err)
-	}
-	for _, sa := range sas {
-		if sa.Spec.ProjectID == id {
-			out = append(out, referenceItem{Kind: "service-account", ID: sa.Meta.ID, Name: sa.Meta.Name, Via: "spec.projectId", owner: sa.Meta.Owner})
-		}
-	}
-	scoped, err := scanRoleBindingsScopedTo(ctx, d, meta.OwnerProject, id)
+	out, err = appendOwnedRateLimits(ctx, d, out, kind, id)
 	if err != nil {
 		return nil, err
 	}
-	upstream, err := scanUpstreamOwnedBy(ctx, d, meta.OwnerProject, id)
+	if kind == meta.OwnerProject {
+		sas, err := d.Stores.ServiceAccount.List(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("list service-accounts: %w", err)
+		}
+		for _, sa := range sas {
+			if sa.Spec.ProjectID == id {
+				out = append(out, referenceItem{Kind: "service-account", ID: sa.Meta.ID, Name: sa.Meta.Name, Via: "spec.projectId", owner: sa.Meta.Owner})
+			}
+		}
+	}
+	scoped, err := scanRoleBindingsScopedTo(ctx, d, kind, id)
+	if err != nil {
+		return nil, err
+	}
+	upstream, err := scanUpstreamOwnedBy(ctx, d, kind, id)
 	if err != nil {
 		return nil, err
 	}
@@ -493,7 +453,7 @@ func scanServiceAccountRefs(ctx context.Context, d Deps, id string) ([]reference
 			out = append(out, referenceItem{Kind: "key", ID: k.Meta.ID, Name: k.Meta.Name, Via: "spec.principal.id", owner: k.Meta.Owner})
 		}
 	}
-	bound, err := scanBindingSubjects(ctx, d, rolebinding.Subject{Kind: rolebinding.SubjectServiceAccount, ID: id})
+	bound, err := scanBindingSubjects(ctx, d, bindingSubject("service-account", id, ""))
 	if err != nil {
 		return nil, err
 	}
@@ -511,7 +471,7 @@ func scanGroupRefs(ctx context.Context, d Deps, id string) ([]referenceItem, err
 	if g == nil {
 		return []referenceItem{}, nil
 	}
-	return scanBindingSubjects(ctx, d, rolebinding.Subject{Kind: rolebinding.SubjectGroup, Name: g.Meta.Name})
+	return scanBindingSubjects(ctx, d, bindingSubject("group", id, g.Meta.Name))
 }
 
 // scanBindingSubjects returns the role bindings naming subject. Subjects
@@ -519,13 +479,13 @@ func scanGroupRefs(ctx context.Context, d Deps, id string) ([]referenceItem, err
 // someone else.
 func scanBindingSubjects(ctx context.Context, d Deps, subject rolebinding.Subject) ([]referenceItem, error) {
 	out := []referenceItem{}
-	want := subject.Key()
 	rbs, err := d.Stores.RoleBinding.List(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("list role-bindings: %w", err)
 	}
+	matches := relationship.MatchesSubject(subject)
 	for _, b := range rbs {
-		if namesSubject(b.Spec.Subjects, want) {
+		if slices.ContainsFunc(b.Spec.Subjects, matches) {
 			out = append(out, referenceItem{Kind: "role-binding", ID: b.Meta.ID, Name: b.Meta.Name, Via: "spec.subjects", owner: b.Meta.Owner,
 				Detachable: len(b.Spec.Subjects) > 1})
 		}
@@ -579,16 +539,6 @@ func scanRoleRefs(ctx context.Context, d Deps, id string) ([]referenceItem, erro
 		}
 	}
 	return out, nil
-}
-
-// namesSubject reports whether subjects hold the subject whose Key is want.
-func namesSubject(subjects []rolebinding.Subject, want string) bool {
-	for i := range subjects {
-		if subjects[i].Key() == want {
-			return true
-		}
-	}
-	return false
 }
 
 func ownedBy(o meta.Owner, kind meta.OwnerKind, id string) bool {
