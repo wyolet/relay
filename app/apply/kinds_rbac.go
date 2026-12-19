@@ -9,14 +9,12 @@ import (
 	"github.com/wyolet/relay/app/refcheck"
 	"github.com/wyolet/relay/app/role"
 	"github.com/wyolet/relay/app/rolebinding"
-	"github.com/wyolet/relay/pkg/meta"
 )
 
 func (b *builder) planGroupsAndRoles(ctx context.Context, grpDocs []*manifest.GroupDTO, roleDocs []*manifest.RoleDTO) error {
-	if err := planKind(ctx, b, kindWiring[manifest.GroupDTO, group.Group]{
+	if err := planDirectory(ctx, b, infallible((*group.Group).ToDirectory), kindWiring[manifest.GroupDTO, group.Group]{
 		Kind: "Group", Docs: grpDocs, Names: b.idx.Groups, Rows: b.rows.Groups,
-		To: manifest.ToGroup, Meta: func(g *group.Group) *meta.Metadata { return &g.Meta },
-		Upsert: throughDirectory(b, infallible((*group.Group).ToDirectory)), Delete: deleteThroughDirectory(b, "Group"),
+		To: manifest.ToGroup, Meta: groupMeta,
 		Check: groupChecks(b),
 		CheckDelete: func(g *group.Group) error {
 			if g.Spec.PersonalAccount != "" && !b.operator {
@@ -32,22 +30,17 @@ func (b *builder) planGroupsAndRoles(ctx context.Context, grpDocs []*manifest.Gr
 	}); err != nil {
 		return err
 	}
-	if err := planKind(ctx, b, kindWiring[manifest.RoleDTO, role.Role]{
+	return planDirectory(ctx, b, infallible((*role.Role).ToDirectory), kindWiring[manifest.RoleDTO, role.Role]{
 		Kind: "Role", Docs: roleDocs, Names: b.idx.Roles, Rows: b.rows.Roles,
-		To: manifest.ToRole, Meta: func(r *role.Role) *meta.Metadata { return &r.Meta },
-		Upsert: throughDirectory(b, infallible((*role.Role).ToDirectory)), Delete: deleteThroughDirectory(b, "Role"),
+		To: manifest.ToRole, Meta: roleMeta,
 		Check: refsFor(b, refcheck.Checker.Role),
-	}); err != nil {
-		return err
-	}
-	return nil
+	})
 }
 
 func (b *builder) planRoleBindings(ctx context.Context, rbDocs []*manifest.RoleBindingDTO) error {
-	return planKind(ctx, b, kindWiring[manifest.RoleBindingDTO, rolebinding.RoleBinding]{
+	return planDirectory(ctx, b, infallible((*rolebinding.RoleBinding).ToDirectory), kindWiring[manifest.RoleBindingDTO, rolebinding.RoleBinding]{
 		Kind: "RoleBinding", Docs: rbDocs, Names: b.idx.RoleBindings, Rows: b.rows.RoleBindings,
-		To: manifest.ToRoleBinding, Meta: func(x *rolebinding.RoleBinding) *meta.Metadata { return &x.Meta },
-		Upsert: throughDirectory(b, infallible((*rolebinding.RoleBinding).ToDirectory)), Delete: deleteThroughDirectory(b, "RoleBinding"),
+		To: manifest.ToRoleBinding, Meta: roleBindingMeta,
 		Check: refsFor(b, refcheck.Checker.RoleBinding),
 	})
 }

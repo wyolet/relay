@@ -11,6 +11,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/wyolet/relay/app/account"
+	"github.com/wyolet/relay/app/internal/relationship"
 	"github.com/wyolet/relay/app/rolebinding"
 	"github.com/wyolet/relay/pkg/meta"
 )
@@ -94,15 +95,15 @@ func ruleFor(parent *planNode, it referenceItem) refRule {
 		return refRule{effect: effectGoes}
 	case "spec.policyId":
 		return refRule{effect: effectBlocks, reason: blockUsesPolicy}
-	case "spec.subjects", "spec.targetModels", "spec.credentialIds", "roles", "spec.poolIds":
+	case "spec.subjects", "spec.targetModels", "spec.credentialIds", "roles", string(relationship.Pools):
 		return refRule{effect: effectDropsEntry}
 	case "spec.accountIds":
 		return refRule{effect: effectDropsEntry, revoked: share}
 	case "spec.pricingId":
 		return refRule{effect: effectClearsField}
-	case "spec.rateLimits[].rateLimitId":
+	case string(relationship.RateLimits):
 		return refRule{effect: effectBlocks, reason: blockLinksRateLimit}
-	case "spec.budgets[].budgetId":
+	case string(relationship.Budgets):
 		return refRule{effect: effectBlocks, reason: blockLinksBudget}
 	}
 	if it.Kind == "settings" {
@@ -111,8 +112,21 @@ func ruleFor(parent *planNode, it referenceItem) refRule {
 	return refRule{effect: effectBlocks, reason: blockRequiredReference}
 }
 
-// sharePoolScans are the kinds whose dropped-link scan reports the pools of the shares they received; the walk reaches those pools through the shares.
-var sharePoolScans = map[string]bool{"team": true, "project": true, "service-account": true}
+// A service account's shares also belong to its owner, so either deletion revokes them.
+func accountsTakenBy(kind, id string) (string, func(*account.Account) bool) {
+	switch kind {
+	case "team", "project":
+		return "metadata.owner.id", func(a *account.Account) bool {
+			return ownedBy(a.Meta.Owner, meta.OwnerKind(kind), id) && (a.IsShared() || !a.IsProvider())
+		}
+	case "service-account":
+		return "spec.holder.id", func(a *account.Account) bool {
+			h := a.Spec.Holder
+			return h != nil && h.Kind == account.HolderServiceAccount && h.ID == id
+		}
+	}
+	return "", nil
+}
 
 // takenRow is a row a delete takes along that no references scan lists.
 type takenRow struct {
@@ -125,19 +139,8 @@ func takenAlong(ctx context.Context, d Deps, kind, id string) ([]takenRow, error
 	if d.Stores.Account == nil {
 		return nil, nil
 	}
-	var mine func(*account.Account) (via string, ok bool)
-	switch kind {
-	case "team", "project":
-		owner := meta.Owner{Kind: meta.OwnerKind(kind), ID: id}
-		mine = func(a *account.Account) (string, bool) {
-			return "metadata.owner.id", a.Meta.Owner == owner && (a.IsShared() || !a.IsProvider())
-		}
-	case "service-account":
-		mine = func(a *account.Account) (string, bool) {
-			h := a.Spec.Holder
-			return "spec.holder.id", h != nil && h.Kind == account.HolderServiceAccount && h.ID == id
-		}
-	default:
+	via, mine := accountsTakenBy(kind, id)
+	if mine == nil {
 		return nil, nil
 	}
 	accounts, err := d.Stores.Account.List(ctx)
@@ -146,8 +149,7 @@ func takenAlong(ctx context.Context, d Deps, kind, id string) ([]takenRow, error
 	}
 	var out []takenRow
 	for _, a := range accounts {
-		via, ok := mine(a)
-		if !ok {
+		if !mine(a) {
 			continue
 		}
 		out = append(out, takenRow{
@@ -194,7 +196,7 @@ func (p *deletePlanner) walk(ctx context.Context) error {
 				return err
 			}
 		}
-		items, err := p.referencesTo(ctx, k)
+		items, err := referenceKinds[k.kind].all(ctx, p.d, k.id)
 		if err != nil {
 			return err
 		}
@@ -213,26 +215,6 @@ func (p *deletePlanner) walk(ctx context.Context) error {
 		}
 	}
 	return nil
-}
-
-// referencesTo runs the references and dropped-link scans of k.
-func (p *deletePlanner) referencesTo(ctx context.Context, k planKey) ([]referenceItem, error) {
-	var items []referenceItem
-	if scan, ok := referenceScans[k.kind]; ok {
-		more, err := scan(ctx, p.d, k.id)
-		if err != nil {
-			return nil, err
-		}
-		items = append(items, more...)
-	}
-	if scan, ok := droppedLinkScans[k.kind]; ok && !sharePoolScans[k.kind] {
-		more, err := scan(ctx, p.d, k.id)
-		if err != nil {
-			return nil, err
-		}
-		items = append(items, more...)
-	}
-	return items, nil
 }
 
 // add takes it along with parent, reading it as stored; a row already taken, or no longer stored, is left.
@@ -264,13 +246,14 @@ func (p *deletePlanner) has(kind, id string) bool {
 
 // gone matches the rows the delete takes, as references name them.
 func (p *deletePlanner) gone() goneRows {
-	ids, groups, roles := map[string]bool{}, map[string]bool{}, map[string]bool{}
+	ids, subjects, roles := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	for k, n := range p.nodes {
 		switch k.kind {
 		case "overlay":
 			continue
-		case "group":
-			groups[n.m.Name] = true
+		case "group", "service-account":
+			subject := bindingSubject(k.kind, k.id, n.m.Name)
+			subjects[subject.Key()] = true
 		case "role":
 			roles[n.m.Name] = true
 		}
@@ -279,13 +262,7 @@ func (p *deletePlanner) gone() goneRows {
 	return goneRows{
 		id: func(id string) bool { return ids[id] },
 		subject: func(s rolebinding.Subject) bool {
-			switch s.Kind {
-			case rolebinding.SubjectServiceAccount:
-				return p.has("service-account", s.ID)
-			case rolebinding.SubjectGroup:
-				return groups[s.Name]
-			}
-			return false
+			return subjects[s.Key()]
 		},
 		role: func(name string) bool { return roles[name] },
 	}

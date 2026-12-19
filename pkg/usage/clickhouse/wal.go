@@ -15,37 +15,27 @@ package clickhouse
 
 import (
 	"log/slog"
-	"time"
 
 	"github.com/wyolet/relay/pkg/usage"
 	"github.com/wyolet/relay/pkg/wal"
 )
-
-// segmentQueue is the sink's write-ahead log: the shared queue carrying
-// usage events. No byte cap — events are small, the line cap bounds a
-// segment on its own.
-type segmentQueue = wal.Queue[usage.Event]
 
 // flushWorkers is how many segments the WAL decodes and inserts at once. One
 // at a time, the drain decodes on a single core and idles through every
 // insert round trip, which caps it below what a busy pod writes.
 const flushWorkers = 4
 
-func newSegmentQueue(
-	dir string,
-	maxLines int,
-	flushInterval time.Duration,
-	maxSegments int,
-	log *slog.Logger,
-	flushFn func([]usage.Event) error,
-) (*segmentQueue, error) {
-	return wal.Open(wal.Config{
-		Dir:           dir,
-		MaxLines:      maxLines,
-		FlushInterval: flushInterval,
-		MaxSegments:   maxSegments,
+// Use one Builder per controller so successive sinks can share its WAL.
+type Builder struct{ stream wal.Stream[usage.Event] }
+
+func walConfig(cfg Config, log *slog.Logger) wal.Config {
+	return wal.Config{
+		Dir:           cfg.WALDir,
+		MaxLines:      cfg.MaxLines,
+		FlushInterval: cfg.FlushInterval,
+		MaxSegments:   cfg.MaxSegments,
 		FlushWorkers:  flushWorkers,
 		Kind:          "usage",
 		Logger:        log,
-	}, flushFn)
+	}
 }

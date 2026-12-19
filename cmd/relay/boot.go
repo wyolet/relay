@@ -11,6 +11,7 @@ import (
 
 	"github.com/wyolet/relay/internal/config"
 	storagemod "github.com/wyolet/relay/internal/storage"
+	"github.com/wyolet/relay/pkg/lifecycle"
 )
 
 // subcommands maps each operator command to its runner; any other first argument starts the server.
@@ -103,19 +104,24 @@ func waitForStop(inferErr, ctrlErr, pprofErr <-chan error) int {
 	return exitCode
 }
 
-func shutdown(cfg *config.Config, ctrlSrv, inferSrv, pprofSrv *http.Server, cancelListener context.CancelFunc) {
+func shutdown(cfg *config.Config, ctrlSrv, inferSrv, pprofSrv *http.Server, cancelListener context.CancelFunc, registry *lifecycle.Registry) {
 	deadline := time.Duration(cfg.ShutdownDeadlineS) * time.Second
 	if deadline == 0 {
 		deadline = 15 * time.Second
 	}
 	shutCtx, shutCancel := context.WithTimeout(context.Background(), deadline)
 	defer shutCancel()
-	if ctrlSrv != nil {
-		_ = ctrlSrv.Shutdown(shutCtx)
-	}
-	_ = inferSrv.Shutdown(shutCtx)
-	if pprofSrv != nil {
-		_ = pprofSrv.Shutdown(shutCtx)
+	for _, srv := range []*http.Server{ctrlSrv, inferSrv, pprofSrv} {
+		if srv != nil && srv.Shutdown(shutCtx) != nil {
+			_ = srv.Close()
+		}
 	}
 	cancelListener()
+	// A long stream may have used the entire HTTP grace period. Allow
+	// the bounded response tail drain and settlement to finish separately.
+	drainCtx, cancelDrain := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancelDrain()
+	if err := registry.Drain(drainCtx); err != nil {
+		slog.Warn("relay: shutdown deadline reached before post-flight drained", "err", err)
+	}
 }

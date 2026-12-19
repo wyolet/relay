@@ -80,7 +80,7 @@ func startInference(cfg *config.Config, st *storagemod.Storage, auth *inference.
 
 	inferSrv := &http.Server{
 		Addr:              cfg.InferenceAddr(),
-		Handler:           inferRouter,
+		Handler:           lifecycleReg.TrackRequests(inferRouter),
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       120 * time.Second,
 		MaxHeaderBytes:    1 << 20, // 1 MiB

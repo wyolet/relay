@@ -37,15 +37,19 @@ type streamPayloadObserver struct {
 	buf bytes.Buffer
 }
 
-// Observe re-appends the SSE frame separator the dispatch scanner strips,
-// so the accumulated buffer is a faithful response body. Stops growing
-// once the cap is reached (the Record is flagged truncated by buildRecord).
+// Keep one byte beyond the limit so buildRecord can distinguish a body
+// ending exactly at the cap from one followed by another frame.
 func (o *streamPayloadObserver) Observe(frame []byte) {
-	if o.max > 0 && o.buf.Len() >= o.max {
+	if o.max > 0 && o.buf.Len() > o.max {
 		return
 	}
-	o.buf.Write(frame)
-	o.buf.WriteString("\n\n")
+	for _, part := range [][]byte{frame, []byte("\n\n")} {
+		if o.max > 0 && len(part) > o.max-o.buf.Len() {
+			o.buf.Write(part[:o.max-o.buf.Len()+1])
+			return
+		}
+		o.buf.Write(part)
+	}
 }
 
 func (o *streamPayloadObserver) Result() (any, error) {

@@ -40,6 +40,8 @@ func TestResponsesToCanonicalStream_MalformedEventReturnsError(t *testing.T) {
 		ResponsesEventOutputItemAdded,
 		ResponsesEventOutputTextDelta,
 		ResponsesEventFunctionCallArgumentsDelta,
+		ResponsesEventCustomToolCallInputDelta,
+		ResponsesEventCustomToolCallInputDone,
 		ResponsesEventReasoningTextDelta,
 		ResponsesEventReasoningSummaryTextDelta,
 		ResponsesEventRefusalDelta,

@@ -196,6 +196,8 @@ func TestParseAPIVersions(t *testing.T) {
 	for _, tc := range []struct{ name, doc, want string }{
 		{"a rate limit under the current apiVersion", strings.Replace(rateLimitYAML, manifest.PreviousAPIVersion, manifest.APIVersion, 1), ""},
 		{"a rate limit under the previous apiVersion", rateLimitYAML, ""},
+		{"a key under the previous apiVersion", "apiVersion: " + manifest.PreviousAPIVersion + "\nkind: Key\n", "wire: doc 0: Key under relay.wyolet.dev/v1alpha2 is the pre-v0.20 shape; rewrite it as relay.wyolet.dev/v1alpha3 (policy is gone: name it in spec.policy of the account the key runs in)"},
+		{"a host key under the previous apiVersion", "apiVersion: " + manifest.PreviousAPIVersion + "\nkind: HostKey\n", "wire: doc 0: HostKey under relay.wyolet.dev/v1alpha2 is the pre-v0.20 shape; rewrite it as relay.wyolet.dev/v1alpha3 (policyId is gone: name the provider account in spec.account and its tier policy in the account's spec.policy)"},
 		{"a policy under the previous apiVersion", previous(policyYAML), "wire: doc 0: Policy under relay.wyolet.dev/v1alpha2 is the pre-v0.20 shape; rewrite it as relay.wyolet.dev/v1alpha3 (hostKeys, rateLimit, rlBindings and keySelection are gone: link pools or credentials, rateLimits: [{ref, models}] and budgets)"},
 		{"a policy with a removed field", policyYAML + "  hostKeys: [openai-key-1]\n", "wire: doc 0 kind=Policy name=cheap-tier: Policy no longer has spec.hostKeys (use pools)"},
 		{"a policy with a removed rate-limit field", policyYAML + "  rlBindings: []\n", "wire: doc 0 kind=Policy name=cheap-tier: Policy no longer has spec.rlBindings (use rateLimits: [{ref: <name>, models: [...]}])"},

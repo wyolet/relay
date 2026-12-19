@@ -35,6 +35,8 @@ func wsHandler(d Deps) http.HandlerFunc {
 			return
 		}
 
+		ctx, release := d.Lifecycle.TrackUpgrade(r.Context())
+		defer release()
 		conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{})
 		if err != nil {
 			// Accept has already written the failure response.
@@ -50,7 +52,7 @@ func wsHandler(d Deps) http.HandlerFunc {
 			handleShape(spec, d, fw, fr)
 		}
 
-		_ = transportws.Serve(r.Context(), conn, r, perFrame, transportws.Options{
+		_ = transportws.Serve(ctx, conn, r, perFrame, transportws.Options{
 			ReadLimit: wsReadLimit(d.MaxRequestBytes),
 			// Each frame is its own request and must not share the upgrade's id.
 			PerRequest: func(ctx context.Context) context.Context { return reqid.WithNewID(ctx, slog.Default()) },

@@ -144,3 +144,8 @@ func (e Event) Aggregated(refusals bool) bool { return !e.LogOnly() || (refusals
 func CountsRefused(q EventQuery, groupBy string) bool {
 	return len(q.Refusal) > 0 || groupBy == "refusal"
 }
+
+// SetDeliveryFailure updates an event collected before response delivery ended.
+func (e *Event) SetDeliveryFailure(status int, kind, message string) {
+	e.Status, e.ErrorKind, e.ErrorMessage = status, kind, message
+}

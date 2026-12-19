@@ -13,6 +13,7 @@ import (
 
 	"github.com/wyolet/relay/pkg/metrics"
 	"github.com/wyolet/relay/pkg/usage"
+	"github.com/wyolet/relay/pkg/wal"
 )
 
 var testLogger = slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
@@ -58,4 +59,17 @@ func TestSegmentQueueCarriesUsageEvents(t *testing.T) {
 	if got := lag(); got != 0 {
 		t.Fatalf("usage flush lag = %v after the drain, want 0", got)
 	}
+}
+
+type segmentQueue = wal.Queue[usage.Event]
+
+func newSegmentQueue(
+	dir string,
+	maxLines int,
+	flushInterval time.Duration,
+	maxSegments int,
+	log *slog.Logger,
+	flushFn func([]usage.Event) error,
+) (*segmentQueue, error) {
+	return wal.Open(walConfig(Config{WALDir: dir, MaxLines: maxLines, FlushInterval: flushInterval, MaxSegments: maxSegments}, log), flushFn)
 }

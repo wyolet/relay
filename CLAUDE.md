@@ -132,9 +132,9 @@ pkg/                       — server-internal shared libs (NOT the SDK)
   ratelimit/               — Limiter (kv-backed Lua) + Rule + Reservation
   kv/                      — Store interface + Mem + Redis backends
   lifecycle/               — per-request Context + PreFlightMiddleware +
-                             PostFlightHook + Registry. The observability
-                             spine: runners build a Context, observers
-                             register hooks, FirePostFlight fans out.
+                             Hook + Collector + Registry. Runners build a
+                             Context, hooks attach results, and collectors
+                             enqueue them in registration order.
   usage/                   — usage Event record + query/eval engine
                              (filter/summarize/bucketize) + Sink/Reader.
     {clickhouse,file,
@@ -162,7 +162,8 @@ sdk/                       — SEPARATE Go module (github.com/wyolet/relay/sdk):
                              go.work); direction is server → sdk, NEVER reverse.
                              Imports nothing from app/ or internal/.
   v1/                      — CANONICAL protocol: types, Translator interface,
-                             Name + Registry, 6-event streams. Imports nothing.
+                             Name + Registry, 6-event streams. Uses the standard
+                             library and sdk/internal/jsonunion for typed JSON.
   adapters/openai/         — OpenAI vendor adapter (all wire shapes as files:
                              CC, Responses, Embeddings)
   adapters/anthropic/      — Anthropic vendor adapter
@@ -554,8 +555,8 @@ catalog-managed rows consult the section). See `.tmp/design/settings.md`.
   or `internal/` imports. The vendor adapter's `pipeline.Adapter` is generic
   (`app/adapter.specAdapter`), parameterised by upstream URL + auth strategy.
 - **Token counts come from the provider response** — no relay-side
-  tokenisation. The `Adapter.ExtractTokens([]byte)` contract takes the full
-  response buffer (streaming usage may live only in `message_start`).
+  tokenisation. Observe every streamed frame because usage can arrive
+  in the opening event as well as the final one.
 - **One Redis Lua call per request** is the goal: rate-limit reserve in a
   single script. Not three round-trips.
 - **No mid-stream failover** — failover happens pre-first-byte. After bytes
@@ -574,13 +575,17 @@ catalog-managed rows consult the section). See `.tmp/design/settings.md`.
 
 ### Post-flight contract
 
-Per-request post-flight work (`Limiter.Commit`, `Selector.RecordSuccess`,
-then `Lifecycle.FirePostFlight`) runs in a **detached goroutine** triggered
-when the caller `Close()`s `Result.Body`. It MUST NOT block the response.
-Observers are `lifecycle.PostFlightHook`s on the shared
-`lifecycle.Registry`; each runs in its own sub-goroutine with per-hook
-panic recovery. Hooks read the per-request `lifecycle.Context` and the
-`PostFlightEvent`; they never mutate.
+Once a runner returns a response, the caller closes `Result.Body` even on a
+delivery error. The closer owns completion. A refusal before a runner takes
+over goes through the handler's failure path. Never launch both paths for
+one request.
+
+Register detached work through `Registry.PostFlight`. The registry tracks
+response drains, failure reporting, and settlement until shutdown.
+`Finalize` calls `Fill` unless a stream or inline usage echo already supplied
+the results. Collectors run sequentially and enqueue without blocking.
+Settlement follows collection so buffered response bytes can be released
+before a slow store round trip. See [CONTRIBUTING.md](CONTRIBUTING.md#request-completion).
 
 ### `pkg/kv` consumer conventions
 
@@ -626,8 +631,8 @@ is gated. Full guide: `.tmp/design/cluster.md`.
 
 ### Streaming
 
-- Tee model: response bytes pass through to the caller; the post-flight
-  goroutine sees a buffered copy via `io.TeeReader` once `Body.Close()` fires.
+- The pipeline tees SSE into a `lifecycle.StreamSession` when stream observers
+  are registered. Buffered responses remain available through `Finalize`.
 - Same-shape passthrough is the 95% case. Cross-shape transform runs
   per-chunk via stateful translators (`.tmp/design/adapters.md`) — each SSE event
   is parsed at the `\n\n` boundary, translated, flushed. Either side may be
@@ -659,12 +664,10 @@ is gated. Full guide: `.tmp/design/cluster.md`.
 
 ### Observability
 
-The lifecycle hook system (`pkg/lifecycle`) is the spine: a per-request
-`Context` built at request entry by every runner (pipeline / proxy / ws),
-threaded through, handed to registered observers in the detached
-post-flight goroutine via `Registry.FirePostFlight`. New observers are
-additive — register a `PostFlightHook` at boot, no pipeline changes. Three
-observers are live:
+Runners share a `lifecycle.Context` with the observers registered in
+`cmd/relay/boot_observability.go`. Register a hook for buffered responses
+and a stream observer for incremental results. Both feed the same
+collectors. Examples include the following.
 
 - **Usage** (`app/usagelog`): PostFlight hook → bounded `Emitter`
   (drop-on-full + atomic drop counter) → `Sink`. Sinks: file (JSONL),

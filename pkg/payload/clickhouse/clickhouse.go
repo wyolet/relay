@@ -9,6 +9,7 @@ import (
 	"github.com/ClickHouse/clickhouse-go/v2"
 
 	"github.com/wyolet/relay/pkg/payload"
+	"github.com/wyolet/relay/pkg/wal"
 )
 
 // Compile-time interface assertions.
@@ -85,7 +86,7 @@ var _ payload.Closer = (*Reader)(nil)
 // payload.Sink (and, via the embedded Reader, payload.Reader) + payload.Closer.
 type Sink struct {
 	*Reader
-	wal *segmentQueue
+	wal *wal.Writer[payload.Record]
 	// recent is non-nil in dedup mode.
 	recent *recentPieces
 }
@@ -146,7 +147,9 @@ func (r *Reader) Close() error { return r.conn.Close() }
 
 // New opens a ClickHouse connection, ensures the schema, constructs the WAL
 // segment queue, and drains any segments left from a previous run.
-func New(cfg Config) (*Sink, error) {
+func New(cfg Config) (*Sink, error) { return new(Builder).Build(cfg) }
+
+func (b *Builder) Build(cfg Config) (*Sink, error) {
 	cfg.applyDefaults()
 
 	conn, err := openConn(cfg)
@@ -159,14 +162,11 @@ func New(cfg Config) (*Sink, error) {
 		s.recent = newRecentPieces(maxRecentPieces)
 	}
 
-	wal, err := newSegmentQueue(cfg.WALDir, cfg.MaxLines, cfg.MaxBytes,
-		cfg.FlushInterval, cfg.MaxSegments, s.log, s.insertBatch)
+	s.wal, err = b.stream.Open(walConfig(cfg, s.log), s.insertBatch)
 	if err != nil {
 		_ = conn.Close()
 		return nil, err
 	}
-	s.wal = wal
-	s.wal.Recover()
 
 	return s, nil
 }

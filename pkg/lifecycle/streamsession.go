@@ -46,6 +46,11 @@ type StreamSession struct {
 	buf      []byte
 	finished bool
 	frames   int
+
+	// An interrupted stream can report cumulative usage before emitting a
+	// completion. Keep only those counters when the runner opts in.
+	Fallback TokenExtractor
+	partial  map[string]int64
 }
 
 // maxPartialFrameBytes bounds the tee reframing buffer. A well-formed SSE
@@ -89,12 +94,25 @@ func (s *StreamSession) Write(p []byte) (int, error) {
 // observer and the summarizer.
 func (s *StreamSession) feed(frame []byte) {
 	s.frames++
-	s.summ.Observe(frame)
+	s.observeSummary(frame)
 	for _, no := range s.obs {
 		func() {
 			defer recoverLifecycle(s.lc, "stream observer Observe")
 			no.o.Observe(frame)
 		}()
+	}
+}
+
+func (s *StreamSession) observeSummary(frame []byte) {
+	defer recoverLifecycle(s.lc, "stream summary")
+	s.summ.Observe(frame)
+	if s.Fallback != nil && bytes.Contains(frame, []byte(`"usage`)) {
+		for k, n := range s.Fallback.ExtractTokens(frame) {
+			if s.partial == nil {
+				s.partial = make(map[string]int64)
+			}
+			s.partial[k] = max(s.partial[k], n)
+		}
 	}
 }
 
@@ -140,6 +158,9 @@ func (s *StreamSession) Finish() {
 	}
 	s.buf = nil
 	sum := s.summ.Summary()
+	if len(sum.Tokens) == 0 && len(s.partial) > 0 {
+		sum.Tokens = s.partial
+	}
 	s.lc.setStreamSummary(sum)
 	for _, no := range s.obs {
 		v := safeResult(no, s.lc)

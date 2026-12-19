@@ -18,7 +18,7 @@ type PreFlightEvent struct{}
 // in the parallel post-flight chain — see package doc for the
 // read-only invariants.
 type PostFlightEvent struct {
-	// Status is the upstream HTTP status (or 0 if the request never
+	// Status is the HTTP status sent to the caller (or 0 if the request never
 	// reached upstream — e.g. pre-flight aborted, routing failed).
 	Status int
 

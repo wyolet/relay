@@ -136,7 +136,7 @@ func TestGuardAccountRoute_PolicyIsTheRoutesOnly(t *testing.T) {
 	if omitted.Spec.PolicyID != stored.Spec.PolicyID {
 		t.Fatalf("an omitted policyId merged to %q, want the stored %q", omitted.Spec.PolicyID, stored.Spec.PolicyID)
 	}
-	guard := guardAccountRoute(Deps{})
+	guard := guardAccountRoute(guardAccount(Deps{}))
 	other := *stored
 	other.Spec.PolicyID = meta.NewID()
 	fresh := &account.Account{Meta: meta.Metadata{Name: "new-openai", Owner: meta.Global}, Spec: account.Spec{HostID: stored.Spec.HostID, PolicyID: meta.NewID()}}

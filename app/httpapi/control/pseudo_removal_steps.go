@@ -9,6 +9,7 @@ import (
 	"github.com/wyolet/relay/app/account"
 	"github.com/wyolet/relay/app/audit"
 	"github.com/wyolet/relay/app/key"
+	"github.com/wyolet/relay/app/pool"
 	"github.com/wyolet/relay/app/pseudo"
 	"github.com/wyolet/relay/app/serviceaccount"
 	"github.com/wyolet/relay/app/share"
@@ -29,10 +30,12 @@ func (w *pseudoWrite) removeRow(ctx context.Context, d Deps, r pseudo.Row) error
 	var rows []audit.Row
 	var err error
 	switch v := r.Value.(type) {
+	case *pool.Pool:
+		rows, err = poolResource.deleteStep(ctx, d, r)
 	case *key.Key:
-		rows, err = deleteStep(ctx, d, d.Stores.Key, keyChecks(d), func(k *key.Key) *meta.Metadata { return &k.Meta }, r)
+		rows, err = keyResource.deleteStep(ctx, d, r)
 	case *policy.Policy:
-		rows, err = deleteStep(ctx, d, d.Stores.Policy, policyChecks(d), func(p *policy.Policy) *meta.Metadata { return &p.Meta }, r)
+		rows, err = policyResource.deleteStep(ctx, d, r)
 	case *pseudo.Removal:
 		switch row := v.Row.(type) {
 		case *account.Account:
@@ -42,6 +45,8 @@ func (w *pseudoWrite) removeRow(ctx context.Context, d Deps, r pseudo.Row) error
 		default:
 			err = fmt.Errorf("no delete for a %T row", v.Row)
 		}
+	default:
+		return fmt.Errorf("no delete for a %T row", r.Value)
 	}
 	if err != nil {
 		return err
@@ -51,17 +56,18 @@ func (w *pseudoWrite) removeRow(ctx context.Context, d Deps, r pseudo.Row) error
 }
 
 // deleteStep deletes r's row as DELETE /{plural}/by-id/{id} does, refusing while anything references it, and returns the audit rows that route records.
-func deleteStep[T any](ctx context.Context, d Deps, store entityStore[T], checks kindChecks[T], metaOf func(*T) *meta.Metadata, r pseudo.Row) ([]audit.Row, error) {
-	stored, err := storedRow(ctx, store, metaOf, r)
+func (res resource[T]) deleteStep(ctx context.Context, d Deps, r pseudo.Row) ([]audit.Row, error) {
+	stored, err := res.storedRow(ctx, d, r)
 	if err != nil {
 		return nil, err
 	}
-	m := metaOf(stored)
+	checks := res.checks(d)
+	m := res.metaOf(stored)
 	dropped, err := checkDelete(ctx, checks, d.refuseInUse, m, stored)
 	if err != nil {
 		return nil, err
 	}
-	if err := store.Delete(ctx, m.ID); err != nil {
+	if err := res.store(d.Stores).Delete(ctx, m.ID); err != nil {
 		return nil, err
 	}
 	return deletedRows(d, checks.plural, r.Kind, m, dropped), nil
@@ -69,7 +75,7 @@ func deleteStep[T any](ctx context.Context, d Deps, store entityStore[T], checks
 
 // revokeShareStep revokes the share s as DELETE /accounts/by-id/{id} does, and fills rm.Along with each key and pool the revoke changed, as it left them.
 func (d Deps) revokeShareStep(ctx context.Context, rm *pseudo.Removal, s *account.Account, r pseudo.Row) ([]audit.Row, error) {
-	stored, err := storedRow(ctx, d.Stores.Account, func(a *account.Account) *meta.Metadata { return &a.Meta }, r)
+	stored, err := accountResource.storedRow(ctx, d, r)
 	if err != nil {
 		return nil, err
 	}
@@ -120,7 +126,7 @@ func (d Deps) changedByRevoke(ctx context.Context, c share.Change) (pseudo.Row, 
 
 // deleteServiceAccountStep deletes the service account as DELETE /service-accounts/by-id/{id} does, and checks that every row rm takes along went with it.
 func (d Deps) deleteServiceAccountStep(ctx context.Context, rm *pseudo.Removal, r pseudo.Row) ([]audit.Row, error) {
-	stored, err := storedRow(ctx, d.Stores.ServiceAccount, func(sa *serviceaccount.ServiceAccount) *meta.Metadata { return &sa.Meta }, r)
+	stored, err := serviceAccountResource.storedRow(ctx, d, r)
 	if err != nil {
 		return nil, err
 	}

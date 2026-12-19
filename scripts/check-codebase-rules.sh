@@ -112,6 +112,15 @@ else
   ok "clean"
 fi
 
+echo "Post-flight work must participate in shutdown:"
+hits=$(grep -nE '^[[:space:]]*go[[:space:]]' app/{pipeline,proxy}/*.go app/httpapi/inference/lifecycle.go | grep -v '_test.go:' || true)
+if [ -n "$hits" ]; then
+  note "Use Registry.PostFlight for detached request work:"
+  echo "$hits"
+else
+  ok "clean"
+fi
+
 if [ $fail -ne 0 ]; then
   echo
   echo "Codebase-rule check FAILED — see CLAUDE.md \"Codebase rules\"."

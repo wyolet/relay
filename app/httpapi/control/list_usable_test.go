@@ -59,12 +59,9 @@ func newUsablePoolsHarnessWith(t *testing.T, az authz.Authorizer) http.Handler {
 		Pool:    getOrNil(store.Get),
 	}}
 	r, api := testAPI(t, scopeActors)
-	registerKind[pool.Pool](
-		api, "pools", "pool", store, authz.AlwaysAllowAuthenticated{}, plmeta, nil, meta.OwnerUser,
-		listScanResolver[pool.Pool](store, plmeta),
-		nil, nil, nil, nil, nil, noSettings{}, false, nil, &poolFilter,
-		usableFor(c, "policy", refcheck.Checker.UsablePool),
-	)
+	registerKind(api, nil, kindChecks[pool.Pool]{plural: "pools", singular: "pool", authz: authz.AlwaysAllowAuthenticated{}, gov: noSettings{}}, store, plmeta, routeOptions[pool.Pool]{
+		defaultOwner: meta.OwnerUser, filter: &poolFilter, usable: usableFor(c, "policy", refcheck.Checker.UsablePool),
+	})
 	return r
 }
 
@@ -200,12 +197,9 @@ func TestListAccountsUsableByAPool(t *testing.T) {
 		Account: getOrNil(store.Get),
 	}}
 	r, api := testAPI(t, scopeActors)
-	registerKind[account.Account](
-		api, "accounts", "account", store, authz.AlwaysAllowAuthenticated{}, ameta, nil, meta.OwnerUser,
-		listScanResolver[account.Account](store, ameta),
-		nil, nil, nil, nil, nil, noSettings{}, false, nil, &accountFilter,
-		usableFor(c, "pool", refcheck.Checker.UsablePoolAccount).or("host-key", refcheck.Checker.UsableHostKeyAccount),
-	)
+	registerKind(api, nil, kindChecks[account.Account]{plural: "accounts", singular: "account", authz: authz.AlwaysAllowAuthenticated{}, gov: noSettings{}}, store, ameta, routeOptions[account.Account]{
+		defaultOwner: meta.OwnerUser, filter: &accountFilter, usable: usableFor(c, "pool", refcheck.Checker.UsablePoolAccount).or("host-key", refcheck.Checker.UsableHostKeyAccount),
+	})
 	for _, tc := range []struct {
 		query string
 		want  []string

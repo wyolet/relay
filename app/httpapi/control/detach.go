@@ -14,27 +14,12 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"github.com/wyolet/relay/app/account"
 	"github.com/wyolet/relay/app/actor"
 	"github.com/wyolet/relay/app/audit"
 	"github.com/wyolet/relay/app/authz"
-	"github.com/wyolet/relay/app/budget"
 	appcatalog "github.com/wyolet/relay/app/catalog"
-	"github.com/wyolet/relay/app/group"
-	"github.com/wyolet/relay/app/hostkey"
 	"github.com/wyolet/relay/app/httpapi"
-	"github.com/wyolet/relay/app/pool"
-	"github.com/wyolet/relay/app/project"
-	"github.com/wyolet/relay/app/role"
-	"github.com/wyolet/relay/app/serviceaccount"
-	"github.com/wyolet/relay/app/team"
 	"github.com/wyolet/relay/internal/storage"
-	"github.com/wyolet/relay/pkg/catalogkind/host"
-	"github.com/wyolet/relay/pkg/catalogkind/model"
-	"github.com/wyolet/relay/pkg/catalogkind/policy"
-	"github.com/wyolet/relay/pkg/catalogkind/pricing"
-	"github.com/wyolet/relay/pkg/catalogkind/provider"
-	"github.com/wyolet/relay/pkg/catalogkind/ratelimit"
 	"github.com/wyolet/relay/pkg/meta"
 )
 
@@ -133,7 +118,10 @@ func (d Deps) findDetachTarget(ctx context.Context, kind, plural, id string) (de
 	if d.Stores == nil {
 		return detachTarget{}, huma.Error500InternalServerError("stores not wired")
 	}
-	m, err := targetMeta(ctx, d.Stores, kind, id)
+	if _, ok := referenceKinds[kind]; !ok {
+		return detachTarget{}, notFound
+	}
+	m, _, err := planKinds[kind].read(ctx, d, id)
 	if err != nil || m == nil || !visibleTo(ctx, d.Authz, kind, id, m.Owner) {
 		return detachTarget{}, notFound
 	}
@@ -158,7 +146,7 @@ func (d Deps) boundTo(tx *appcatalog.Stores) Deps {
 // releaseAll lets go every detachable reference to t the caller may release,
 // then scans again: what the second scan finds is what still blocks.
 func (d Deps) releaseAll(ctx context.Context, t detachTarget) ([]releasedRow, []referenceItem, error) {
-	scan := referenceScans[t.kind]
+	scan := referenceKinds[t.kind].blocking
 	items, err := scan(ctx, d, t.id)
 	if err != nil {
 		return nil, nil, err
@@ -247,64 +235,4 @@ func (d Deps) auditResource(kind, id, name string, owner meta.Owner) audit.Resou
 		snap = d.Catalog.Current()
 	}
 	return audit.Resource{Kind: kind, ID: id, Name: name, Owner: &owner, Scope: audit.ScopeOf(snap, &owner)}
-}
-
-// targetMeta reads the metadata of a row of one of the referenced kinds; nil
-// when no row has id.
-func targetMeta(ctx context.Context, s *appcatalog.Stores, kind, id string) (*meta.Metadata, error) {
-	switch kind {
-	case "provider":
-		v, err := s.Provider.Get(ctx, id)
-		return rowMeta(v, err, func(v *provider.Provider) *meta.Metadata { return &v.Meta })
-	case "host":
-		v, err := s.Host.Get(ctx, id)
-		return rowMeta(v, err, func(v *host.Host) *meta.Metadata { return &v.Meta })
-	case "model":
-		v, err := s.Model.Get(ctx, id)
-		return rowMeta(v, err, func(v *model.Model) *meta.Metadata { return &v.Meta })
-	case "pricing":
-		v, err := s.Pricing.Get(ctx, id)
-		return rowMeta(v, err, func(v *pricing.Pricing) *meta.Metadata { return &v.Meta })
-	case "policy":
-		v, err := s.Policy.Get(ctx, id)
-		return rowMeta(v, err, func(v *policy.Policy) *meta.Metadata { return &v.Meta })
-	case "host-key":
-		v, err := s.HostKey.Get(ctx, id)
-		return rowMeta(v, err, func(v *hostkey.HostKey) *meta.Metadata { return &v.Meta })
-	case "rate-limit":
-		v, err := s.RateLimit.Get(ctx, id)
-		return rowMeta(v, err, func(v *ratelimit.RateLimit) *meta.Metadata { return &v.Meta })
-	case "team":
-		v, err := s.Team.Get(ctx, id)
-		return rowMeta(v, err, func(v *team.Team) *meta.Metadata { return &v.Meta })
-	case "project":
-		v, err := s.Project.Get(ctx, id)
-		return rowMeta(v, err, func(v *project.Project) *meta.Metadata { return &v.Meta })
-	case "service-account":
-		v, err := s.ServiceAccount.Get(ctx, id)
-		return rowMeta(v, err, func(v *serviceaccount.ServiceAccount) *meta.Metadata { return &v.Meta })
-	case "group":
-		v, err := s.Group.Get(ctx, id)
-		return rowMeta(v, err, func(v *group.Group) *meta.Metadata { return &v.Meta })
-	case "role":
-		v, err := s.Role.Get(ctx, id)
-		return rowMeta(v, err, func(v *role.Role) *meta.Metadata { return &v.Meta })
-	case "account":
-		v, err := s.Account.Get(ctx, id)
-		return rowMeta(v, err, func(v *account.Account) *meta.Metadata { return &v.Meta })
-	case "pool":
-		v, err := s.Pool.Get(ctx, id)
-		return rowMeta(v, err, func(v *pool.Pool) *meta.Metadata { return &v.Meta })
-	case "budget":
-		v, err := s.Budget.Get(ctx, id)
-		return rowMeta(v, err, func(v *budget.Budget) *meta.Metadata { return &v.Meta })
-	}
-	return nil, fmt.Errorf("no row lookup for kind %q", kind)
-}
-
-func rowMeta[T any](v *T, err error, m func(*T) *meta.Metadata) (*meta.Metadata, error) {
-	if err != nil || v == nil {
-		return nil, err
-	}
-	return m(v), nil
 }

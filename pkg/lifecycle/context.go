@@ -187,6 +187,10 @@ type Context struct {
 	// read the outcome. 0 until stamped.
 	ResponseStatus int
 
+	// DeliveryFailure records a failure serving an accepted response. The handler
+	// sets it before closing the body. ResponseStatus remains the provider status.
+	DeliveryFailure *PostFlightEvent
+
 	// Translator is the per-request vendor adapter, set by the runner
 	// when routing decides the upstream. Observers that want a
 	// canonical view of the response (usage, finish reason, output

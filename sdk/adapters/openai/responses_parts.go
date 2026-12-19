@@ -3,6 +3,8 @@ package openai
 import (
 	"encoding/json"
 	"fmt"
+
+	"github.com/wyolet/relay/sdk/internal/jsonunion"
 )
 
 // --- Input parts ---
@@ -139,13 +141,9 @@ func (p *ResponsesOutputTextPart) UnmarshalJSON(data []byte) error {
 	p.Text = raw.Text
 	p.Logprobs = raw.Logprobs
 	if len(raw.Annotations) > 0 {
-		anns := make([]ResponsesAnnotation, 0, len(raw.Annotations))
-		for _, ab := range raw.Annotations {
-			a, err := responsesUnmarshalAnnotation(ab)
-			if err != nil {
-				return err
-			}
-			anns = append(anns, a)
+		anns, err := jsonunion.Elements(raw.Annotations, responsesUnmarshalAnnotation)
+		if err != nil {
+			return err
 		}
 		p.Annotations = anns
 	}
@@ -193,62 +191,28 @@ func responsesUnmarshalContent(raw json.RawMessage) ([]ResponsesPart, error) {
 		return []ResponsesPart{&ResponsesTextPart{Text: s}}, nil
 	}
 	// Array form.
-	var raws []json.RawMessage
-	if err := json.Unmarshal(raw, &raws); err != nil {
-		return nil, fmt.Errorf("content array: %w", err)
-	}
-	parts := make([]ResponsesPart, 0, len(raws))
-	for _, rb := range raws {
-		p, err := responsesUnmarshalPart(rb)
-		if err != nil {
-			return nil, err
-		}
-		parts = append(parts, p)
-	}
-	return parts, nil
+	return jsonunion.Array(raw, "content", responsesUnmarshalPart)
 }
 
 // responsesUnmarshalPart dispatches to the correct ResponsesPart concrete type.
 func responsesUnmarshalPart(data []byte) (ResponsesPart, error) {
-	var probe struct {
-		Type ResponsesPartType `json:"type"`
+	typ, err := jsonunion.Type[ResponsesPartType](data, "part")
+	if err != nil {
+		return nil, err
 	}
-	if err := json.Unmarshal(data, &probe); err != nil {
-		return nil, fmt.Errorf("part: %w", err)
-	}
-	switch probe.Type {
+	switch typ {
 	case ResponsesPartTypeInputText:
-		var v ResponsesTextPart
-		if err := json.Unmarshal(data, &v); err != nil {
-			return nil, fmt.Errorf("input_text part: %w", err)
-		}
-		return &v, nil
+		return jsonunion.Decode[ResponsesPart](data, &ResponsesTextPart{}, "input_text part")
 	case ResponsesPartTypeInputImage:
-		var v ResponsesImagePart
-		if err := json.Unmarshal(data, &v); err != nil {
-			return nil, fmt.Errorf("input_image part: %w", err)
-		}
-		return &v, nil
+		return jsonunion.Decode[ResponsesPart](data, &ResponsesImagePart{}, "input_image part")
 	case ResponsesPartTypeInputFile:
-		var v ResponsesFilePart
-		if err := json.Unmarshal(data, &v); err != nil {
-			return nil, fmt.Errorf("input_file part: %w", err)
-		}
-		return &v, nil
+		return jsonunion.Decode[ResponsesPart](data, &ResponsesFilePart{}, "input_file part")
 	case ResponsesPartTypeOutputText:
-		var v ResponsesOutputTextPart
-		if err := json.Unmarshal(data, &v); err != nil {
-			return nil, fmt.Errorf("output_text part: %w", err)
-		}
-		return &v, nil
+		return jsonunion.Decode[ResponsesPart](data, &ResponsesOutputTextPart{}, "output_text part")
 	case ResponsesPartTypeRefusal:
-		var v ResponsesRefusalPart
-		if err := json.Unmarshal(data, &v); err != nil {
-			return nil, fmt.Errorf("refusal part: %w", err)
-		}
-		return &v, nil
+		return jsonunion.Decode[ResponsesPart](data, &ResponsesRefusalPart{}, "refusal part")
 	default:
 		// Copy the bytes: the source slice may alias a larger buffer that the caller reuses.
-		return &ResponsesRawPart{Type: probe.Type, Raw: append(json.RawMessage(nil), data...)}, nil
+		return &ResponsesRawPart{Type: typ, Raw: append(json.RawMessage(nil), data...)}, nil
 	}
 }

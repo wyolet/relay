@@ -4,7 +4,9 @@ package refcheck
 
 import (
 	"context"
+	"iter"
 	"net/http"
+	"slices"
 
 	"github.com/wyolet/relay/app/authz"
 	"github.com/wyolet/relay/app/hostkey"
@@ -56,11 +58,11 @@ func (c Checker) accountRef(ctx context.Context, k *hostkey.HostKey) error {
 	return nil
 }
 
-func (c Checker) poolRefs(ctx context.Context, ids []string, refOwner meta.Owner) error {
+func (c Checker) poolRefs(ctx context.Context, ids iter.Seq[string], refOwner meta.Owner) error {
 	if c.Rows.Pool == nil {
 		return nil
 	}
-	for _, id := range ids {
+	for id := range ids {
 		p := c.Rows.Pool(ctx, id)
 		if p == nil {
 			return badRequest("pool %q does not exist", id)
@@ -72,11 +74,11 @@ func (c Checker) poolRefs(ctx context.Context, ids []string, refOwner meta.Owner
 	return nil
 }
 
-func (c Checker) budgetRefs(ctx context.Context, ids []string, refOwner meta.Owner) error {
+func (c Checker) budgetRefs(ctx context.Context, ids iter.Seq[string], refOwner meta.Owner) error {
 	if c.Rows.Budget == nil {
 		return nil
 	}
-	for _, id := range ids {
+	for id := range ids {
 		b := c.Rows.Budget(ctx, id)
 		if b == nil {
 			return badRequest("budget %q does not exist", id)
@@ -152,12 +154,12 @@ func (c Checker) joinable(ctx context.Context, id string, m meta.Metadata, keyOw
 
 // PoolRefs checks pools a policy owned by refOwner links.
 func (c Checker) PoolRefs(ctx context.Context, ids []string, refOwner meta.Owner) error {
-	return c.poolRefs(ctx, ids, refOwner)
+	return c.poolRefs(ctx, slices.Values(ids), refOwner)
 }
 
 // BudgetRefs checks budgets a policy owned by refOwner links.
 func (c Checker) BudgetRefs(ctx context.Context, ids []string, refOwner meta.Owner) error {
-	return c.budgetRefs(ctx, ids, refOwner)
+	return c.budgetRefs(ctx, slices.Values(ids), refOwner)
 }
 
 // linkRef applies the shared rules to one row of kind a row of kind from, owned by refOwner, links: the caller sees it, and it lives in a scope the referrer may draw on.

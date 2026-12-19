@@ -101,7 +101,7 @@ func (d Deps) applyAccountPolicy(ctx context.Context, accountID, policyID string
 	}
 	next := *stored
 	next.Spec.PolicyID = policyID
-	fields, err := updateStep(ctx, d.Stores.Account, accountChecks(d), func(a *account.Account) *meta.Metadata { return &a.Meta }, &next)
+	fields, err := accountResource.updateStep(ctx, d, &next)
 	if err != nil {
 		return nil, nil, err
 	}

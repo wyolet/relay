@@ -4,13 +4,14 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"sort"
 	"strings"
 	"time"
 
 	"github.com/ClickHouse/clickhouse-go/v2"
 	"github.com/wyolet/relay/pkg/chttl"
 	"github.com/wyolet/relay/pkg/usage"
+	"github.com/wyolet/relay/pkg/usage/internal/querysql"
+	"github.com/wyolet/relay/pkg/wal"
 	sdkusage "github.com/wyolet/relay/sdk/usage"
 )
 
@@ -224,13 +225,15 @@ type Sink struct {
 	// serves one query at a time. Nil for an HTTP DSN, whose inserts go
 	// through conn's pool.
 	native chan *nativeInserter
-	wal    *segmentQueue
+	wal    *wal.Writer[usage.Event]
 	log    *slog.Logger
 }
 
 // New opens a ClickHouse connection, ensures the schema exists, constructs
 // the WAL segment queue, and drains any segments left from a previous run.
-func New(cfg Config) (*Sink, error) {
+func New(cfg Config) (*Sink, error) { return new(Builder).Build(cfg) }
+
+func (b *Builder) Build(cfg Config) (*Sink, error) {
 	cfg.applyDefaults()
 
 	opts, err := clickhouse.ParseDSN(cfg.DSN)
@@ -289,20 +292,11 @@ func New(cfg Config) (*Sink, error) {
 		}
 	}
 
-	wal, err := newSegmentQueue(
-		cfg.WALDir,
-		cfg.MaxLines,
-		cfg.FlushInterval,
-		cfg.MaxSegments,
-		s.log,
-		s.insertBatch,
-	)
+	s.wal, err = b.stream.Open(walConfig(cfg, s.log), s.insertBatch)
 	if err != nil {
 		_ = conn.Close()
 		return nil, err
 	}
-	s.wal = wal
-	s.wal.Recover()
 
 	return s, nil
 }
@@ -323,7 +317,7 @@ func (s *Sink) Close() error {
 	if err := s.wal.Close(); err != nil {
 		s.log.Warn("usage/clickhouse: wal close", "err", err)
 	}
-	// The WAL is closed, so no flush holds an inserter.
+	// After shutdown or handoff no flush holds an old inserter.
 	for range cap(s.native) {
 		(<-s.native).close()
 	}
@@ -461,7 +455,7 @@ func (s *Sink) Events(ctx context.Context, q usage.EventQuery) ([]usage.Event, e
 		limit = usage.MaxEventLimit
 	}
 
-	where, args := buildWhere(q, allRows)
+	where, args := querysql.ClickHouse.Events(q)
 
 	sql := fmt.Sprintf(
 		"SELECT request_id, source, ts, status, duration_ms, streamed, finish_reason, attempts, error_kind, error_message, upstream_start, upstream_response_start, upstream_response_end, relay_key_hash, policy_id, model_id, requested_model, host_id, host_key_id, tokens, extras, tags, model, host, policy, provider, cost_nanos, cost_breakdown, pricing, project_id, project, team_id, team, principal_kind, principal_id, principal, credential_kind, credential_id, relay_key, pool_id, account_id, refusal, lane_account_id, via_account_id FROM %s%s ORDER BY ts DESC, request_id DESC LIMIT %d",
@@ -562,214 +556,4 @@ func (s *Sink) Events(ctx context.Context, q usage.EventQuery) ([]usage.Event, e
 		events = append(events, ev)
 	}
 	return events, rows.Err()
-}
-
-// rowSet is which rows a query reads: an event listing every row, an aggregate (Summary/TimeSeries/Facet) the rows usage.Event.Aggregated keeps.
-type rowSet int
-
-const (
-	allRows rowSet = iota
-	usageRows
-	usageAndRefusals
-)
-
-// aggregateRows is the row set of an aggregate over q grouped by groupBy (usage.CountsRefused).
-func aggregateRows(q usage.EventQuery, groupBy string) rowSet {
-	if usage.CountsRefused(q, groupBy) {
-		return usageAndRefusals
-	}
-	return usageRows
-}
-
-// buildWhere generates the WHERE clause and positional args for an EventQuery.
-// An aggregate's row set excludes LogOnly events — pre-upstream rejections,
-// status 0 + error_kind — which belong to the logs view, not usage stats,
-// except relay refusals when it counts them. Event listings keep them all.
-func buildWhere(q usage.EventQuery, rows rowSet) (string, []any) {
-	var clauses []string
-	var args []any
-
-	in := func(col string, vals []string) {
-		if len(vals) == 0 {
-			return
-		}
-		ph := make([]string, len(vals))
-		for i, v := range vals {
-			ph[i] = "?"
-			args = append(args, v)
-		}
-		clauses = append(clauses, col+" IN ("+strings.Join(ph, ",")+")")
-	}
-
-	// Lower bound: From if set, else relative Since. Upper bound: To.
-	if !q.From.IsZero() {
-		clauses = append(clauses, "ts >= ?")
-		args = append(args, q.From)
-	} else if q.Since > 0 {
-		clauses = append(clauses, fmt.Sprintf("ts >= now() - INTERVAL %d SECOND", int64(q.Since.Seconds())))
-	}
-	if !q.To.IsZero() {
-		clauses = append(clauses, "ts <= ?")
-		args = append(args, q.To)
-	}
-	if !q.Before.IsZero() {
-		clauses = append(clauses, "ts < ?")
-		args = append(args, q.Before)
-	}
-	if !q.CursorTS.IsZero() {
-		clauses = append(clauses, "(ts, request_id) < (?, ?)")
-		args = append(args, q.CursorTS, q.CursorID)
-	}
-	if q.RequestID != "" {
-		clauses = append(clauses, "request_id = ?")
-		args = append(args, q.RequestID)
-	}
-	// Read scope is a disjunction, not another IN filter: the caller's
-	// projects OR their own traffic.
-	if len(q.ScopeProjectID) > 0 || len(q.ScopeRelayKeyHash) > 0 || len(q.ScopePrincipalID) > 0 {
-		scopeIn := func(col string, vals []string) string {
-			if len(vals) == 0 {
-				return ""
-			}
-			ph := make([]string, len(vals))
-			for i, v := range vals {
-				ph[i] = "?"
-				args = append(args, v)
-			}
-			return col + " IN (" + strings.Join(ph, ",") + ")"
-		}
-		var or []string
-		for _, c := range []string{
-			scopeIn("project_id", q.ScopeProjectID),
-			scopeIn("relay_key_hash", q.ScopeRelayKeyHash),
-			scopeIn("principal_id", q.ScopePrincipalID),
-		} {
-			if c != "" {
-				or = append(or, c)
-			}
-		}
-		clauses = append(clauses, "("+strings.Join(or, " OR ")+")")
-	}
-	in("relay_key_hash", q.RelayKeyHash)
-	in("policy_id", q.PolicyID)
-	in("pool_id", q.PoolID)
-	in("account_id", q.AccountID)
-	in("lane_account_id", q.LaneAccountID)
-	in("via_account_id", q.ViaAccountID)
-	in("project_id", q.ProjectID)
-	in("team_id", q.TeamID)
-	in("principal_id", q.PrincipalID)
-	in("model_id", q.ModelID)
-	in("host_id", q.HostID)
-	in("source", q.Source)
-	in("finish_reason", q.FinishReason)
-	in("error_kind", q.ErrorKind)
-	in("refusal", q.Refusal)
-	if q.StatusMin > 0 {
-		clauses = append(clauses, "status >= ?")
-		args = append(args, uint16(q.StatusMin))
-	}
-	if q.StatusMax > 0 {
-		clauses = append(clauses, "status <= ?")
-		args = append(args, uint16(q.StatusMax))
-	}
-	if len(q.Status) > 0 {
-		ph := make([]string, len(q.Status))
-		for i, v := range q.Status {
-			ph[i] = "?"
-			args = append(args, uint16(v))
-		}
-		clauses = append(clauses, "status IN ("+strings.Join(ph, ",")+")")
-	}
-	in("host_key_id", q.HostKeyID)
-	in("requested_model", q.RequestedModel)
-	in("model", q.Model)
-	in("host", q.Host)
-	in("policy", q.Policy)
-	in("provider", q.Provider)
-	in("relay_key", q.RelayKey)
-	for _, k := range sortedTagKeys(q.Tags) {
-		vals := q.Tags[k]
-		if len(vals) == 0 {
-			continue
-		}
-		args = append(args, k)
-		ph := make([]string, len(vals))
-		for i, v := range vals {
-			ph[i] = "?"
-			args = append(args, v)
-		}
-		clauses = append(clauses, "tags[?] IN ("+strings.Join(ph, ",")+")")
-	}
-	if q.Streamed != nil {
-		v := uint8(0)
-		if *q.Streamed {
-			v = 1
-		}
-		clauses = append(clauses, "streamed = ?")
-		args = append(args, v)
-	}
-	if q.ErrorsOnly != nil {
-		if *q.ErrorsOnly {
-			clauses = append(clauses, "(status >= 400 OR error_kind != '')")
-		} else {
-			clauses = append(clauses, "(status < 400 AND error_kind = '')")
-		}
-	}
-	if q.AttemptsMin > 0 {
-		clauses = append(clauses, "attempts >= ?")
-		args = append(args, uint16(q.AttemptsMin))
-	}
-	if q.DurationMsMin > 0 {
-		clauses = append(clauses, "duration_ms >= ?")
-		args = append(args, q.DurationMsMin)
-	}
-	if q.DurationMsMax > 0 {
-		clauses = append(clauses, "duration_ms <= ?")
-		args = append(args, q.DurationMsMax)
-	}
-	if q.TTFTMsMin > 0 || q.TTFTMsMax > 0 {
-		// Sentinel -1 means no upstream timing; exclude those rows.
-		clauses = append(clauses, "upstream_response_start >= 0")
-		if q.TTFTMsMin > 0 {
-			clauses = append(clauses, "intDiv(upstream_response_start, 1000) >= ?")
-			args = append(args, q.TTFTMsMin)
-		}
-		if q.TTFTMsMax > 0 {
-			clauses = append(clauses, "intDiv(upstream_response_start, 1000) <= ?")
-			args = append(args, q.TTFTMsMax)
-		}
-	}
-	if q.Q != "" {
-		needle := "%" + q.Q + "%"
-		clauses = append(clauses, "(request_id ILIKE ? OR model_id ILIKE ? OR requested_model ILIKE ? OR source ILIKE ?)")
-		args = append(args, needle, needle, needle, needle)
-	}
-
-	// Mirrors usage.Event.Aggregated.
-	switch rows {
-	case usageRows:
-		clauses = append(clauses, "refusal = '' AND NOT (status = 0 AND error_kind != '')")
-	case usageAndRefusals:
-		clauses = append(clauses, "NOT (status = 0 AND error_kind != '' AND refusal = '')")
-	}
-
-	if len(clauses) == 0 {
-		return "", args
-	}
-	return " WHERE " + strings.Join(clauses, " AND "), args
-}
-
-// sortedTagKeys gives the tag filter a deterministic clause order (map
-// iteration is randomized).
-func sortedTagKeys(tags map[string][]string) []string {
-	if len(tags) == 0 {
-		return nil
-	}
-	keys := make([]string, 0, len(tags))
-	for k := range tags {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys
 }

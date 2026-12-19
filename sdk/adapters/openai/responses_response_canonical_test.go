@@ -2,6 +2,7 @@ package openai
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -313,5 +314,23 @@ func TestResponsesWireVerbatimRoundTrip(t *testing.T) {
 				t.Errorf("got  %s\nwant %s", out, tc.in)
 			}
 		})
+	}
+}
+
+func TestResponsesInvalidRawValues(t *testing.T) {
+	for _, v := range []any{
+		ResponsesTools{&ResponsesRawTool{Raw: json.RawMessage("{")}},
+		&ResponsesOutputTextPart{Annotations: []ResponsesAnnotation{&ResponsesRawAnnotation{JSON: json.RawMessage("{")}}},
+	} {
+		if _, err := json.Marshal(v); err == nil {
+			t.Errorf("%T accepted invalid raw JSON", v)
+		}
+	}
+}
+
+func TestResponsesInvalidOutputPart(t *testing.T) {
+	item, err := responsesUnmarshalItem([]byte(`{"type":"function_call_output","output":[{"type":"input_text","text":42}]}`), false)
+	if item != nil || err == nil || !strings.HasPrefix(err.Error(), "function_call_output item: function_call_output.output: input_text part: ") {
+		t.Fatalf("got (%v, %v)", item, err)
 	}
 }

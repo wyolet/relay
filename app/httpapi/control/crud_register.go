@@ -3,9 +3,12 @@ package control
 import (
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/wyolet/relay/app/account"
+	"github.com/wyolet/relay/app/budget"
 	"github.com/wyolet/relay/app/group"
 	"github.com/wyolet/relay/app/hostkey"
 	"github.com/wyolet/relay/app/key"
+	"github.com/wyolet/relay/app/pool"
 	"github.com/wyolet/relay/app/project"
 	"github.com/wyolet/relay/app/refcheck"
 	"github.com/wyolet/relay/app/role"
@@ -22,314 +25,100 @@ import (
 	"github.com/wyolet/relay/pkg/meta"
 )
 
-// registerCRUD wires the CRUD kinds onto api and returns how each finds its rows. metaOf closures + slug resolvers are supplied per kind.
+type crudMount struct {
+	api     huma.API
+	d       Deps
+	protect huma.Middlewares
+	rows    kindIndex
+}
+
+func (r resource[T]) mount(m crudMount, opts routeOptions[T]) {
+	if opts.refuseInUse == nil {
+		opts.refuseInUse = m.d.refuseInUse
+	}
+	m.rows.add(registerKind(m.api, m.protect, r.checks(m.d), r.store(m.d.Stores), r.metaOf, opts))
+}
+
 func registerCRUD(api huma.API, d Deps, protect huma.Middlewares) kindIndex {
-	rows := kindIndex{}
-	pmeta := func(p *provider.Provider) *meta.Metadata { return &p.Meta }
-	hmeta := func(h *host.Host) *meta.Metadata { return &h.Meta }
-	mmeta := func(m *model.Model) *meta.Metadata { return &m.Meta }
-	kmeta := func(k *hostkey.HostKey) *meta.Metadata { return &k.Meta }
-	rlmeta := func(r *ratelimit.RateLimit) *meta.Metadata { return &r.Meta }
-	polmeta := func(p *policy.Policy) *meta.Metadata { return &p.Meta }
-	prmeta := func(p *pricing.Pricing) *meta.Metadata { return &p.Meta }
-	bmeta := func(b *binding.Binding) *meta.Metadata { return &b.Meta }
-	rkmeta := func(k *key.Key) *meta.Metadata { return &k.Meta }
-	tmeta := func(t *team.Team) *meta.Metadata { return &t.Meta }
-	projmeta := func(p *project.Project) *meta.Metadata { return &p.Meta }
-	sameta := func(sa *serviceaccount.ServiceAccount) *meta.Metadata { return &sa.Meta }
-	gmeta := func(g *group.Group) *meta.Metadata { return &g.Meta }
-	rolemeta := func(r *role.Role) *meta.Metadata { return &r.Meta }
-	rbmeta := func(b *rolebinding.RoleBinding) *meta.Metadata { return &b.Meta }
+	m := crudMount{api, d, protect, kindIndex{}}
 	dk := newDirectoryKinds(d, newDirectoryOps(d))
 	c := refs(d)
-
-	tc := teamChecks(d)
-	rows.add(registerKind[team.Team](
-		api, tc.plural, tc.singular, dk.teams, d.Authz, tmeta,
-		tc.validate,
-		meta.OwnerOrganization,
-		listScanResolver(d.Stores.Team, tmeta),
-		tc.guard,
-		nil,
-		nil,
-		d.refuseInUse,
-		nil,
-		d.Catalog,
-		false,
-		protect,
-		&teamFilter,
-		nil,
-	))
-
-	projc := projectChecks(d)
-	rows.add(registerKind[project.Project](
-		api, projc.plural, projc.singular, dk.projects, d.Authz, projmeta,
-		projc.validate,
-		meta.OwnerTeam,
-		listScanResolver(d.Stores.Project, projmeta),
-		projc.guard,
-		nil,
-		nil,
-		d.refuseInUse,
-		nil,
-		d.Catalog,
-		false,
-		protect,
-		&projectFilter,
-		nil,
-	))
-
-	sac := serviceAccountChecks(d)
-	rows.add(registerKind[serviceaccount.ServiceAccount](
-		api, sac.plural, sac.singular, dk.serviceAccounts, d.Authz, sameta,
-		sac.validate,
-		meta.OwnerProject,
-		listScanResolver(d.Stores.ServiceAccount, sameta),
-		sac.guard,
-		nil,
-		nil,
-		d.refuseInUse,
-		nil,
-		d.Catalog,
-		false,
-		protect,
-		&serviceAccountFilter,
-		nil,
-	))
-
-	gc := groupChecks(d)
-	rows.add(registerKind[group.Group](
-		api, gc.plural, gc.singular, dk.groups, d.Authz, gmeta,
-		gc.validate,
-		meta.OwnerOrganization,
-		listScanResolver(d.Stores.Group, gmeta),
-		gc.guard,
-		nil,
-		nil,
-		d.refuseInUse,
-		nil,
-		d.Catalog,
-		false,
-		protect,
-		&groupFilter,
-		nil,
-	))
-
-	rc := roleChecks(d)
-	rows.add(registerKind[role.Role](
-		api, rc.plural, rc.singular, dk.roles, d.Authz, rolemeta,
-		rc.validate,
-		meta.OwnerOrganization,
-		listScanResolver(d.Stores.Role, rolemeta),
-		rc.guard,
-		nil,
-		nil,
-		d.refuseInUse,
-		nil,
-		d.Catalog,
-		false,
-		protect,
-		&roleFilter,
-		nil,
-	))
-
-	rbc := roleBindingChecks(d)
-	rows.add(registerKind[rolebinding.RoleBinding](
-		api, rbc.plural, rbc.singular, dk.roleBindings, d.Authz, rbmeta,
-		rbc.validate,
-		"",
-		listScanResolver(d.Stores.RoleBinding, rbmeta),
-		rbc.guard,
-		nil,
-		nil,
-		d.refuseInUse,
-		nil,
-		d.Catalog,
-		false,
-		protect,
-		&roleBindingFilter,
-		nil,
-	))
-
-	pvc := providerChecks(d)
-	rows.add(registerKind[provider.Provider](
-		api, pvc.plural, pvc.singular, d.Stores.Provider, d.Authz, pmeta,
-		pvc.validate,
-		"",
-		listScanResolver(d.Stores.Provider, pmeta),
-		pvc.guard,
-		nil,
-		nil,
-		d.refuseInUse,
-		nil,
-		d.Catalog,
-		false,
-		protect,
-		&providerFilter,
-		nil,
-	))
-
-	hc := hostChecks(d)
-	rows.add(registerKind[host.Host](
-		api, hc.plural, hc.singular, d.Stores.Host, d.Authz, hmeta,
-		hc.validate,
-		"",
-		listScanResolver(d.Stores.Host, hmeta),
-		hc.guard,
-		enrichHostStatus(d),
-		enrichHostStatusAll(d),
-		d.refuseInUse,
-		nil,
-		d.Catalog,
-		false,
-		protect,
-		&hostFilter,
-		nil,
-	))
-
-	mc := modelChecks(d)
-	rows.add(registerKind[model.Model](
-		api, mc.plural, mc.singular, d.Stores.Model, d.Authz, mmeta,
-		mc.validate,
-		"",
-		listScanResolver(d.Stores.Model, mmeta),
-		mc.guard,
-		nil,
-		nil,
-		d.refuseInUse,
-		nil,
-		d.Catalog,
-		false,
-		protect,
-		&modelFilter,
-		nil,
-	))
-
-	hkc := hostKeyChecks(d)
-	rows.add(registerKind[hostkey.HostKey](
-		api, hkc.plural, hkc.singular, d.Stores.HostKey, d.Authz, kmeta,
-		hkc.validate,
-		meta.OwnerUser,
-		listScanResolver(d.Stores.HostKey, kmeta),
-		hkc.guard,
-		enrichHostKeyPolicies(d),
-		enrichHostKeyPoliciesAll(d),
-		d.refuseInUse,
-		mergeHostKeyPreserveValue,
-		d.Catalog,
-		false,
-		protect,
-		&hostKeyFilter,
-		usableFor(c, "pool", refcheck.Checker.UsableHostKey),
-	))
-
-	rlc := rateLimitChecks(d)
-	rows.add(registerKind[ratelimit.RateLimit](
-		api, rlc.plural, rlc.singular, d.Stores.RateLimit, d.Authz, rlmeta,
-		rlc.validate,
-		meta.OwnerUser,
-		listScanResolver(d.Stores.RateLimit, rlmeta),
-		rlc.guard,
-		nil,
-		nil,
-		d.refuseInUse,
-		nil,
-		d.Catalog,
-		false,
-		protect,
-		&rateLimitFilter,
-		usableFor(c, "policy", refcheck.Checker.UsableRateLimit),
-	))
-
-	pc := policyChecks(d)
-	rows.add(registerKind[policy.Policy](
-		api, pc.plural, pc.singular, d.Stores.Policy, d.Authz, polmeta,
-		pc.validate,
-		meta.OwnerUser,
-		listScanResolver(d.Stores.Policy, polmeta),
-		pc.guard,
-		enrichPolicyEditable(d),
-		skipPolicyListEnrich,
-		d.refuseInUse,
-		nil,
-		d.Catalog,
-		false,
-		protect,
-		&policyFilter,
-		&usableFilter[policy.Policy]{checker: c, purposes: []usablePurpose[policy.Policy]{
+	teamResource.mount(m, routeOptions[team.Team]{
+		filter: &teamFilter, routeStore: dk.teams, defaultOwner: meta.OwnerOrganization,
+	})
+	projectResource.mount(m, routeOptions[project.Project]{
+		filter: &projectFilter, routeStore: dk.projects, defaultOwner: meta.OwnerTeam,
+	})
+	serviceAccountResource.mount(m, routeOptions[serviceaccount.ServiceAccount]{
+		filter: &serviceAccountFilter, routeStore: dk.serviceAccounts, defaultOwner: meta.OwnerProject,
+	})
+	groupResource.mount(m, routeOptions[group.Group]{
+		filter: &groupFilter, routeStore: dk.groups, defaultOwner: meta.OwnerOrganization,
+	})
+	roleResource.mount(m, routeOptions[role.Role]{
+		filter: &roleFilter, routeStore: dk.roles, defaultOwner: meta.OwnerOrganization,
+	})
+	roleBindingResource.mount(m, routeOptions[rolebinding.RoleBinding]{
+		filter: &roleBindingFilter, routeStore: dk.roleBindings,
+	})
+	providerResource.mount(m, routeOptions[provider.Provider]{filter: &providerFilter})
+	hostResource.mount(m, routeOptions[host.Host]{
+		filter: &hostFilter, enrich: enrichHostStatus(d), enrichList: enrichHostStatusAll(d),
+	})
+	modelResource.mount(m, routeOptions[model.Model]{filter: &modelFilter})
+	hostKeyResource.mount(m, routeOptions[hostkey.HostKey]{
+		filter: &hostKeyFilter, defaultOwner: meta.OwnerUser,
+		enrich: enrichHostKeyPolicies(d), enrichList: enrichHostKeyPoliciesAll(d),
+		mergeUpdate: mergeHostKeyPreserveValue, usable: usableFor(c, "pool", refcheck.Checker.UsableHostKey),
+	})
+	rateLimitResource.mount(m, routeOptions[ratelimit.RateLimit]{
+		filter: &rateLimitFilter, defaultOwner: meta.OwnerUser,
+		usable: usableFor(c, "policy", refcheck.Checker.UsableRateLimit),
+	})
+	policyResource.mount(m, routeOptions[policy.Policy]{
+		filter: &policyFilter, defaultOwner: meta.OwnerUser,
+		enrich: enrichPolicyEditable(d), enrichList: skipPolicyListEnrich,
+		usable: &usableFilter[policy.Policy]{checker: c, purposes: []usablePurpose[policy.Policy]{
 			{name: "account", linker: "an account", kind: "account", check: refcheck.Checker.UsablePolicy},
 		}},
-	))
+	})
+	pricingResource.mount(m, routeOptions[pricing.Pricing]{filter: &pricingFilter})
+	bindingResource.mount(m, routeOptions[binding.Binding]{filter: &bindingFilter})
+	keyResource.mount(m, routeOptions[key.Key]{
+		filter: &keyFilter, defaultOwner: meta.OwnerProject,
+		enrich: enrichKey(d), enrichList: enrichKeys(d), mergeUpdate: mergeKey,
+		skipCreate: true, // Only registerKeyCreate returns the generated bearer.
+	})
 
-	prc := pricingChecks(d)
-	rows.add(registerKind[pricing.Pricing](
-		api, prc.plural, prc.singular, d.Stores.Pricing, d.Authz, prmeta,
-		prc.validate,
-		"",
-		listScanResolver(d.Stores.Pricing, prmeta),
-		prc.guard,
-		nil,
-		nil,
-		d.refuseInUse,
-		nil,
-		d.Catalog,
-		false,
-		protect,
-		&pricingFilter,
-		nil,
-	))
-
-	bc := bindingChecks(d)
-	rows.add(registerKind[binding.Binding](
-		api, bc.plural, bc.singular, d.Stores.Binding, d.Authz, bmeta,
-		bc.validate,
-		"",
-		listScanResolver(d.Stores.Binding, bmeta),
-		bc.guard,
-		nil,
-		nil,
-		d.refuseInUse,
-		nil,
-		d.Catalog,
-		false,
-		protect,
-		&bindingFilter,
-		nil,
-	))
-
-	// keys uses a custom POST handler (registerKeyCreate) that
-	// generates the bearer plaintext server-side and returns it once. The
-	// generic CRUD POST is therefore skipped here.
-	kc := keyChecks(d)
-	rows.add(registerKind[key.Key](
-		api, kc.plural, kc.singular, d.Stores.Key, d.Authz, rkmeta,
-		kc.validate,
-		meta.OwnerProject,
-		listScanResolver(d.Stores.Key, rkmeta),
-		kc.guard,
-		enrichKey(d),
-		enrichKeys(d),
-		d.refuseInUse,
-		// Credential material is server-managed: PUT can neither wipe nor
-		// overwrite it. Rotation goes through POST /keys/by-id/{id}/rotate.
-		// An omitted accountId keeps the key's lane.
-		func(existing, incoming *key.Key) {
-			incoming.Spec.KeyHash = existing.Spec.KeyHash
-			incoming.Spec.Prefix = existing.Spec.Prefix
-			incoming.Spec.PreviousKeyHash = existing.Spec.PreviousKeyHash
-			incoming.Spec.GraceUntil = existing.Spec.GraceUntil
-			incoming.Spec.Principal = existing.Spec.Principal
-			if incoming.Spec.AccountID == "" {
-				incoming.Spec.AccountID = existing.Spec.AccountID
-			}
-		},
-		d.Catalog,
-		true, // skipCreate
-		protect,
-		&keyFilter,
-		nil,
-	))
 	registerKeyCreate(api, d, protect)
-	registerUpstreamCRUD(api, d, protect, rows)
-	return rows
+
+	// Direct account edits must also enforce the policy subresource rule.
+	accountResource.mount(m, routeOptions[account.Account]{
+		wrapGuard:  guardAccountRoute,
+		routeStore: accountRows{Store: d.Stores.Account, d: d}, defaultOwner: meta.OwnerUser, filter: &accountFilter,
+		enrich: d.enrichAccount, enrichList: d.enrichAccounts, refuseInUse: d.accountInUse,
+		mergeUpdate: mergeAccountServerFields,
+		usable:      usableFor(c, "pool", refcheck.Checker.UsablePoolAccount).or("host-key", refcheck.Checker.UsableHostKeyAccount),
+	})
+	poolResource.mount(m, routeOptions[pool.Pool]{
+		filter: &poolFilter, defaultOwner: meta.OwnerUser, usable: usableFor(c, "policy", refcheck.Checker.UsablePool),
+	})
+	budgetResource.mount(m, routeOptions[budget.Budget]{
+		filter: &budgetFilter, defaultOwner: meta.OwnerUser, usable: usableFor(c, "policy", refcheck.Checker.UsableBudget),
+	})
+	return m.rows
+}
+
+// Credential material is server-managed: PUT can neither wipe nor
+// overwrite it. Rotation goes through POST /keys/by-id/{id}/rotate.
+// An omitted accountId keeps the key's lane.
+func mergeKey(existing, incoming *key.Key) {
+	incoming.Spec.KeyHash = existing.Spec.KeyHash
+	incoming.Spec.Prefix = existing.Spec.Prefix
+	incoming.Spec.PreviousKeyHash = existing.Spec.PreviousKeyHash
+	incoming.Spec.GraceUntil = existing.Spec.GraceUntil
+	incoming.Spec.Principal = existing.Spec.Principal
+	if incoming.Spec.AccountID == "" {
+		incoming.Spec.AccountID = existing.Spec.AccountID
+	}
 }

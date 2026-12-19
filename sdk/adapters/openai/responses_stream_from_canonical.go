@@ -23,8 +23,6 @@ func (ResponsesTranslator) NewFromCanonicalStreamFor(req *v1.Request) func(chunk
 	return s.translate
 }
 
-// --- request conversion helpers ---
-
 // canonicalToResponsesStream converts canonical SSE frames to Responses SSE frames.
 // This is the "from canonical" direction: used when serving Responses inbound callers
 // whose upstream was translated through canonical.
@@ -33,7 +31,6 @@ type canonicalToResponsesStream struct {
 	model       string
 	created     int64
 	outputItems map[string]responsesStreamItem // itemID → state
-	outputIndex map[string]int                 // itemID → outputIndex
 	closedItems []ResponsesItem
 	seq         int // next sequence_number; per-stream state, never on the Translator (rule 6)
 	custom      *responsesCustomLowering
@@ -58,7 +55,6 @@ func (s *canonicalToResponsesStream) translate(chunk []byte) ([]byte, error) {
 
 	if s.outputItems == nil {
 		s.outputItems = make(map[string]responsesStreamItem)
-		s.outputIndex = make(map[string]int)
 	}
 
 	var frames []ResponsesSSEFrame
@@ -81,10 +77,8 @@ func (s *canonicalToResponsesStream) translate(chunk []byte) ([]byte, error) {
 			Status:    ResponsesStatusInProgress,
 			Output:    []ResponsesItem{},
 		}
-		createdData, _ := json.Marshal(ResponsesCreatedEvent{Response: stub})
-		frames = append(frames, ResponsesSSEFrame{Event: ResponsesEventCreated, Data: createdData})
-		inProgData, _ := json.Marshal(ResponsesInProgressEvent{Response: stub})
-		frames = append(frames, ResponsesSSEFrame{Event: ResponsesEventInProgress, Data: inProgData})
+		frames = append(frames, responsesFrame(ResponsesEventCreated, ResponsesCreatedEvent{Response: stub}))
+		frames = append(frames, responsesFrame(ResponsesEventInProgress, ResponsesInProgressEvent{Response: stub}))
 
 	case v1.EventItemStarted:
 		var ev v1.ItemStartedEvent
@@ -93,56 +87,53 @@ func (s *canonicalToResponsesStream) translate(chunk []byte) ([]byte, error) {
 		}
 		// R-3: capture name and call id from item.started so function call events carry them; the item id stands in only for a producer that sends no call id.
 		// Custom-ness is decided here, from the name alone, and kept for the item's whole lifecycle: added and done must describe the same item type, and an upstream that omits the name at item.started leaves nothing else to match on.
-		s.outputItems[ev.ItemID] = responsesStreamItem{
+		st := responsesStreamItem{
 			itemType:    ev.ItemType,
 			outputIndex: ev.Index,
 			name:        ev.Name,
 			callID:      cmp.Or(ev.CallID, ev.ItemID),
 			custom:      ev.ItemType == v1.ItemTypeFunctionCall && s.custom.isCustomName(ev.Name),
 		}
-		s.outputIndex[ev.ItemID] = ev.Index
+		s.outputItems[ev.ItemID] = st
+		var item ResponsesItem
 		switch ev.ItemType {
 		case v1.ItemTypeMessage:
-			msgItem := &ResponsesMessage{
+			item = &ResponsesMessage{
 				ID:     ev.ItemID,
 				Role:   ResponsesRoleAssistant,
 				Status: ResponsesStatusInProgress,
 			}
-			addedData, _ := json.Marshal(ResponsesItemAddedEvent{OutputIndex: ev.Index, Item: msgItem})
-			frames = append(frames, ResponsesSSEFrame{Event: ResponsesEventOutputItemAdded, Data: addedData})
-			partData, _ := json.Marshal(ResponsesContentPartAddedEvent{
-				ItemID:       ev.ItemID,
-				OutputIndex:  ev.Index,
-				ContentIndex: 0,
-				Part:         &ResponsesOutputTextPart{Text: ""},
-			})
-			frames = append(frames, ResponsesSSEFrame{Event: ResponsesEventContentPartAdded, Data: partData})
-
 		case v1.ItemTypeFunctionCall:
-			var callItem ResponsesItem = &ResponsesFunctionCall{
+			item = &ResponsesFunctionCall{
 				ID:     ev.ItemID,
 				CallID: ev.CallID,
 				Name:   ev.Name,
 				Status: ResponsesStatusInProgress,
 			}
-			if s.outputItems[ev.ItemID].custom {
-				callItem = &ResponsesCustomToolCall{
+			if st.custom {
+				item = &ResponsesCustomToolCall{
 					ID:     ev.ItemID,
 					CallID: ev.CallID,
 					Name:   ev.Name,
 					Status: ResponsesStatusInProgress,
 				}
 			}
-			addedData, _ := json.Marshal(ResponsesItemAddedEvent{OutputIndex: ev.Index, Item: callItem})
-			frames = append(frames, ResponsesSSEFrame{Event: ResponsesEventOutputItemAdded, Data: addedData})
-
 		case v1.ItemTypeReasoning:
-			rItem := &ResponsesReasoning{
+			item = &ResponsesReasoning{
 				ID:     ev.ItemID,
 				Status: ResponsesStatusInProgress,
 			}
-			addedData, _ := json.Marshal(ResponsesItemAddedEvent{OutputIndex: ev.Index, Item: rItem})
-			frames = append(frames, ResponsesSSEFrame{Event: ResponsesEventOutputItemAdded, Data: addedData})
+		default:
+			return nil, nil
+		}
+		frames = append(frames, responsesFrame(ResponsesEventOutputItemAdded, ResponsesItemAddedEvent{OutputIndex: ev.Index, Item: item}))
+		if ev.ItemType == v1.ItemTypeMessage {
+			frames = append(frames, responsesFrame(ResponsesEventContentPartAdded, ResponsesContentPartAddedEvent{
+				ItemID:       ev.ItemID,
+				OutputIndex:  ev.Index,
+				ContentIndex: 0,
+				Part:         &ResponsesOutputTextPart{Text: ""},
+			}))
 		}
 
 	case v1.EventItemDelta:
@@ -155,16 +146,19 @@ func (s *canonicalToResponsesStream) translate(chunk []byte) ([]byte, error) {
 			return nil, nil
 		}
 		switch ev.Kind {
-		case v1.DeltaKindText:
+		case v1.DeltaKindText, v1.DeltaKindReasoning:
 			st.textBuf = append(st.textBuf, ev.Delta...)
 			s.outputItems[ev.ItemID] = st
-			deltaData, _ := json.Marshal(ResponsesOutputTextDeltaEvent{
+			event := ResponsesEventOutputTextDelta
+			if ev.Kind == v1.DeltaKindReasoning {
+				event = ResponsesEventReasoningTextDelta
+			}
+			frames = append(frames, responsesFrame(event, ResponsesOutputTextDeltaEvent{
 				ItemID:       ev.ItemID,
 				OutputIndex:  st.outputIndex,
 				ContentIndex: 0,
 				Delta:        ev.Delta,
-			})
-			frames = append(frames, ResponsesSSEFrame{Event: ResponsesEventOutputTextDelta, Data: deltaData})
+			}))
 
 		case v1.DeltaKindArguments:
 			st.argsBuf = append(st.argsBuf, ev.Delta...)
@@ -173,25 +167,13 @@ func (s *canonicalToResponsesStream) translate(chunk []byte) ([]byte, error) {
 				// A custom tool's input is the freeform string inside the JSON arguments, which only becomes readable once the object closes — so the whole input ships as one delta from itemDoneFrames.
 				break
 			}
-			// R-3: emit callID and name from stored per-item state.
-			deltaData, _ := json.Marshal(ResponsesFunctionCallArgumentsDeltaEvent{
+			frames = append(frames, responsesFrame(ResponsesEventFunctionCallArgumentsDelta, ResponsesFunctionCallArgumentsDeltaEvent{
 				ItemID:      ev.ItemID,
 				OutputIndex: st.outputIndex,
 				CallID:      st.callID,
 				Delta:       ev.Delta,
-			})
-			frames = append(frames, ResponsesSSEFrame{Event: ResponsesEventFunctionCallArgumentsDelta, Data: deltaData})
+			}))
 
-		case v1.DeltaKindReasoning:
-			st.textBuf = append(st.textBuf, ev.Delta...)
-			s.outputItems[ev.ItemID] = st
-			deltaData, _ := json.Marshal(ResponsesReasoningTextDeltaEvent{
-				ItemID:       ev.ItemID,
-				OutputIndex:  st.outputIndex,
-				ContentIndex: 0,
-				Delta:        ev.Delta,
-			})
-			frames = append(frames, ResponsesSSEFrame{Event: ResponsesEventReasoningTextDelta, Data: deltaData})
 		}
 
 	case v1.EventItemCompleted:
@@ -199,7 +181,7 @@ func (s *canonicalToResponsesStream) translate(chunk []byte) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		frames = append(frames, doneFrames...)
+		frames = doneFrames
 
 	case v1.EventGenerationCompleted:
 		var ev v1.GenerationCompletedEvent
@@ -228,8 +210,7 @@ func (s *canonicalToResponsesStream) translate(chunk []byte) ([]byte, error) {
 		default:
 			finalEvent = ResponsesEventCompleted
 		}
-		completedData, _ := json.Marshal(ResponsesCompletedEvent{Response: finalResp})
-		frames = append(frames, ResponsesSSEFrame{Event: finalEvent, Data: completedData})
+		frames = append(frames, responsesFrame(finalEvent, ResponsesCompletedEvent{Response: finalResp}))
 		s.terminated = true
 
 	case v1.EventError:
@@ -242,13 +223,11 @@ func (s *canonicalToResponsesStream) translate(chunk []byte) ([]byte, error) {
 			failedResp := s.terminalResponse()
 			failedResp.Status = ResponsesStatusFailed
 			failedResp.Error = &ResponsesError{Code: ev.Code, Message: ev.Message}
-			failedData, _ := json.Marshal(ResponsesFailedEvent{Response: failedResp})
-			frames = append(frames, ResponsesSSEFrame{Event: ResponsesEventFailed, Data: failedData})
+			frames = append(frames, responsesFrame(ResponsesEventFailed, ResponsesFailedEvent{Response: failedResp}))
 			s.terminated = true
 			break
 		}
-		errData, _ := json.Marshal(ResponsesErrorEvent{Code: ev.Code, Message: ev.Message})
-		frames = append(frames, ResponsesSSEFrame{Event: ResponsesEventError, Data: errData})
+		frames = append(frames, responsesFrame(ResponsesEventError, ResponsesErrorEvent{Code: ev.Code, Message: ev.Message}))
 	}
 
 	return s.marshalFrames(frames), nil
@@ -267,13 +246,14 @@ func (s *canonicalToResponsesStream) terminalResponse() *ResponsesResponse {
 
 // marshalFrames stamps the stream envelope onto each frame and serializes them to wire bytes.
 func (s *canonicalToResponsesStream) marshalFrames(frames []ResponsesSSEFrame) []byte {
-	if len(frames) == 0 {
-		return nil
-	}
 	var buf []byte
 	for _, f := range frames {
 		f.Data = s.stampEnvelope(f.Event, f.Data)
-		buf = append(buf, f.Bytes()...)
+		if buf == nil {
+			buf = f.Bytes()
+		} else {
+			buf = append(buf, f.Bytes()...)
+		}
 	}
 	return buf
 }
@@ -295,4 +275,9 @@ func (s *canonicalToResponsesStream) stampEnvelope(event string, data []byte) []
 	out = append(out, head...)
 	out = append(out, ',')
 	return append(out, body[1:]...)
+}
+
+func responsesFrame(event string, payload any) ResponsesSSEFrame {
+	data, _ := json.Marshal(payload)
+	return ResponsesSSEFrame{Event: event, Data: data}
 }

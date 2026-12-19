@@ -102,26 +102,7 @@ func (m MapResolver) UserID(name string) (string, bool)  { v, ok := m.Users[name
 
 // MapReverseResolver is a convenience implementation of ReverseResolver backed
 // by plain maps.
-type MapReverseResolver struct {
-	Providers  map[string]string
-	Hosts      map[string]string
-	Policies   map[string]string
-	Models     map[string]string
-	HostKeys   map[string]string
-	RateLimits map[string]string
-	Pricings   map[string]string
-	Bindings   map[string]string
-	Teams      map[string]string
-	Projects   map[string]string
-
-	ServiceAccounts map[string]string
-	Groups          map[string]string
-	Roles           map[string]string
-	Users           map[string]string
-	Accounts        map[string]string
-	Pools           map[string]string
-	Budgets         map[string]string
-}
+type MapReverseResolver MapResolver
 
 func (m MapReverseResolver) AccountName(id string) (string, bool) {
 	v, ok := m.Accounts[id]

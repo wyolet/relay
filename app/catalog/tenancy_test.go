@@ -214,6 +214,13 @@ func TestApplyEvent_Tenancy(t *testing.T) {
 	if _, ok := c.Current().Project(f.zeta.Meta.ID); ok {
 		t.Error("project delete did not reach ApplyProjectDelete")
 	}
+	// A notification can outlive its row. The empty project getter models
+	// a second transaction deleting it before the listener reads it.
+	must(t, l.applyEvent(t.Context(), drainedEvent{Kind: "project", ID: f.alpha.Meta.ID, Op: "upsert"}))
+	if _, ok := c.Current().Project(f.alpha.Meta.ID); ok {
+		t.Error("missing project survived an upsert notification")
+	}
+
 }
 
 type teamGetter struct{ t *team.Team }

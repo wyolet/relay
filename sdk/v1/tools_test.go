@@ -137,3 +137,21 @@ func TestToolChoice_JSON(t *testing.T) {
 	wantJSON(t, ToolChoice{Mode: "function", FunctionName: "a", Allowed: []string{"a"}}, `{"type":"function","name":"a"}`)
 	wantJSON(t, ToolChoice{Mode: "none", Allowed: []string{"a"}}, `"none"`)
 }
+
+func TestToolsFailedDecodePreservesReceiver(t *testing.T) {
+	original := &FunctionTool{Name: "original"}
+	tools := Tools{original}
+	if err := tools.UnmarshalJSON([]byte(`[{"type":"function"},{"type":"unknown"}]`)); err == nil || err.Error() != `unsupported tool type "unknown"` {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(tools) != 1 || tools[0] != original {
+		t.Fatalf("tools changed after failure: %v", tools)
+	}
+}
+
+func TestToolsInvalidRawParameters(t *testing.T) {
+	tools := Tools{&FunctionTool{Parameters: json.RawMessage("{")}}
+	if _, err := json.Marshal(tools); err == nil {
+		t.Fatal("accepted invalid raw parameters")
+	}
+}

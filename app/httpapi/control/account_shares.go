@@ -104,7 +104,7 @@ func (d Deps) findAccount(ctx context.Context, ref string) (*account.Account, er
 	notFound := huma.Error404NotFound(fmt.Sprintf("account %q not found", ref))
 	id := ref
 	if !ids.Valid(id) {
-		resolved, err := listScanResolver(d.Stores.Account, func(a *account.Account) *meta.Metadata { return &a.Meta })(ref)
+		resolved, err := listScanResolver(d.Stores.Account, accountResource.metaOf)(ref)
 		if err != nil {
 			return nil, notFound
 		}

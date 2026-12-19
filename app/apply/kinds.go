@@ -223,51 +223,10 @@ func (b *builder) run(ctx context.Context, docs []manifest.Document) error {
 	return nil
 }
 
-// docName and docMeta read the shared metadata block off any wire DTO. The
-// DTOs are plain structs with no common interface, so reflection-free access
-// goes through a tiny type switch.
 func docName[D any](d *D) string { return docMeta(d).Name }
-
 func docMeta[D any](d *D) manifest.WireMeta {
-	switch v := any(d).(type) {
-	case *manifest.TeamDTO:
-		return v.Metadata
-	case *manifest.ProjectDTO:
-		return v.Metadata
-	case *manifest.ProviderDTO:
-		return v.Metadata
-	case *manifest.HostDTO:
-		return v.Metadata
-	case *manifest.RateLimitDTO:
-		return v.Metadata
-	case *manifest.HostKeyDTO:
-		return v.Metadata
-	case *manifest.ModelDTO:
-		return v.Metadata
-	case *manifest.PricingDTO:
-		return v.Metadata
-	case *manifest.HostBindingDTO:
-		return v.Metadata
-	case *manifest.PolicyDTO:
-		return v.Metadata
-	case *manifest.AccountDTO:
-		return v.Metadata
-	case *manifest.PoolDTO:
-		return v.Metadata
-	case *manifest.BudgetDTO:
-		return v.Metadata
-	case *manifest.GroupDTO:
-		return v.Metadata
-	case *manifest.RoleDTO:
-		return v.Metadata
-	case *manifest.ServiceAccountDTO:
-		return v.Metadata
-	case *manifest.KeyDTO:
-		return v.Metadata
-	case *manifest.RoleBindingDTO:
-		return v.Metadata
-	case *manifest.OverlayDTO:
-		return v.Metadata
+	if m := manifest.PayloadMeta(d); m != nil {
+		return *m
 	}
 	return manifest.WireMeta{}
 }

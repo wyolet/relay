@@ -1,6 +1,4 @@
-// CRUD handlers for the eight catalog kinds. Wired uniformly via
-// registerKind[T]; per-kind glue (metaOf, slug resolver) lives in the
-// registerCRUD block.
+// CRUD handlers for registered resources.
 //
 // Route surface per kind (no /control/ prefix — admin plane runs on its
 // own listener):
@@ -23,7 +21,6 @@ import (
 
 	"github.com/wyolet/relay/app/audit"
 	"github.com/wyolet/relay/app/authz"
-	"github.com/wyolet/relay/app/settings"
 	"github.com/wyolet/relay/auth/directory"
 	"github.com/wyolet/relay/pkg/filter"
 	"github.com/wyolet/relay/pkg/ids"
@@ -269,12 +266,6 @@ func checkDelete[T any](ctx context.Context, checks kindChecks[T], refuseInUse i
 	return refuseInUse(ctx, checks.singular, m.ID, m.Name)
 }
 
-// registerKind installs the five CRUD operations for kind T on api and returns how they find a row. The metaOf, validate, defaultOwnerKind, and resolveSlug closures supply the kind-specific glue.
-//
-// defaultOwnerKind is stamped on Create when the caller omits
-// metadata.owner.kind. Pass "" for kinds where the caller must always
-// supply owner.kind explicitly (e.g. Model needs Owner.Kind=provider
-// with a specific Owner.ID; the API can't default it).
 // mutationGuard runs before create/update/delete. action is "create",
 // "update", or "delete". For create, existing is nil. For delete,
 // incoming is nil. Return a non-nil error to block the mutation with 403.
@@ -306,29 +297,32 @@ type inUseFn func(ctx context.Context, kind, id, name string) (*droppedLinks, er
 // Validate. Nil is a no-op.
 type mergeOnUpdateFn[T any] func(existing, incoming *T)
 
-func registerKind[T any](
-	api huma.API,
-	plural, singular string,
-	store entityStore[T],
-	authzr authz.Authorizer,
-	metaOf func(*T) *meta.Metadata,
-	validate func(*T) error,
-	defaultOwnerKind meta.OwnerKind,
-	resolveSlug func(slug string) (string, error),
-	guard mutationGuard[T],
-	enrich enrichFn[T],
-	enrichList enrichListFn[T],
-	refuseInUse inUseFn,
-	mergeUpdate mergeOnUpdateFn[T],
-	gov settings.Reader,
-	skipCreate bool,
-	protect huma.Middlewares,
-	filterSchema *filter.Schema[T],
-	usable *usableFilter[T],
-) kindRows {
-	base := "/" + plural
-	tag := plural
-	checks := kindChecks[T]{plural: plural, singular: singular, authz: authzr, gov: gov, validate: validate, guard: guard}
+// Optional route behavior. A zero owner requires explicit ownership.
+type routeOptions[T any] struct {
+	// routeStore handles reads and writes when set. Slugs are always
+	// resolved on the underlying resource store.
+	routeStore   entityStore[T]
+	wrapGuard    func(mutationGuard[T]) mutationGuard[T]
+	defaultOwner meta.OwnerKind
+	filter       *filter.Schema[T]
+	usable       *usableFilter[T]
+	enrich       enrichFn[T]
+	enrichList   enrichListFn[T]
+	mergeUpdate  mergeOnUpdateFn[T]
+	refuseInUse  inUseFn
+	skipCreate   bool
+}
+
+func registerKind[T any](api huma.API, protect huma.Middlewares, checks kindChecks[T], store entityStore[T], metaOf func(*T) *meta.Metadata, opts routeOptions[T]) kindRows {
+	if opts.wrapGuard != nil {
+		checks.guard = opts.wrapGuard(checks.guard)
+	}
+	plural, singular, authzr := checks.plural, checks.singular, checks.authz
+	base, tag := "/"+plural, plural
+	resolveSlug := listScanResolver(store, metaOf)
+	if opts.routeStore != nil {
+		store = opts.routeStore
+	}
 
 	findRow := func(ctx context.Context, ref string) (*T, authz.Resource, error) {
 		id := ref
@@ -349,22 +343,22 @@ func registerKind[T any](
 		return v, authz.Resource{Kind: singular, ID: id, Name: ref, Owner: &metaOf(v).Owner}, nil
 	}
 
-	// List. When a filterSchema is supplied the route also parses the raw
+	// List. When a filter schema is supplied the route also parses the raw
 	// query (stashed by withRawQuery) into a validated filter/sort/window;
 	// unknown or malformed params become a 400 rather than silently matching
 	// everything.
 	listErrors := []int{401, 500}
 	listMW := protect
 	var listParams []*huma.Param
-	if filterSchema != nil || usable != nil {
+	if opts.filter != nil || opts.usable != nil {
 		listErrors = []int{400, 401, 500}
 		listMW = withRawQuery(protect)
 	}
-	if filterSchema != nil {
-		listParams = filterParams(filterSchema)
+	if opts.filter != nil {
+		listParams = filterParams(opts.filter)
 	}
-	if usable != nil {
-		listParams = append(listParams, usable.params(plural)...)
+	if opts.usable != nil {
+		listParams = append(listParams, opts.usable.params(plural)...)
 		// A usable_by scope that is not there, or not the caller's to see, answers as a save naming it would.
 		listErrors = []int{400, 401, 404, 500}
 	}
@@ -384,9 +378,9 @@ func registerKind[T any](
 		}
 		query := rawQueryFrom(ctx)
 		var usableBy *usableQuery[T]
-		if usable != nil {
+		if opts.usable != nil {
 			var err error
-			if usableBy, query, err = usable.take(query); err != nil {
+			if usableBy, query, err = opts.usable.take(query); err != nil {
 				return nil, err
 			}
 		}
@@ -398,7 +392,7 @@ func registerKind[T any](
 			items = []*T{}
 		}
 		// Owner-scope BEFORE pagination so Total reflects the set the caller
-		// may see, and before enrich so hidden rows aren't enriched.
+		// may see, and before enrichment so hidden rows aren't enriched.
 		if s, ok := authzr.(authz.Scoper); ok {
 			visible := items[:0:0]
 			for _, it := range items {
@@ -413,16 +407,16 @@ func registerKind[T any](
 				return nil, err
 			}
 		}
-		if enrichList != nil {
-			enrichList(ctx, items)
-		} else if enrich != nil {
+		if opts.enrichList != nil {
+			opts.enrichList(ctx, items)
+		} else if opts.enrich != nil {
 			for _, it := range items {
-				enrich(ctx, it)
+				opts.enrich(ctx, it)
 			}
 		}
 		out := &listResponse[T]{}
-		if filterSchema != nil {
-			q, err := filterSchema.Parse(query)
+		if opts.filter != nil {
+			q, err := opts.filter.Parse(query)
 			if err != nil {
 				var fe *filter.Error
 				if errors.As(err, &fe) {
@@ -467,8 +461,8 @@ func registerKind[T any](
 			}
 			return nil, huma.Error404NotFound(fmt.Sprintf("%s %q not found", singular, in.Ref))
 		}
-		if enrich != nil {
-			enrich(ctx, v)
+		if opts.enrich != nil {
+			opts.enrich(ctx, v)
 		}
 		return &itemResponse[T]{Body: v}, nil
 	})
@@ -476,7 +470,7 @@ func registerKind[T any](
 	// Create — skipped for kinds whose creation requires custom logic
 	// (e.g. keys, which generate plaintext server-side and return
 	// it once in the response body).
-	if !skipCreate {
+	if !opts.skipCreate {
 		huma.Register(api, huma.Operation{
 			OperationID:   "create_" + singular,
 			Method:        http.MethodPost,
@@ -504,7 +498,7 @@ func registerKind[T any](
 				}
 				m.Name = slug.Unique(base, slugTakenFn(store, metaOf))
 			}
-			if err := checkCreate(ctx, checks, defaultOwnerKind, m, v); err != nil {
+			if err := checkCreate(ctx, checks, opts.defaultOwner, m, v); err != nil {
 				return nil, err
 			}
 			audit.Changed(ctx, []string{audit.AnyField})
@@ -515,8 +509,8 @@ func registerKind[T any](
 			if err != nil {
 				return nil, huma.Error500InternalServerError("created but could not read back: " + err.Error())
 			}
-			if enrich != nil {
-				enrich(ctx, created)
+			if opts.enrich != nil {
+				opts.enrich(ctx, created)
 			}
 			return &itemResponse[T]{Body: created}, nil
 		})
@@ -539,7 +533,7 @@ func registerKind[T any](
 			return nil, huma.Error404NotFound(fmt.Sprintf("%s with id %q not found", singular, in.ID))
 		}
 		v := &in.Body
-		if err := checkUpdate(ctx, checks, metaOf, mergeUpdate, in.ID, existing, v); err != nil {
+		if err := checkUpdate(ctx, checks, metaOf, opts.mergeUpdate, in.ID, existing, v); err != nil {
 			return nil, err
 		}
 		audit.Changed(ctx, audit.DiffFields(existing, v))
@@ -550,8 +544,8 @@ func registerKind[T any](
 		if err != nil {
 			return nil, huma.Error500InternalServerError("updated but could not read back: " + err.Error())
 		}
-		if enrich != nil {
-			enrich(ctx, updated)
+		if opts.enrich != nil {
+			opts.enrich(ctx, updated)
 		}
 		return &itemResponse[T]{Body: updated}, nil
 	})
@@ -581,7 +575,7 @@ func registerKind[T any](
 		if err != nil || existing == nil {
 			return nil, huma.Error404NotFound(fmt.Sprintf("%s with id %q not found", singular, in.ID))
 		}
-		dropped, err := checkDelete(ctx, checks, refuseInUse, metaOf(existing), existing)
+		dropped, err := checkDelete(ctx, checks, opts.refuseInUse, metaOf(existing), existing)
 		if err != nil {
 			return nil, err
 		}
@@ -596,8 +590,8 @@ func registerKind[T any](
 				return nil, err
 			}
 			// The directory's foreign keys refused it: a row the scan above missed references it now, and the scan answers with that row.
-			if errors.Is(err, directory.ErrInvalid) && refuseInUse != nil {
-				if _, inUse := refuseInUse(ctx, singular, in.ID, metaOf(existing).Name); inUse != nil {
+			if errors.Is(err, directory.ErrInvalid) && opts.refuseInUse != nil {
+				if _, inUse := opts.refuseInUse(ctx, singular, in.ID, metaOf(existing).Name); inUse != nil {
 					return nil, inUse
 				}
 			}
@@ -607,7 +601,7 @@ func registerKind[T any](
 	})
 
 	return kindRows{
-		plural: plural, singular: singular, defaultOwner: defaultOwnerKind,
+		plural: plural, singular: singular, defaultOwner: opts.defaultOwner,
 		find: func(ctx context.Context, ref string) (authz.Resource, error) {
 			v, res, err := findRow(ctx, ref)
 			if err != nil {
