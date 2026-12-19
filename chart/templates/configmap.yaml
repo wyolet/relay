@@ -12,7 +12,6 @@ data:
   RELAY_STATE_BACKEND: {{ .Values.relay.stateBackend | quote }}
   RELAY_EVENTLOG_BACKEND: {{ .Values.relay.eventlogBackend | quote }}
   RELAY_EVENTLOG_DIR: {{ .Values.relay.eventlogDir | quote }}
-  RELAY_BATCH_PAYLOAD_DIR: {{ .Values.relay.batchPayloadDir | quote }}
   RELAY_SETTINGS_DIR: {{ .Values.relay.settingsDir | quote }}
   {{- with .Values.relay.pgMaxConns }}
   RELAY_PG_MAX_CONNS: {{ . | quote }}

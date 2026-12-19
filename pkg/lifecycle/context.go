@@ -27,7 +27,7 @@ type Context struct {
 	// Identity (immutable after construction).
 
 	RequestID string
-	Source    string // runner label: "pipeline" | "proxy" | "ws" | "batch"
+	Source    string // runner label: "pipeline" | "proxy" | "ws"
 
 	// Timing carries the per-request checkpoints. Timing.Start is the
 	// absolute anchor (set at construction); the runner stamps the

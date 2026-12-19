@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Splits the code changed between two commits into review units and prints them as JSON:
 #   {"from","to","areas":[{"id","area","files":[...],"prs":[...]}],"prs":[{"id","pr","title"}]}
-# An area is a Go package; the auth, sdk, jobq and secret modules are one area each, and
+# An area is a Go package; the auth, sdk and secret modules are one area each, and
 # migrations/, .github/ and chart/ are areas of their own. An area over MAX_AREA_FILES files or
 # MAX_AREA_BYTES of current content becomes one unit per file. Docs and generated files are not
 # reviewed. Each squash commit names its PR as "(#N)"; every PR that touched reviewed code is also
@@ -23,7 +23,7 @@ area_of() {
     migrations/*) echo migrations ;;
     .github/*) echo .github ;;
     chart/*) echo chart ;;
-    auth/*|sdk/*|jobq/*|secret/*) echo "${1%%/*}" ;;
+    auth/*|sdk/*|secret/*) echo "${1%%/*}" ;;
     *) dirname "$1" ;;
   esac
 }

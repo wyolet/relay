@@ -168,10 +168,9 @@ func main() {
 	catalogRegistrar := buildCatalogRegistrar(cfg, catalogFollower)
 
 	auth := &inference.Auth{Catalog: cat, Plans: plans.plans, Revoked: revoked.Set(), Tokens: tokenVerifier, Lifecycle: lifecycleReg}
-	batchQueue, batchSvc := buildBatch(bootCtx, listenerCtx, st, auth, pl, specRegistry, cfg.BatchMaxItems)
 
 	inferSrv, inferErr := startInference(cfg, st, auth, pl, proxyPipeline, lifecycleReg,
-		specRegistry, profiles, tokenCalibrator, admission, kvPoolBusy(kvStore), batchSvc, buildOTLPReceiver(cfg, cat, usageCtl, payloadCtl, kvStore, limiter),
+		specRegistry, profiles, tokenCalibrator, admission, kvPoolBusy(kvStore), buildOTLPReceiver(cfg, cat, usageCtl, payloadCtl, kvStore, limiter),
 		catalogFollower)
 	runCatalogFollow(listenerCtx, cfg, cat, catalogFollower, catalogRegistrar)
 
@@ -189,7 +188,7 @@ func main() {
 	pprofSrv, pprofErr := startPprof(cfg)
 
 	exitCode = waitForStop(inferErr, ctrlErr, pprofErr)
-	shutdown(cfg, ctrlSrv, inferSrv, pprofSrv, cancelListener, batchQueue, lifecycleReg)
+	shutdown(cfg, ctrlSrv, inferSrv, pprofSrv, cancelListener, lifecycleReg)
 }
 
 func watchParsing(cat *appcatalog.Catalog) {

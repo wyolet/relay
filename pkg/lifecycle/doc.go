@@ -1,5 +1,5 @@
 // Package lifecycle is the in-process hook registry every request-runner
-// (pipeline, proxy, future ws/batch) fires events into. Observers
+// (pipeline, proxy, future ws) fires events into. Observers
 // (usage emit, OTel span export, audit log, anything cross-cutting)
 // register hooks at boot; runners iterate the registry without knowing
 // who's listening.
@@ -8,8 +8,8 @@
 //
 //	app/pipeline ─┐
 //	app/proxy    ─┼──→ pkg/lifecycle ←──┬─ app/usagelog
-//	app/ws       ─┤   (registry +       ├─ app/otel    (future)
-//	app/batch    ─┘    Event types)     └─ app/audit   (future)
+//	app/ws       ─┘   (registry +       ├─ app/otel    (future)
+//	                   Event types)     └─ app/audit   (future)
 //
 // Request-runners never import observer packages. Observers never
 // import request-runners. Both depend on this package's typed

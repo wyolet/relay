@@ -9,7 +9,7 @@ import (
 // The request-flow metrics (Rate / Errors / Duration) plus the Relay-vs-
 // upstream split.
 //
-// Labelled by `source` (the runner: pipeline/proxy/ws/batch) — the
+// Labelled by `source` (the runner: pipeline/proxy/ws) — the
 // lowest-cardinality dimension already on the lifecycle Context. Wire
 // `shape` is deliberately NOT a label: it isn't carried on the Context
 // and plumbing it would touch the inference handler. Add it the day the
@@ -142,7 +142,6 @@ var (
 	inflightPipeline = InflightRequests.WithLabelValues("pipeline")
 	inflightProxy    = InflightRequests.WithLabelValues("proxy")
 	inflightWS       = InflightRequests.WithLabelValues("ws")
-	inflightBatch    = InflightRequests.WithLabelValues("batch")
 	inflightCount    = InflightRequests.WithLabelValues("count")
 	inflightUnknown  = InflightRequests.WithLabelValues("unknown")
 )
@@ -172,8 +171,6 @@ func inflightGauge(source string) prometheus.Gauge {
 		return inflightProxy
 	case "ws":
 		return inflightWS
-	case "batch":
-		return inflightBatch
 	case "count":
 		return inflightCount
 	default:

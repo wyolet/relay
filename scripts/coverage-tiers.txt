@@ -1,5 +1,5 @@
 # Per-package statement-coverage floors, checked by scripts/covcheck.sh over
-# the profiles in $(COVER_DIR). Paths are repo-relative (sdk/, jobq/, auth/ and
+# the profiles in $(COVER_DIR). Paths are repo-relative (sdk/, auth/ and
 # secret/ are their own modules); `*` matches any characters. The first matching line
 # wins, so list narrower paths first. Floors only move up.
 #
@@ -29,9 +29,6 @@ pkg/catalogkind/manifest	84
 pkg/catalogkind/policy		85
 pkg/crypto			81
 pkg/ratelimit			81
-
-jobq				69
-jobq/payload			66
 
 auth/apikey			85
 auth/authn			95

@@ -152,6 +152,5 @@ Relay writes a settings file into the database only when that section has no sto
 ## Known limits
 
 - The bundled Postgres and ClickHouse are single-node.
-- The relay container runs with a read-only root filesystem. ClickHouse write-ahead segments, batch payloads and temporary files live on an `emptyDir` per pod, so segments not yet written to ClickHouse when a pod is deleted are lost.
-- Batch inputs and results are files in `relay.batchPayloadDir`, on that per-pod `emptyDir`, while any pod may run a batch item or serve its results. With more than one replica, a batch item enqueued through one pod can fail on another. The chart has no value to mount shared storage there.
+- The relay container runs with a read-only root filesystem. ClickHouse write-ahead segments and temporary files live on an `emptyDir` per pod, so segments not yet written to ClickHouse when a pod is deleted are lost.
 - Relay emits no traces. Use metrics, logs and the request log (`/api/logs`).

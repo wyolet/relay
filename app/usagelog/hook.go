@@ -60,7 +60,7 @@ const ExtrasKeyClientRequestID = "client_request_id"
 const ExtrasKeyServiceTier = "service_tier"
 
 // stampInstance records which relay instance emitted the event. Stamped
-// here rather than per runner so every source (pipeline/proxy/ws/batch)
+// here rather than per runner so every source (pipeline/proxy/ws)
 // carries it without each runner knowing the config.
 func stampInstance(ev *Event, instance string) {
 	if instance == "" {

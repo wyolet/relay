@@ -25,7 +25,6 @@
             "pages": [
               "clients",
               "go-sdk",
-              "batch",
               {
                 "group": "Coding agents",
                 "pages": [

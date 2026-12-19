@@ -6,8 +6,6 @@ toolchain go1.27.4
 
 replace github.com/wyolet/relay/sdk => ./sdk
 
-replace github.com/wyolet/relay/jobq => ./jobq
-
 replace github.com/wyolet/relay/auth => ./auth
 
 replace github.com/wyolet/relay/secret => ./secret
@@ -34,7 +32,6 @@ require (
 	github.com/prometheus/client_model v0.6.3
 	github.com/redis/go-redis/v9 v9.23.0
 	github.com/wyolet/relay/auth v0.3.0
-	github.com/wyolet/relay/jobq v0.1.1
 	github.com/wyolet/relay/sdk v0.8.0
 	github.com/wyolet/relay/secret v0.0.0-00010101000000-000000000000
 	go.opentelemetry.io/proto/otlp v1.11.1

@@ -15,7 +15,7 @@ pipeline are documented in `CONTRIBUTING.md` and the `Makefile`.
 
 Wyolet Relay — a high-throughput LLM router in Go. Self-hostable,
 k8s-native, BYO provider keys. The wedge is the infrastructure axis —
-performance, key pooling, batch orchestration, observability.
+performance, key pooling, observability.
 
 Open source (Apache-2.0), published as a Docker image (`wyolet/relay`)
 and deployable to k8s. The public-facing surface (README, quickstart,
@@ -41,8 +41,8 @@ suggestions.
 
 ## Repository layout
 
-Five Go modules wired by a root `go.work` (`use .`, `use ./sdk`,
-`use ./jobq`, `use ./auth`, `use ./secret`). The codebase is organised by responsibility.
+Four Go modules wired by a root `go.work` (`use .`, `use ./sdk`,
+`use ./auth`, `use ./secret`). The codebase is organised by responsibility.
 
 ```
 app/                       — the application: domain + composition + handlers
@@ -100,8 +100,6 @@ app/                       — the application: domain + composition + handlers
                              Dispatch with NO per-vendor branching
     control/               — admin plane: /auth/* + CRUD + /version + ...
   transport/ws/            — customer-facing WebSocket inference transport
-  batch/                   — batch consumer: reuses Pipeline.Run (source="batch")
-                             over the jobq module. See .tmp/design/ + roadmap.
   manifest/                — relay's other kinds + render, on top of
                              pkg/catalogkind/manifest
   seed/                    — YAML → Postgres orchestration
@@ -181,11 +179,6 @@ sdk/                       — SEPARATE Go module (github.com/wyolet/relay/sdk):
                              GenerateStream, Cost(), WS.
   internal/                — sdk-private helpers
 
-jobq/                      — SEPARATE Go module: self-contained, durable
-                             background-job engine (PG store + PayloadStore;
-                             "PG never holds bytes"). River-style claim model.
-                             app/batch is its consumer.
-
 auth/                      — SEPARATE Go module: general-purpose
                              authentication + authorization primitives. No
                              product vocabulary; imports nothing from relay.
@@ -196,7 +189,7 @@ secret/                    — SEPARATE Go module: secret refs + resolvers
                              key ring (keyring), cloud credentials (cloud) and
                              FETCH-ONLY external backends (backend: aws, gcp,
                              azure, bitwarden). Imports nothing from relay;
-                             auth/sdk/jobq import nothing from it.
+                             auth/sdk import nothing from it.
 
 internal/                  — composition root / boundary
   config/                  — RELAY_* env parsing
@@ -388,13 +381,11 @@ pipeline:
 ```
 Domain & Storage:  Postgres (config) + Redis (hot/counters) +
                    ClickHouse (events) + S3 (opt-in payloads)
-Subsystems:        Realtime data plane | Batch workers | Control plane
+Subsystems:        Realtime data plane | Control plane
 ```
 
 - **Control plane** owns Postgres truth, publishes via PG NOTIFY
 - **Data plane** is stateless, reads from the in-memory snapshot only
-- **Batch subsystem** reuses the realtime path's Adapter and keypool
-  Selector — does not fork
 
 ### Domain model
 
@@ -671,20 +662,6 @@ is gated. Full guide: `.tmp/design/cluster.md`.
   `hostkey.Store.Get` + heals the snapshot via `ApplyHostKeyUpsert`. Nil
   KeyAgent = legacy failover.
 
-### Batch
-
-Shipped. A relay primitive, not a provider feature — works for any upstream.
-
-- `jobq` is a self-contained durable job-engine module (PG store +
-  PayloadStore; PG never holds bytes). River-style claim model
-  (state-flip + commit, rescuer on every node; leader election deferred).
-- `app/batch` is the consumer: reuses `Pipeline.Run` with `source="batch"`,
-  sharing the realtime path's Adapter + keypool Selector. Admit/execute gate
-  split shares `policy.Service`.
-- Uses provider batch APIs where available (discount passthrough); a worker
-  pool simulates otherwise. Customer interface: submit → poll / webhook →
-  fetch result.
-
 ### Observability
 
 Runners share a `lifecycle.Context` with the observers registered in
@@ -730,7 +707,7 @@ use live numbers for SLO conversations.
 
 ## Code style (Go)
 
-- Go 1.27+. Module: `github.com/wyolet/relay` (sdk, jobq, auth, secret are separate
+- Go 1.27+. Module: `github.com/wyolet/relay` (sdk, auth, secret are separate
   modules under the root `go.work`).
 - Hot-path code must be allocation-conscious. Use `sync.Pool` for buffers;
   avoid string conversions; reuse header maps.
