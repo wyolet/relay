@@ -155,11 +155,16 @@ func (m *Mirror) Init(ctx context.Context) error {
 
 // Fetch updates tags and main only. Never --mirror: on GitHub it also pulls
 // refs/pull/*, unreviewed fork content.
+//
+// Auto maintenance stays in the foreground: git detaches it by default, and
+// the detached process is reparented to this one, which as a container's
+// PID 1 never reaps it.
 func (m *Mirror) Fetch(ctx context.Context) error {
 	if m.URL == "" || strings.HasPrefix(m.URL, "-") {
 		return fmt.Errorf("invalid repository URL %q", m.URL)
 	}
-	_, err := m.git(ctx, gitFetchTime, "fetch", "--quiet", "--no-tags", m.URL,
+	_, err := m.git(ctx, gitFetchTime, "-c", "maintenance.autoDetach=false", "-c", "gc.autoDetach=false",
+		"fetch", "--quiet", "--no-tags", m.URL,
 		"+refs/tags/*:refs/tags/*", "+refs/heads/main:refs/heads/main")
 	return err
 }
