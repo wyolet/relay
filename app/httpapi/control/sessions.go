@@ -1,7 +1,7 @@
 // Sessions read-side endpoints: the usage records that share an account and a session id, with the title, metadata and parent their requests sent. A caller reads the sessions of the records /usage/events shows them.
 //
 //	GET /sessions                             sessions with a matching request, newest activity first
-//	GET /sessions/stats                       figures across those sessions
+//	GET /sessions/stats                       figures across those with a counted request
 //	GET /sessions/{account_id}/{session_id}
 
 package control
@@ -133,12 +133,14 @@ func registerSessions(api huma.API, d Deps, protect huma.Middlewares) {
 		Method:      http.MethodGet,
 		Path:        "/sessions/stats",
 		Summary:     "Average, median, 95th percentile and maximum across sessions",
-		Description: "Returns the number of sessions /sessions lists for the same " +
-			"filters and time window, over all its pages, and figures across them for " +
-			"the cost, all tokens, the requests and the cache hit share of a session; " +
-			"without since or from the window is the last hour. A session's numbers are " +
-			"those of its row in the list, so they cover the matching requests only, and " +
-			"a session listed with 0 requests counts with zeros. unpriced_sessions is the " +
+		Description: "Returns the number of sessions in which a request ran, and " +
+			"figures across them for the cost, all tokens, the requests and the cache hit " +
+			"share of a session, for the filters and time window of /sessions and over all " +
+			"its pages; without since or from the window is the last hour. A session's " +
+			"numbers are those of its row in the list, so they cover the matching requests " +
+			"only. sessions can be lower than the number of rows in the list: a session " +
+			"listed with 0 requests, because relay refused all of them or they only counted " +
+			"tokens, is not in these figures. unpriced_sessions is the " +
 			"number of sessions with a request that has no cost: they are in the cost " +
 			"figures with the cost of their other requests, 0 when there are none. " +
 			"Covers what the caller may read in /usage/events.",

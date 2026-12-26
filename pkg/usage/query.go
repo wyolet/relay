@@ -68,7 +68,7 @@ type Reader interface {
 	// Sessions returns the sessions with a request matching q, log-only requests included, the one with the newest matching request first. One session alone is the query for its account and its id.
 	Sessions(ctx context.Context, q SessionQuery) ([]Session, error)
 
-	// SessionStats returns figures across every session Sessions finds for q; q.Limit is ignored. Backends agree exactly on the same records.
+	// SessionStats returns figures across every session Sessions finds for q with Requests above 0; q.Limit is ignored. Backends agree exactly on the same records.
 	SessionStats(ctx context.Context, q EventQuery) (SessionStats, error)
 
 	// EraseSessions clears what e reaches and returns how many of those sessions had a title or metadata. A backend that cannot returns ErrSessionEraseUnsupported when there is something to clear.

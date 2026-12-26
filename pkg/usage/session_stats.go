@@ -7,9 +7,9 @@ import (
 	sdkusage "github.com/wyolet/relay/sdk/usage"
 )
 
-// SessionStats are figures across the sessions Reader.Sessions finds for a query, without a page limit. The figures are 0 when there is no session.
+// SessionStats are figures across the sessions Reader.Sessions finds for a query with at least one request in their row, without a page limit. The figures are 0 when there is no session.
 type SessionStats struct {
-	Sessions         int64           `json:"sessions"                  doc:"Sessions with a matching request."`
+	Sessions         int64           `json:"sessions"                  doc:"Sessions with at least one counted request, the ones the figures are taken over."`
 	UnpricedSessions int64           `json:"unpriced_sessions"         doc:"Sessions with at least one counted request that has no cost. Their cost_nanos leaves those requests out, so it is lower than what they cost."`
 	CostNanos        SessionFigures  `json:"cost_nanos"                doc:"Cost of a session's priced requests, in nano-USD."`
 	Tokens           SessionFigures  `json:"tokens"                    doc:"All tokens of a session: input, cache_read, cache_creation and output."`
@@ -37,6 +37,9 @@ func SessionStatsOf(events []Event, q EventQuery) SessionStats {
 	refusals := CountsRefused(q, sessionDim)
 	for _, evs := range matchingSessions(events, q) {
 		s := sessionOf(evs, refusals)
+		if s.Requests == 0 {
+			continue
+		}
 		stats.Sessions++
 		if s.Unpriced > 0 {
 			stats.UnpricedSessions++
