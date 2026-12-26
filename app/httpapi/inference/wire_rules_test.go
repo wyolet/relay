@@ -5,13 +5,16 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"testing"
 
+	"github.com/wyolet/relay/app/adapter"
 	"github.com/wyolet/relay/app/plan"
 	"github.com/wyolet/relay/pkg/adapters"
 	"github.com/wyolet/relay/pkg/catalogkind/binding"
 	"github.com/wyolet/relay/pkg/catalogkind/host"
 	"github.com/wyolet/relay/pkg/meta"
+	"github.com/wyolet/relay/sdk/polyfill"
 	v1 "github.com/wyolet/relay/sdk/v1"
 )
 
@@ -227,6 +230,61 @@ func TestDispatch_MessagesBytePassKeepsSystemMessages(t *testing.T) {
 	}
 }
 
+// A version looked up while a request is passed on in its own shape leaves the body byte for byte as sent, also when the list has one for the host.
+func TestDispatch_LookupLeavesAPassedOnBodyAsSent(t *testing.T) {
+	const history = `{ "model" : "test-model","messages":[ {"role":"user","content":"hi"},  {"role":"assistant","content":"Hello.","reasoning_content":"pondered"},{"content":"\u0061gain","role":"user"}],"max_tokens":16 }`
+	const responses = `{ "model" : "test-model","input":[ {"role":"user","content":"hi"},  {"content":"\u0061gain","role":"user"}] }`
+	const responsesReply = `{"id":"r1","object":"response","status":"completed","model":"m","output":[],"usage":{"input_tokens":1,"output_tokens":1,"total_tokens":2}}`
+	for _, tc := range []struct {
+		inbound     adapters.Name
+		shape       polyfill.Shape
+		host        string
+		binding     adapters.Name
+		body, reply string
+		want        polyfill.Version
+	}{
+		{adapters.OpenAI, polyfill.ChatCompletions, "deepseek", adapters.OpenAI, history, ccReply, polyfill.ReasoningContentAlways},
+		{adapters.OpenAIResponses, polyfill.Responses, "openai", adapters.OpenAI, responses, responsesReply, polyfill.ReasoningNone},
+		{adapters.Anthropic, polyfill.Messages, "anthropic", adapters.Anthropic, history, messagesReply, polyfill.ReasoningNone},
+	} {
+		t.Run(string(tc.shape), func(t *testing.T) {
+			sent := make(chan string, 1)
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				raw, _ := io.ReadAll(r.Body)
+				sent <- string(raw)
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(tc.reply))
+			}))
+			t.Cleanup(srv.Close)
+			d, pr := buildHopsDeps(t, hopFixture{host: tc.host, url: srv.URL, adapter: tc.binding})
+			spec := *productionSpec(tc.inbound)
+			native := spec.IsNativePath
+			var got polyfill.Version
+			spec.IsNativePath = func(b *binding.Binding, h *host.Host) bool {
+				got = polyfill.ReasoningField.Version(tc.shape, hopTarget(&plan.RouteHop{Binding: b, Host: h, UpstreamModel: "test-model"}))
+				return native != nil && native(b, h)
+			}
+			specs := []*adapter.Spec{&spec}
+			if tc.binding != tc.inbound {
+				specs = append(specs, productionSpec(tc.binding))
+			}
+			useSpecs(&d, adapter.NewRegistry(specs...))
+
+			w := dispatch(d, pr, DispatchInput{Inbound: tc.inbound, Body: []byte(tc.body), ModelName: "test-model"})
+
+			if w.Code != http.StatusOK {
+				t.Fatalf("status %d: %s", w.Code, w.Body)
+			}
+			if body := <-sent; body != tc.body {
+				t.Errorf("upstream got %s, want %s", body, tc.body)
+			}
+			if got != tc.want {
+				t.Errorf("version %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 // Hops that share their wire rules keep the body the first hop's were serialized under.
 func TestHopBodyWithRules_SameRulesKeepTheBody(t *testing.T) {
 	cc := &binding.Binding{Spec: binding.Spec{Adapter: adapters.OpenAI}}
@@ -240,5 +298,40 @@ func TestHopBodyWithRules_SameRulesKeepTheBody(t *testing.T) {
 	const sent = `{"model":"m"}`
 	if got, _ := hopBody(&hops[1], adapters.OpenAI, []byte(sent)); string(got) != sent {
 		t.Errorf("body = %s, want %s", got, sent)
+	}
+}
+
+// The rules of each hop are looked up by the catalog's names for the model as well as by its upstream name, also when the caller asked by an alias.
+func TestDispatch_WireRulesTarget(t *testing.T) {
+	url, _ := bodyUpstream(t, http.StatusOK, ccReply)
+	d, pr := buildAliasedHopsDeps(t, []string{"test-model[1m]"}, hopFixture{host: "my-host", url: url, adapter: adapters.OpenAI})
+	var got polyfill.Target
+	spec := *productionSpec(adapters.OpenAI)
+	spec.WireRules = func(t polyfill.Target) v1.WireRules {
+		got = t
+		return v1.WireRules{}
+	}
+	useSpecs(&d, adapter.NewRegistry(&spec, productionSpec(adapters.Anthropic)))
+
+	w := dispatch(d, pr, DispatchInput{Inbound: adapters.Anthropic, Body: []byte(thinkingHistory), ModelName: "test-model[1m]"})
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", w.Code, w.Body)
+	}
+	want := polyfill.Target{Providers: []string{"acme"}, Model: "test-model", UpstreamModel: "test-model[1m]", Host: "my-host", BaseURL: url}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("target = %+v, want %+v", got, want)
+	}
+}
+
+func TestHopWireRules_NoAllocs(t *testing.T) {
+	specs := productionSpecs()
+	hop := &plan.RouteHop{
+		Binding:   &binding.Binding{Spec: binding.Spec{Adapter: adapters.OpenAI}},
+		Host:      &host.Host{Meta: meta.Metadata{Name: "my-ollama"}, Spec: host.Spec{BaseURL: "https://ollama.com"}},
+		Providers: []string{"alibaba"}, Snapshot: "qwen3-5-9b", UpstreamModel: "Qwen3.5:9b",
+	}
+	if n := testing.AllocsPerRun(100, func() { hopWireRules(specs, hop) }); n != 0 {
+		t.Errorf("%v allocations per lookup, want 0", n)
 	}
 }

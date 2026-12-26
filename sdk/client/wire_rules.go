@@ -5,27 +5,37 @@ import (
 
 	"github.com/wyolet/relay/sdk/adapters/anthropic"
 	"github.com/wyolet/relay/sdk/adapters/openai"
+	"github.com/wyolet/relay/sdk/polyfill"
 	v1 "github.com/wyolet/relay/sdk/v1"
 	"github.com/wyolet/relay/sdk/wirerules"
 )
 
-// WithWireRules sets the wire rules requests are serialized under, replacing the ones the client picks from sdk/wirerules for each request's model: a Chat Completions or Anthropic Messages client built by For takes the row of its catalog host, else of its base URL's host; one built by OpenAI, Anthropic or New takes the row of its base URL's host. Use it for an address the table cannot know, such as a self-hosted Ollama or a gateway in front of Anthropic; v1.WireRules{} sends the shape as defined. Non-zero rules on a translator that does not implement v1.WireRulesSerializer fail every call.
+// WithWireRules sets the wire rules requests are serialized under, replacing what polyfill.SystemMessage, polyfill.ReasoningField and polyfill.UserTurn say for each request's model, and no other polyfill: a Chat Completions or Anthropic Messages client built by For looks them up by its catalog host and its base URL, one built by OpenAI, Anthropic or New by its base URL. Use it for an address the lists cannot know, such as a self-hosted Ollama or a gateway in front of Anthropic; v1.WireRules{} sends the shape as defined. Non-zero rules on a translator that does not implement v1.WireRulesSerializer fail every call.
 func WithWireRules(rules v1.WireRules) Option {
 	return func(c *Client) { c.wireRules, c.wireRulesSet = rules, true }
 }
 
-// tableWireRules returns the sdk/wirerules row for model at hostName, else at baseURL's host, for the shape t speaks; zero for a shape the table has no rules for.
-func tableWireRules(t v1.Translator, hostName, baseURL, model string) v1.WireRules {
+// shapeOf returns the shape t speaks, "" for one the client has no wire rules for.
+func shapeOf(t v1.Translator) polyfill.Shape {
 	switch t.(type) {
 	case openai.CCTranslator, *openai.CCTranslator:
-		return wirerules.ChatCompletions(hostName, baseURL, model)
+		return polyfill.ChatCompletions
 	case anthropic.AnthropicTranslator, *anthropic.AnthropicTranslator:
-		return wirerules.Messages(hostName, baseURL, model)
+		return polyfill.Messages
 	}
-	return v1.WireRules{}
+	return ""
 }
 
-// serializeRequest serializes req through the client's translator under the rules WithWireRules set, else the table's rules for req's first model; zero rules take the plain SerializeRequest.
+// targetFor is what the client knows of where a request for model goes. The catalog's names for the model count only while its upstream name is the one sent.
+func (c *Client) targetFor(model string) polyfill.Target {
+	t := polyfill.Target{UpstreamModel: model, Host: c.target.host, BaseURL: c.baseURL}
+	if b := &c.target.binding; b.Name == model {
+		t.Providers, t.Model = b.Providers, b.MetadataName
+	}
+	return t
+}
+
+// serializeRequest serializes req through the client's translator under the rules WithWireRules set, else those of sdk/wirerules for req's first model; zero rules take the plain SerializeRequest.
 func (c *Client) serializeRequest(req *v1.Request) ([]byte, error) {
 	rules := c.wireRules
 	if !c.wireRulesSet {
@@ -33,7 +43,7 @@ func (c *Client) serializeRequest(req *v1.Request) ([]byte, error) {
 		if len(req.Model) > 0 {
 			model = req.Model[0]
 		}
-		rules = tableWireRules(c.translator, c.target.host, c.baseURL, model)
+		req, rules = v1.ApplyCanonicalRules(req, wirerules.For(shapeOf(c.translator), c.targetFor(model)))
 	}
 	if rules == (v1.WireRules{}) {
 		return c.translator.SerializeRequest(req)

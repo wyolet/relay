@@ -9,8 +9,8 @@ import (
 	"github.com/wyolet/relay/pkg/catalogkind/model"
 	"github.com/wyolet/relay/pkg/catalogkind/pricing"
 	"github.com/wyolet/relay/pkg/catalogkind/provider"
-	"github.com/wyolet/relay/pkg/modelref"
 	"github.com/wyolet/relay/pkg/slug"
+	"github.com/wyolet/relay/sdk/modelref"
 )
 
 // BuildCatalog assembles a Snapshot of the catalog kinds alone (providers, hosts, models, pricings, bindings, with overlays merged), for callers that resolve model refs without the tenancy, key or policy rows.

@@ -1,0 +1,243 @@
+[
+  {
+    "name": "instructions",
+    "request": {
+      "model": "m",
+      "instructions": "Be brief.",
+      "input": [
+        {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "Hi"}]}
+      ]
+    }
+  },
+  {
+    "name": "system_prompt",
+    "request": {
+      "model": "m",
+      "input": [
+        {"type": "message", "role": "system", "content": [{"type": "input_text", "text": "Be brief."}]},
+        {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "Hi"}]}
+      ]
+    }
+  },
+  {
+    "name": "instructions_and_system_prompt",
+    "request": {
+      "model": "m",
+      "instructions": "Be brief.",
+      "input": [
+        {"type": "message", "role": "system", "content": [{"type": "input_text", "text": "Answer in French."}]},
+        {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "Hi"}]}
+      ]
+    }
+  },
+  {
+    "name": "later_system",
+    "request": {
+      "model": "m",
+      "input": [
+        {"type": "message", "role": "system", "content": [{"type": "input_text", "text": "Be brief."}]},
+        {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "Hi"}]},
+        {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "Hello."}]},
+        {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "Go on"}]},
+        {"type": "message", "role": "system", "content": [{"type": "input_text", "text": "Now in French."}]}
+      ]
+    }
+  },
+  {
+    "name": "later_system_between_turns",
+    "request": {
+      "model": "m",
+      "input": [
+        {"type": "message", "role": "system", "content": [{"type": "input_text", "text": "Be brief."}]},
+        {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "Hi"}]},
+        {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "Hello."}]},
+        {"type": "message", "role": "system", "content": [{"type": "input_text", "text": "Now in French."}]},
+        {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "Go on"}]}
+      ]
+    }
+  },
+  {
+    "name": "later_system_without_prompt",
+    "request": {
+      "model": "m",
+      "input": [
+        {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "Hi"}]},
+        {"type": "message", "role": "system", "content": [{"type": "input_text", "text": "Now in French."}]}
+      ]
+    }
+  },
+  {
+    "name": "later_developer",
+    "request": {
+      "model": "m",
+      "input": [
+        {"type": "message", "role": "system", "content": [{"type": "input_text", "text": "Be brief."}]},
+        {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "Hi"}]},
+        {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "Hello."}]},
+        {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "Go on"}]},
+        {"type": "message", "role": "developer", "content": [{"type": "input_text", "text": "Now in French."}]}
+      ]
+    }
+  },
+  {
+    "name": "later_system_hoisted",
+    "request": {
+      "model": "m",
+      "input": [
+        {"type": "message", "role": "system", "content": [{"type": "input_text", "text": "Be brief."}]},
+        {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "Hi"}]},
+        {"type": "message", "role": "system", "content": [{"type": "input_text", "text": "Now in French."}], "hoist": true},
+        {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "Hello."}]},
+        {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "Go on"}]}
+      ]
+    }
+  },
+  {
+    "name": "later_system_with_cache_anchor",
+    "request": {
+      "model": "m",
+      "input": [
+        {"type": "message", "role": "system", "content": [{"type": "input_text", "text": "Be brief."}]},
+        {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "Hi"}]},
+        {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "Hello."}]},
+        {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "Go on"}]},
+        {"type": "message", "role": "system", "content": [{"type": "input_text", "text": "Now in French."}], "cache_config": {"anchor": true}}
+      ]
+    }
+  },
+  {
+    "name": "later_system_with_image",
+    "request": {
+      "model": "m",
+      "input": [
+        {"type": "message", "role": "system", "content": [{"type": "input_text", "text": "Be brief."}]},
+        {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "Hi"}]},
+        {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "Hello."}]},
+        {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "Go on"}]},
+        {"type": "message", "role": "system", "content": [{"type": "input_text", "text": "Follow this plan."}, {"type": "input_image", "image_url": "https://example.com/plan.png"}]}
+      ]
+    }
+  },
+  {
+    "name": "later_system_image_only",
+    "request": {
+      "model": "m",
+      "input": [
+        {"type": "message", "role": "system", "content": [{"type": "input_text", "text": "Be brief."}]},
+        {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "Hi"}]},
+        {"type": "message", "role": "system", "content": [{"type": "input_image", "image_url": "https://example.com/plan.png"}]}
+      ]
+    }
+  },
+  {
+    "name": "reasoning_before_answer",
+    "request": {
+      "model": "m",
+      "input": [
+        {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "Hi"}]},
+        {"type": "reasoning", "content": "They greet me."},
+        {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "Hello."}]},
+        {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "Go on"}]}
+      ]
+    }
+  },
+  {
+    "name": "reasoning_summary_before_answer",
+    "request": {
+      "model": "m",
+      "input": [
+        {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "Hi"}]},
+        {"type": "reasoning", "summary": [{"text": "They greet me."}, {"text": "I greet back."}]},
+        {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "Hello."}]},
+        {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "Go on"}]}
+      ]
+    }
+  },
+  {
+    "name": "reasoning_before_parallel_tool_calls",
+    "request": {
+      "model": "m",
+      "tools": {"definitions": [{"type": "function", "name": "get_weather", "parameters": {"type": "object", "properties": {"city": {"type": "string"}}, "required": ["city"]}}]},
+      "input": [
+        {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "Weather in Oslo and Rome?"}]},
+        {"type": "reasoning", "content": "Two lookups."},
+        {"type": "function_call", "call_id": "call_1", "name": "get_weather", "arguments": "{\"city\": \"Oslo\"}"},
+        {"type": "function_call", "call_id": "call_2", "name": "get_weather", "arguments": "{\"city\": \"Rome\"}"},
+        {"type": "function_call_output", "call_id": "call_1", "output": "4 C"},
+        {"type": "function_call_output", "call_id": "call_2", "output": "19 C"}
+      ]
+    }
+  },
+  {
+    "name": "answer_without_reasoning",
+    "request": {
+      "model": "m",
+      "input": [
+        {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "Hi"}]},
+        {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "Hello."}]},
+        {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "Go on"}]}
+      ]
+    }
+  },
+  {
+    "name": "tool_calls_with_outputs",
+    "request": {
+      "model": "m",
+      "tools": {"definitions": [{"type": "function", "name": "get_weather", "parameters": {"type": "object", "properties": {"city": {"type": "string"}}, "required": ["city"]}}]},
+      "input": [
+        {"type": "message", "role": "system", "content": [{"type": "input_text", "text": "Be brief."}]},
+        {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "Weather in Oslo?"}]},
+        {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "Let me look."}]},
+        {"type": "function_call", "call_id": "call_1", "name": "get_weather", "arguments": "{\"city\": \"Oslo\"}"},
+        {"type": "function_call_output", "call_id": "call_1", "output": "4 C"},
+        {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "4 C."}]},
+        {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "And Rome?"}]},
+        {"type": "function_call", "call_id": "call_2", "name": "get_weather", "arguments": "{\"city\": \"Rome\"}"},
+        {"type": "function_call_output", "call_id": "call_2", "output": "19 C"}
+      ]
+    }
+  },
+  {
+    "name": "later_system_after_tool_output",
+    "request": {
+      "model": "m",
+      "tools": {"definitions": [{"type": "function", "name": "get_weather", "parameters": {"type": "object", "properties": {"city": {"type": "string"}}, "required": ["city"]}}]},
+      "input": [
+        {"type": "message", "role": "system", "content": [{"type": "input_text", "text": "Be brief."}]},
+        {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "Weather in Oslo?"}]},
+        {"type": "function_call", "call_id": "call_1", "name": "get_weather", "arguments": "{\"city\": \"Oslo\"}"},
+        {"type": "function_call_output", "call_id": "call_1", "output": "4 C"},
+        {"type": "message", "role": "system", "content": [{"type": "input_text", "text": "Now in French."}]}
+      ]
+    }
+  },
+  {
+    "name": "system_only",
+    "request": {
+      "model": "m",
+      "input": [
+        {"type": "message", "role": "system", "content": [{"type": "input_text", "text": "Be brief."}]}
+      ]
+    }
+  },
+  {
+    "name": "system_messages_only",
+    "request": {
+      "model": "m",
+      "input": [
+        {"type": "message", "role": "system", "content": [{"type": "input_text", "text": "Be brief."}]},
+        {"type": "message", "role": "system", "content": [{"type": "input_text", "text": "Now in French."}]}
+      ]
+    }
+  },
+  {
+    "name": "instructions_and_system_only",
+    "request": {
+      "model": "m",
+      "instructions": "Be brief.",
+      "input": [
+        {"type": "message", "role": "system", "content": [{"type": "input_text", "text": "Answer in French."}]}
+      ]
+    }
+  }
+]

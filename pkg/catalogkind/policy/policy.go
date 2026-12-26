@@ -11,7 +11,7 @@ import (
 	"strings"
 
 	"github.com/wyolet/relay/pkg/meta"
-	"github.com/wyolet/relay/pkg/modelref"
+	"github.com/wyolet/relay/sdk/modelref"
 )
 
 // Policy is the access gate. Composition enforces that every linked id
