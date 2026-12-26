@@ -89,13 +89,13 @@ func TestFilterEvents(t *testing.T) {
 	}
 }
 
-// Every []string filter of EventQuery but ParentID, which reads the stored sessions, reads the Event field of the same name: one value keeps its event, several OR, an unknown value keeps nothing.
+// Every []string filter of EventQuery but ParentID, which reads the stored sessions, and NotSource, which excludes, reads the Event field of the same name: one value keeps its event, several OR, an unknown value keeps nothing.
 func TestFilterEventsListFiltersMatchTheirOwnField(t *testing.T) {
 	queryType := reflect.TypeFor[EventQuery]()
 	checked := 0
 	for i := range queryType.NumField() {
 		f := queryType.Field(i)
-		if f.Type != reflect.TypeFor[[]string]() || len(f.Name) > 5 && f.Name[:5] == "Scope" || f.Name == "ParentID" {
+		if f.Type != reflect.TypeFor[[]string]() || len(f.Name) > 5 && f.Name[:5] == "Scope" || f.Name == "ParentID" || f.Name == "NotSource" {
 			continue
 		}
 		checked++
@@ -123,10 +123,10 @@ func TestFilterEventsListFiltersMatchTheirOwnField(t *testing.T) {
 }
 
 func TestSortAndLimit(t *testing.T) {
-	if diff := cmp.Diff([]string{"d", "c", "b", "a"}, ids(SortAndLimit(evalEvents(), 10))); diff != "" {
+	if diff := cmp.Diff([]string{"d", "c", "b", "a"}, ids(SortAndLimit(evalEvents(), EventQuery{Limit: 10}))); diff != "" {
 		t.Errorf("newest first, larger id first at one instant (-want +got):\n%s", diff)
 	}
-	if diff := cmp.Diff([]string{"d", "c"}, ids(SortAndLimit(evalEvents(), 2))); diff != "" {
+	if diff := cmp.Diff([]string{"d", "c"}, ids(SortAndLimit(evalEvents(), EventQuery{Limit: 2}))); diff != "" {
 		t.Errorf("limit 2 (-want +got):\n%s", diff)
 	}
 	many := make([]Event, MaxEventLimit+1)
@@ -136,7 +136,7 @@ func TestSortAndLimit(t *testing.T) {
 		{MaxEventLimit, MaxEventLimit},
 		{MaxEventLimit + 1, MaxEventLimit},
 	} {
-		if got := len(SortAndLimit(many, tc.limit)); got != tc.want {
+		if got := len(SortAndLimit(many, EventQuery{Limit: tc.limit})); got != tc.want {
 			t.Errorf("limit %d kept %d events, want %d", tc.limit, got, tc.want)
 		}
 	}
@@ -162,19 +162,27 @@ func TestCountEvents(t *testing.T) {
 	}
 }
 
-// Paging by the last row's (timestamp, id) walks every event once, newest first, across a shared instant.
+// Paging by the last row's (timestamp, id) walks every event once, in either order, across a shared instant.
 func TestCursorPagingVisitsEveryEventOnce(t *testing.T) {
-	var got []string
-	q := EventQuery{Limit: 2}
-	for {
-		page := SortAndLimit(FilterEvents(evalEvents(), q), q.Limit)
-		got = append(got, ids(page)...)
-		if len(page) < q.Limit || len(got) > 4 {
-			break
+	for _, tc := range []struct {
+		oldestFirst bool
+		want        []string
+	}{
+		{false, []string{"d", "c", "b", "a"}},
+		{true, []string{"a", "b", "c", "d"}},
+	} {
+		var got []string
+		q := EventQuery{Limit: 2, OldestFirst: tc.oldestFirst}
+		for {
+			page := SortAndLimit(FilterEvents(evalEvents(), q), q)
+			got = append(got, ids(page)...)
+			if len(page) < q.Limit || len(got) > 4 {
+				break
+			}
+			q.CursorTS, q.CursorID = page[len(page)-1].Timestamp, page[len(page)-1].RequestID
 		}
-		q.CursorTS, q.CursorID = page[len(page)-1].Timestamp, page[len(page)-1].RequestID
-	}
-	if diff := cmp.Diff([]string{"d", "c", "b", "a"}, got); diff != "" {
-		t.Errorf("paged ids (-want +got):\n%s", diff)
+		if diff := cmp.Diff(tc.want, got); diff != "" {
+			t.Errorf("oldest first %v: paged ids (-want +got):\n%s", tc.oldestFirst, diff)
+		}
 	}
 }

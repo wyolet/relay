@@ -40,8 +40,8 @@ type Closer interface {
 // ClickHouse, valkey, in-memory for tests. Consumers (HTTP endpoints,
 // CLI) depend on the interface, not the backend.
 type Reader interface {
-	// Events returns raw events matching q, in reverse-chronological
-	// order (newest first), capped at q.Limit.
+	// Events returns raw events matching q, newest first or, with
+	// q.OldestFirst, oldest first, capped at q.Limit.
 	Events(ctx context.Context, q EventQuery) ([]Event, error)
 
 	// Count returns how many events Events would match without a page limit, LogOnly events included; q.Limit and the cursor are ignored. Counting stops past limit (<= 0 counts all), so a caller passes cap+1 and reads n > cap as "more than cap".
@@ -105,6 +105,9 @@ type EventQuery struct {
 	ErrorKind     []string
 	Refusal       []string
 	SessionID     []string
+
+	// NotSource leaves out the events of the listed sources.
+	NotSource []string
 
 	// ParentID matches every request of the sessions whose stored parent is listed, whichever of their requests named it. An empty value matches the sessions without a parent.
 	ParentID []string
@@ -175,10 +178,14 @@ type EventQuery struct {
 	// CursorTS / CursorID implement keyset pagination for Events. When
 	// CursorTS is non-zero, only events strictly older than the cursor are
 	// returned — i.e. (ts, request_id) < (CursorTS, CursorID) under the
-	// (ts DESC, request_id DESC) ordering. Set only on the Events path;
-	// ignored by Summary / TimeSeries.
+	// (ts DESC, request_id DESC) ordering; with OldestFirst, only strictly
+	// newer ones. Set only on the Events path; ignored by Summary /
+	// TimeSeries.
 	CursorTS time.Time
 	CursorID string
+
+	// OldestFirst reverses the order of Events, and with it the side of the cursor a page is read from.
+	OldestFirst bool
 }
 
 // SummaryQuery is EventQuery + group dimension. The filter fields are

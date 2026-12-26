@@ -467,7 +467,7 @@ func (f *fakeUsageReader) Events(_ context.Context, q usagelog.EventQuery) ([]us
 	defer f.mu.Unlock()
 	f.calls++
 	f.last = q
-	return f.events, nil
+	return usage.SortAndLimit(usage.FilterEvents(f.events, q), q), nil
 }
 
 func (f *fakeUsageReader) Count(_ context.Context, q usagelog.EventQuery, limit int) (int64, error) {

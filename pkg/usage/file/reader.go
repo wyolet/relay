@@ -33,7 +33,7 @@ func (r *Reader) Events(_ context.Context, q usage.EventQuery) ([]usage.Event, e
 	if err != nil {
 		return nil, err
 	}
-	return usage.WithoutSessionFields(usage.SortAndLimit(usage.FilterEvents(all, q), q.Limit)), nil
+	return usage.WithoutSessionFields(usage.SortAndLimit(usage.FilterEvents(all, q), q)), nil
 }
 
 // Count streams the file and counts the events Events would match, up to limit.

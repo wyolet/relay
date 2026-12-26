@@ -498,8 +498,8 @@ func (s *Sink) Events(ctx context.Context, q usage.EventQuery) ([]usage.Event, e
 	where, args := chQuery.Events(q)
 
 	sql := fmt.Sprintf(
-		"SELECT request_id, source, ts, status, duration_ms, streamed, finish_reason, attempts, error_kind, error_message, upstream_start, upstream_response_start, upstream_response_end, relay_key_hash, policy_id, model_id, requested_model, host_id, host_key_id, tokens, extras, tags, model, host, policy, provider, cost_nanos, cost_breakdown, pricing, project_id, project, team_id, team, principal_kind, principal_id, principal, credential_kind, credential_id, relay_key, pool_id, account_id, refusal, lane_account_id, via_account_id, session_id, response_id, last_message_id, seq, request_shape FROM %s%s ORDER BY ts DESC, request_id DESC LIMIT %d",
-		chTable, where, limit,
+		"SELECT request_id, source, ts, status, duration_ms, streamed, finish_reason, attempts, error_kind, error_message, upstream_start, upstream_response_start, upstream_response_end, relay_key_hash, policy_id, model_id, requested_model, host_id, host_key_id, tokens, extras, tags, model, host, policy, provider, cost_nanos, cost_breakdown, pricing, project_id, project, team_id, team, principal_kind, principal_id, principal, credential_kind, credential_id, relay_key, pool_id, account_id, refusal, lane_account_id, via_account_id, session_id, response_id, last_message_id, seq, request_shape FROM %s%s ORDER BY %s LIMIT %d",
+		chTable, where, chQuery.EventOrder(q), limit,
 	)
 
 	rows, err := s.conn.Query(ctx, sql, args...)

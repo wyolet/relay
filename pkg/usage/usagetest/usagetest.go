@@ -33,6 +33,8 @@ func Run(t *testing.T, open Open) {
 	t.Run("refusals in a window", func(t *testing.T) { runRefusalWindow(t, open) })
 	t.Run("sessions", func(t *testing.T) { runSessions(t, open) })
 	t.Run("session groups", func(t *testing.T) { runSessionGroups(t, open) })
+	t.Run("events within one second", func(t *testing.T) { runEventsWithinOneSecond(t, open) })
+	t.Run("session turns", func(t *testing.T) { runSessionTurns(t, open) })
 	t.Run("session list", func(t *testing.T) { runSessionList(t, open) })
 }
 

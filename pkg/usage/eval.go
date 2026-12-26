@@ -1,7 +1,8 @@
 package usage
 
 import (
-	"sort"
+	"cmp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -55,20 +56,22 @@ func lowerBound(q EventQuery) time.Time {
 	return time.Time{}
 }
 
-// SortAndLimit sorts events newest-first and caps to limit (clamped to
-// [DefaultEventLimit, MaxEventLimit] when out of range).
-func SortAndLimit(events []Event, limit int) []Event {
+// SortAndLimit sorts events newest first, or oldest first with
+// q.OldestFirst, and caps to q.Limit (clamped to [DefaultEventLimit,
+// MaxEventLimit] when out of range).
+func SortAndLimit(events []Event, q EventQuery) []Event {
+	limit := q.Limit
 	if limit <= 0 {
 		limit = DefaultEventLimit
 	}
 	if limit > MaxEventLimit {
 		limit = MaxEventLimit
 	}
-	sort.Slice(events, func(i, j int) bool {
-		if !events[i].Timestamp.Equal(events[j].Timestamp) {
-			return events[i].Timestamp.After(events[j].Timestamp)
+	slices.SortFunc(events, func(a, b Event) int {
+		if !q.OldestFirst {
+			a, b = b, a
 		}
-		return events[i].RequestID > events[j].RequestID // stable keyset tiebreak
+		return cmp.Or(a.Timestamp.Compare(b.Timestamp), cmp.Compare(a.RequestID, b.RequestID))
 	})
 	if len(events) > limit {
 		events = events[:limit]
@@ -88,13 +91,12 @@ func matches(ev Event, q EventQuery, cutoff time.Time) bool {
 	if !q.Before.IsZero() && !ev.Timestamp.Before(q.Before) {
 		return false
 	}
-	// Keyset cursor: strictly older than (CursorTS, CursorID) under
-	// (ts DESC, request_id DESC).
 	if !q.CursorTS.IsZero() {
-		if ev.Timestamp.After(q.CursorTS) {
-			return false
+		fromCursor := cmp.Or(ev.Timestamp.Compare(q.CursorTS), cmp.Compare(ev.RequestID, q.CursorID))
+		if q.OldestFirst {
+			fromCursor = -fromCursor
 		}
-		if ev.Timestamp.Equal(q.CursorTS) && ev.RequestID >= q.CursorID {
+		if fromCursor >= 0 {
 			return false
 		}
 	}
@@ -137,7 +139,7 @@ func matches(ev Event, q EventQuery, cutoff time.Time) bool {
 	if !inList(q.HostID, ev.HostID) {
 		return false
 	}
-	if !inList(q.Source, ev.Source) {
+	if !inList(q.Source, ev.Source) || slices.Contains(q.NotSource, ev.Source) {
 		return false
 	}
 	if !inList(q.FinishReason, ev.FinishReason) {

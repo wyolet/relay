@@ -166,6 +166,31 @@ func ReadSession(ctx context.Context, r Reader, accountID, id string, q EventQue
 	return &found[0], nil
 }
 
+const (
+	defaultTurnLimit = 20
+	maxTurnLimit     = 100
+)
+
+// TurnLimit is the page size a limit asks for: 20 when it is not positive, at most 100.
+func TurnLimit(limit int) int {
+	if limit <= 0 {
+		return defaultTurnLimit
+	}
+	return min(limit, maxTurnLimit)
+}
+
+// ReadTurns returns a page of the account's session: its requests matching q by start time, the oldest first, failed and refused ones included and token-counting ones left out. q.Limit caps it as TurnLimit says, q's event cursor names the last turn of the page before, and more tells whether turns are left after the page.
+func ReadTurns(ctx context.Context, r Reader, accountID, id string, q EventQuery) (turns []Event, more bool, err error) {
+	limit := TurnLimit(q.Limit)
+	q.LaneAccountID, q.SessionID, q.NotSource = []string{accountID}, []string{id}, []string{sourceCount}
+	q.OldestFirst, q.Limit = true, limit+1
+	turns, err = r.Events(ctx, q)
+	if err != nil || len(turns) <= limit {
+		return turns, false, err
+	}
+	return turns[:limit], true, nil
+}
+
 // Sessions evaluates q over the events of a scan-style backend. events must be everything the store holds: a session's title may come from an event q itself leaves out.
 func Sessions(events []Event, q SessionQuery) ([]Session, error) {
 	matching := map[GroupKey][]Event{}
