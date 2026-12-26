@@ -64,6 +64,30 @@ func TestResponsesSerializeRequest_AsyncToolsNative(t *testing.T) {
 	}
 }
 
+// A custom tool's result keeps the text and the images of its content parts, in the native form and without it.
+func TestResponsesSerializeRequest_CustomToolResultOfParts(t *testing.T) {
+	req := &v1.Request{
+		Model: v1.ModelRefs{"gpt-6-astra"},
+		Tools: &v1.ToolsConfig{Definitions: []v1.Tool{&v1.FunctionTool{Name: "patch", ProviderData: json.RawMessage(`{"type":"custom","name":"patch"}`)}}},
+		Input: []v1.Item{
+			&v1.FunctionCall{CallID: "c1", Name: "patch", Arguments: `{"input":"x"}`},
+			&v1.FunctionCallOutput{CallID: "c1", Status: v1.StatusCompleted, Content: []v1.Part{&v1.TextPart{Text: "done"}, &v1.ImagePart{ImageURL: "https://example.com/a.png"}}},
+		},
+	}
+	for name, rules := range map[string]v1.WireRules{"native": {AsyncToolsNative: true}, "plain": {}} {
+		body, err := ResponsesTranslator{}.SerializeRequestWithRules(req, rules)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var sent struct{ Input []json.RawMessage }
+		if err := json.Unmarshal(body, &sent); err != nil || len(sent.Input) != 2 {
+			t.Fatalf("%s: body %s (%v), want two items", name, body, err)
+		}
+		respJSONEq(t, sent.Input[1], `{"type":"custom_tool_call_output","call_id":"c1","output":[
+			{"type":"input_text","text":"done"},{"type":"input_image","image_url":"https://example.com/a.png"}]}`)
+	}
+}
+
 func TestSerializeRequestWithRules_RefusesARuleTheShapeCannotApply(t *testing.T) {
 	req := &v1.Request{Model: v1.ModelRefs{"m"}}
 	for name, tc := range map[string]struct {

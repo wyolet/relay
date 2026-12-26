@@ -143,6 +143,7 @@ func responsesRequestToCanonical(req *ResponsesRequest) (*v1.Request, error) {
 func responsesToolToCanonical(t ResponsesTool) *v1.FunctionTool {
 	switch v := t.(type) {
 	case *ResponsesFunctionTool:
+		// canonical: async dropped — whether calls may run in the background is not part of a canonical tool.
 		params := v.Parameters
 		if params == nil {
 			params = json.RawMessage(`{}`)

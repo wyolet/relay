@@ -110,8 +110,9 @@ func (c *ResponsesCustomToolCall) MarshalJSON() ([]byte, error) {
 
 // ResponsesCustomToolCallOutput is an input item delivering a custom tool's result.
 type ResponsesCustomToolCallOutput struct {
-	CallID string `json:"call_id"`
-	Output string `json:"output"`
+	CallID  string          `json:"call_id"`
+	Output  string          `json:"-"` // string form
+	Content []ResponsesPart `json:"-"` // array form, sent instead of Output when it has parts
 }
 
 func (*ResponsesCustomToolCallOutput) isResponsesItem() {}
@@ -139,13 +140,13 @@ func (c *ResponsesCustomToolCallOutput) MarshalJSON() ([]byte, error) {
 	type wire struct {
 		Type   ResponsesItemType `json:"type"`
 		CallID string            `json:"call_id"`
-		Output string            `json:"output"`
+		Output any               `json:"output"`
 	}
-	return json.Marshal(wire{
-		Type:   ResponsesItemTypeCustomToolCallOutput,
-		CallID: c.CallID,
-		Output: c.Output,
-	})
+	w := wire{Type: ResponsesItemTypeCustomToolCallOutput, CallID: c.CallID, Output: c.Output}
+	if len(c.Content) > 0 {
+		w.Output = c.Content
+	}
+	return json.Marshal(w)
 }
 
 // ResponsesCustomToolCallInputDeltaEvent carries an incremental freeform-input delta.

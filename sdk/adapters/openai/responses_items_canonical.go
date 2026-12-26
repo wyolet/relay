@@ -211,22 +211,18 @@ func responsesItemFromCanonical(item v1.Item, custom *responsesCustomLowering) R
 		// canonical: FunctionCallOutput.Status/RunningSeconds/SilentSeconds dropped — a Responses function_call_output has no field for them; v1.FailureAsText writes StatusFailed out as text, polyfill.AsyncToolsFallback or responsesOutputWithState the others.
 		// canonical: ItemCacheConfig.Anchor dropped — OpenAI caches prefixes automatically; a per-item breakpoint has no wire form.
 		v = v1.FailureAsText(v)
-		// A tool result carries neither name nor provider data, so its call id — recorded when the matching call was emitted just above — is the only thing that pairs it with a custom tool.
-		if custom.isCustomOutput(v.CallID) {
-			// canonical: typed parts on a custom tool result dropped — the Responses custom_tool_call_output takes a plain string.
-			return &ResponsesCustomToolCallOutput{CallID: v.CallID, Output: v.Output}
-		}
-		out := &ResponsesFunctionCallOutput{
-			CallID: v.CallID,
-			Output: v.Output,
-		}
+		var content []ResponsesPart
 		for _, p := range v.Content {
 			rp := responsesPartFromCanonical(p, false) // tool result is model input
 			if rp != nil {
-				out.Content = append(out.Content, rp)
+				content = append(content, rp)
 			}
 		}
-		return out
+		// A tool result carries neither name nor provider data, so its call id — recorded when the matching call was emitted just above — is the only thing that pairs it with a custom tool.
+		if custom.isCustomOutput(v.CallID) {
+			return &ResponsesCustomToolCallOutput{CallID: v.CallID, Output: v.Output, Content: content}
+		}
+		return &ResponsesFunctionCallOutput{CallID: v.CallID, Output: v.Output, Content: content}
 
 	case *v1.Reasoning:
 		r := &ResponsesReasoning{
