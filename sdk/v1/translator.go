@@ -60,3 +60,8 @@ type RequestAwareStream interface {
 type SummaryStream interface {
 	NewSummaryStream() (toCanon func(chunk []byte) ([]byte, error), affectsSummary func(frame []byte) bool)
 }
+
+// StreamResponseID is an optional companion to Translator: StreamResponseID returns the response id the events in chunk, one or more events of the vendor's stream, carry on the wire, the first when several do and "" when none does. NewToCanonicalStream may make an id up for a stream that has none; this never does.
+type StreamResponseID interface {
+	StreamResponseID(chunk []byte) string
+}

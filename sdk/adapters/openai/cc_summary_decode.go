@@ -7,7 +7,7 @@ import (
 	v1 "github.com/wyolet/relay/sdk/v1"
 )
 
-// DecodeSummary implements v1.SummaryDecoder: ParseResponse's usage, service tier and finish reason (choices[0]'s, lifted to refusal by its message's refusal), read in one pass that skips the messages' content.
+// DecodeSummary implements v1.SummaryDecoder: ParseResponse's usage, service tier, id and finish reason (choices[0]'s, lifted to refusal by its message's refusal), read in one pass that skips the messages' content.
 func (CCTranslator) DecodeSummary(body []byte) (v1.Summary, error) {
 	if sum, ok := ccScanSummary(body); ok {
 		return sum, nil
@@ -19,7 +19,7 @@ func (CCTranslator) DecodeSummary(body []byte) (v1.Summary, error) {
 func ccScanSummary(body []byte) (v1.Summary, bool) {
 	r := jsonscan.Read(body)
 	var (
-		tier, finish           []byte
+		id, tier, finish       []byte
 		refused                bool
 		choices                int
 		u                      Usage
@@ -29,6 +29,8 @@ func ccScanSummary(body []byte) (v1.Summary, bool) {
 	)
 	ok := r.StructField(func(key []byte) bool {
 		switch {
+		case jsonscan.KeyIs(key, "id"):
+			return r.LenientStringField(&id)
 		case jsonscan.KeyIs(key, "service_tier"):
 			return r.StringField(&tier)
 		case jsonscan.KeyIs(key, "usage"):
@@ -57,6 +59,7 @@ func ccScanSummary(body []byte) (v1.Summary, bool) {
 	u.PromptDetails, u.CompletionDetails = &prompt, &completion
 	sum := v1.Summary{Tokens: ccUsageToCanonical(&u), FinishReason: v1.FinishReasonStop}
 	sum.ServiceTier, _ = jsonscan.String(tier)
+	sum.ResponseID, _ = jsonscan.String(id)
 	if choices > 0 {
 		reason, _ := jsonscan.String(finish)
 		_, sum.FinishReason, _ = ccFinishReasonToCanonical(reason)
@@ -166,7 +169,8 @@ func scanCacheWrites(r *jsonscan.Reader, details **CacheWriteDetails) bool {
 // ccUnmarshalSummary is DecodeSummary by encoding/json, for the bodies the one-pass read cannot settle.
 func ccUnmarshalSummary(body []byte) (v1.Summary, error) {
 	var cc struct {
-		ServiceTier string `json:"service_tier,omitempty"`
+		ID          jsonscan.LenientString `json:"id"`
+		ServiceTier string                 `json:"service_tier,omitempty"`
 		Choices     []struct {
 			Message struct {
 				Refusal *string `json:"refusal,omitempty"`
@@ -178,7 +182,7 @@ func ccUnmarshalSummary(body []byte) (v1.Summary, error) {
 	if err := json.Unmarshal(body, &cc); err != nil {
 		return v1.Summary{}, err
 	}
-	sum := v1.Summary{Tokens: ccUsageToCanonical(cc.Usage), FinishReason: v1.FinishReasonStop, ServiceTier: cc.ServiceTier}
+	sum := v1.Summary{Tokens: ccUsageToCanonical(cc.Usage), FinishReason: v1.FinishReasonStop, ServiceTier: cc.ServiceTier, ResponseID: string(cc.ID)}
 	if len(cc.Choices) > 0 {
 		ch := &cc.Choices[0]
 		_, sum.FinishReason, _ = ccFinishReasonToCanonical(ch.FinishReason)

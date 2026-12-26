@@ -1,5 +1,6 @@
 {
   "tokens": null,
   "finish_reason": "refusal",
-  "service_tier": ""
+  "service_tier": "",
+  "response_id": "chatcmpl-refuse"
 }

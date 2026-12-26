@@ -48,7 +48,11 @@ func sessionDeps(t *testing.T, shape adapters.Name, status int, reply string) (D
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
 		got <- sentUpstream{r.URL.String(), r.Header, string(b)}
-		w.Header().Set("Content-Type", "application/json")
+		contentType := "text/event-stream"
+		if strings.HasPrefix(reply, "{") {
+			contentType = "application/json"
+		}
+		w.Header().Set("Content-Type", contentType)
 		w.WriteHeader(status)
 		_, _ = io.WriteString(w, reply)
 	}))

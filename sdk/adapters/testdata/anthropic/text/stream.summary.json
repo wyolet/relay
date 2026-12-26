@@ -4,5 +4,6 @@
     "output": 4
   },
   "finish_reason": "stop",
-  "service_tier": "standard"
+  "service_tier": "standard",
+  "response_id": "msg_01XFDUDYJgAACzvnptvVoYEL"
 }

@@ -169,6 +169,13 @@ func buildEventWithSummary(lc *lifecycle.Context, status int, errKind, errMsg st
 
 	out.Tokens = sum.Tokens
 	out.FinishReason = string(sum.FinishReason)
+	if lc.ClientResponseID != nil {
+		sum.ResponseID = *lc.ClientResponseID
+	}
+	// An error body may carry an id of its own; it names no response.
+	if status < 400 {
+		out.SetResponseID(sum.ResponseID)
+	}
 
 	// Emit-time cost: priced only when a rate sheet was stamped AND tokens
 	// matched its meters — anything else stays unpriced (CostNanos nil),

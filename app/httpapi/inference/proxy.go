@@ -244,7 +244,12 @@ func handleProxy(d Deps, w http.ResponseWriter, r *http.Request, adapterKind ada
 
 	ForwardUpstreamHeaders(w.Header(), result.Headers)
 	w.WriteHeader(result.Status)
-	n, kind, copyErr := copyResponse(w, body)
+	received := &receivedIDWriter{w: w, ctx: ctx}
+	n, kind, copyErr := copyResponse(received, body)
+	// A stream may be decoded on another goroutine, so its id is not known here; its first event carries it.
+	if received.cutOff && !(received.received && lc.StreamSession() != nil) {
+		lc.SetClientResponseID("")
+	}
 	if copyErr != nil {
 		recordDelivery(lc, ctx, result.Status, &lifecycle.PostFlightEvent{ErrorKind: kind, ErrorMessage: copyErr.Error()})
 	}

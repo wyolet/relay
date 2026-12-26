@@ -93,3 +93,28 @@ func TestScanAllocs(t *testing.T) {
 		t.Errorf("allocs = %v, want 0", allocs)
 	}
 }
+
+func TestStringAt(t *testing.T) {
+	cases := []struct {
+		name, in string
+		path     []string
+		want     string
+	}{
+		{"top level", `{"a":1,"id":"x"}`, []string{"id"}, "x"},
+		{"nested", `{"id":"no","message":{"model":"m","id":"x"}}`, []string{"message", "id"}, "x"},
+		{"cut off after the member", `{"id":"x","choices":[{"del`, []string{"id"}, "x"},
+		{"nested, cut off after the member", `{"message":{"id":"x"},"a`, []string{"message", "id"}, "x"},
+		{"cut off inside the member", `{"id":"x`, []string{"id"}, ""},
+		{"escaped value", `{"id":"xA"}`, []string{"id"}, "xA"},
+		{"number", `{"id":7}`, []string{"id"}, ""},
+		{"null", `{"id":null}`, []string{"id"}, ""},
+		{"parent not an object", `{"message":"text"}`, []string{"message", "id"}, ""},
+		{"absent", `{"a":1}`, []string{"id"}, ""},
+		{"not an object", `[DONE]`, []string{"id"}, ""},
+	}
+	for _, tc := range cases {
+		if got := StringAt([]byte(tc.in), tc.path...); got != tc.want {
+			t.Errorf("%s: StringAt(%s) = %q, want %q", tc.name, tc.in, got, tc.want)
+		}
+	}
+}
