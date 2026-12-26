@@ -184,3 +184,39 @@ func TestIntegration_SessionIndexBuildHoldsNothingBack(t *testing.T) {
 		_ = s.Close()
 	}
 }
+
+// Pods that start together on a table from an earlier version all get a working sink: one pod's index build and another's ALTER would otherwise wait on each other.
+func TestIntegration_SinksStartTogetherOnAnOldTable(t *testing.T) {
+	dsn := os.Getenv("RELAY_TEST_PG_DSN")
+	if dsn == "" {
+		t.Skip("RELAY_TEST_PG_DSN unset; skipping live PostgreSQL startup check")
+	}
+	ctx := t.Context()
+	pool, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	for range 10 {
+		table := fmt.Sprintf("usage_events_together_%d", time.Now().UnixNano())
+		t.Cleanup(func() { dropTables(pool, table) })
+		if _, err := pool.Exec(ctx, fmt.Sprintf(createTableSQL, table)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := pool.Exec(ctx, "ALTER TABLE "+table+" DROP COLUMN IF EXISTS session_id, DROP COLUMN IF EXISTS request_shape"); err != nil {
+			t.Fatal(err)
+		}
+		var wg sync.WaitGroup
+		for range 6 {
+			wg.Go(func() {
+				s, err := New(ctx, Config{DSN: dsn, Table: table, FlushInterval: time.Hour})
+				if err != nil {
+					t.Errorf("New: %v", err)
+					return
+				}
+				_ = s.Close()
+			})
+		}
+		wg.Wait()
+	}
+}

@@ -185,26 +185,46 @@ var createIndexSQL = []struct{ suffix, columns string }{
 	{"_project_idx", "(project_id, ts DESC)"},
 }
 
-// ensureSchema creates the tables and what they lack, then validates the columns. DDL on an existing table runs only when something is missing: even a no-op ALTER waits for a session index build another pod may be running.
+// ensureSchema creates or completes the schema, one pod at a time: a pod that looked for missing columns before another added them would run its ALTER against that pod's index build, and the two deadlock.
 func ensureSchema(ctx context.Context, pool *pgxpool.Pool, table string) error {
-	if _, err := pool.Exec(ctx, fmt.Sprintf(createTableSQL, table)); err != nil {
+	conn, err := pool.Acquire(ctx)
+	if err != nil {
+		return fmt.Errorf("usage/postgres: ensure schema: %w", err)
+	}
+	defer conn.Release()
+	if _, err := conn.Exec(ctx, "SELECT pg_advisory_lock(hashtextextended($1, 0))", table+"_schema"); err != nil {
+		return fmt.Errorf("usage/postgres: lock schema: %w", err)
+	}
+	// The caller closes the pool on an error, which releases a lock left behind.
+	if err := createSchema(ctx, conn, table); err != nil {
+		return err
+	}
+	if _, err := conn.Exec(ctx, "SELECT pg_advisory_unlock(hashtextextended($1, 0))", table+"_schema"); err != nil {
+		return fmt.Errorf("usage/postgres: unlock schema: %w", err)
+	}
+	return nil
+}
+
+// createSchema creates the tables and what they lack, then validates the columns. DDL on an existing table runs only when something is missing: even a no-op ALTER waits for a session index build another pod may be running.
+func createSchema(ctx context.Context, conn *pgxpool.Conn, table string) error {
+	if _, err := conn.Exec(ctx, fmt.Sprintf(createTableSQL, table)); err != nil {
 		return fmt.Errorf("usage/postgres: create table: %w", err)
 	}
-	if _, err := pool.Exec(ctx, fmt.Sprintf(createSessionsSQL, sessionsTable(table))); err != nil {
+	if _, err := conn.Exec(ctx, fmt.Sprintf(createSessionsSQL, sessionsTable(table))); err != nil {
 		return fmt.Errorf("usage/postgres: create sessions table: %w", err)
 	}
 
-	missing, err := missingColumns(ctx, pool, table)
+	missing, err := missingColumns(ctx, conn, table)
 	if err != nil {
 		return err
 	}
 	if len(missing) > 0 {
 		for _, stmt := range alterTableSQL {
-			if _, err := pool.Exec(ctx, fmt.Sprintf(stmt, table)); err != nil {
+			if _, err := conn.Exec(ctx, fmt.Sprintf(stmt, table)); err != nil {
 				return fmt.Errorf("usage/postgres: alter table: %w", err)
 			}
 		}
-		if missing, err = missingColumns(ctx, pool, table); err != nil {
+		if missing, err = missingColumns(ctx, conn, table); err != nil {
 			return err
 		}
 	}
@@ -216,13 +236,13 @@ func ensureSchema(ctx context.Context, pool *pgxpool.Pool, table string) error {
 
 	for _, idx := range createIndexSQL {
 		var exists bool
-		if err := pool.QueryRow(ctx, "SELECT to_regclass($1) IS NOT NULL", table+idx.suffix).Scan(&exists); err != nil {
+		if err := conn.QueryRow(ctx, "SELECT to_regclass($1) IS NOT NULL", table+idx.suffix).Scan(&exists); err != nil {
 			return fmt.Errorf("usage/postgres: describe index: %w", err)
 		}
 		if exists {
 			continue
 		}
-		if _, err := pool.Exec(ctx, fmt.Sprintf("CREATE INDEX IF NOT EXISTS %s ON %s %s", table+idx.suffix, table, idx.columns)); err != nil {
+		if _, err := conn.Exec(ctx, fmt.Sprintf("CREATE INDEX IF NOT EXISTS %s ON %s %s", table+idx.suffix, table, idx.columns)); err != nil {
 			return fmt.Errorf("usage/postgres: create index: %w", err)
 		}
 	}
@@ -230,8 +250,8 @@ func ensureSchema(ctx context.Context, pool *pgxpool.Pool, table string) error {
 }
 
 // missingColumns returns the expectedColumns table does not have.
-func missingColumns(ctx context.Context, pool *pgxpool.Pool, table string) ([]string, error) {
-	rows, err := pool.Query(ctx,
+func missingColumns(ctx context.Context, conn *pgxpool.Conn, table string) ([]string, error) {
+	rows, err := conn.Query(ctx,
 		`SELECT attname::text FROM pg_attribute WHERE attrelid = to_regclass($1) AND attnum > 0 AND NOT attisdropped`, table)
 	if err != nil {
 		return nil, fmt.Errorf("usage/postgres: describe %s: %w", table, err)
