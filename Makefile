@@ -535,6 +535,7 @@ CH_TEST_PKGS := ./pkg/chttl/... ./pkg/usage/clickhouse/... ./pkg/payload/clickho
 test-clickhouse-run: ## ClickHouse sink tests against $$RELAY_TEST_CH_DSN
 	@[ -n "$$RELAY_TEST_CH_DSN" ] || { echo "test-clickhouse-run: set RELAY_TEST_CH_DSN"; exit 1; }
 	$(GO_TEST) -tags=integration -race -count=1 $(CH_TEST_PKGS)
+	$(GO_TEST) -tags=integration -race -count=1 -run '^TestIntegration_ClickHouse' ./app/httpapi/inference
 
 # Smoke: relay → RELAY_MOCK_BASE_URL (local spec-mock-openai on :5180 by default).
 # Sister repo: ../../spec-mock-openai/ provides the mock binary + fixture corpus.

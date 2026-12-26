@@ -2,7 +2,9 @@ package httpheader
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -197,5 +199,23 @@ func TestSafeUpstreamErrorRedactsIPv6(t *testing.T) {
 	const in = "dial tcp [fd00::1234]:443: connect: connection refused"
 	if got := SafeUpstreamError("vendor", errors.New(in)); got != "vendor: upstream connection failed" {
 		t.Errorf("SafeUpstreamError(%q) = %q, want the address replaced", in, got)
+	}
+}
+
+func TestUnquotedError(t *testing.T) {
+	call := func(cause string) error {
+		return fmt.Errorf("call: %w", &url.Error{Op: "Post", URL: "https://vendor.example/v1", Err: errors.New(cause)})
+	}
+	for _, tc := range []struct {
+		err  error
+		want string
+	}{
+		{call(`malformed HTTP response "the request said \"hi\""`), `call: Post "https://vendor.example/v1": malformed HTTP response`},
+		{call("unexpected EOF"), `call: Post "https://vendor.example/v1": unexpected EOF`},
+		{errors.New(`field "stream" is repeated`), `field "stream" is repeated`},
+	} {
+		if got := UnquotedError(tc.err); got != tc.want {
+			t.Errorf("UnquotedError(%q) = %q, want %q", tc.err, got, tc.want)
+		}
 	}
 }

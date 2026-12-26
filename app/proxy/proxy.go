@@ -42,6 +42,7 @@ import (
 	"github.com/wyolet/relay/app/settle"
 	"github.com/wyolet/relay/pkg/catalogkind/pricing"
 	"github.com/wyolet/relay/pkg/contentcoding"
+	"github.com/wyolet/relay/pkg/httpheader"
 	"github.com/wyolet/relay/pkg/lifecycle"
 	"github.com/wyolet/relay/pkg/metrics"
 	pkgratelimit "github.com/wyolet/relay/pkg/ratelimit"
@@ -379,7 +380,7 @@ func (p *Pipeline) fireFailure(req *Request, runErr error) {
 		return
 	}
 	kind, status := classifyFailure(runErr)
-	ev := &lifecycle.PostFlightEvent{Status: status, ErrorKind: kind, ErrorMessage: runErr.Error()}
+	ev := &lifecycle.PostFlightEvent{Status: status, ErrorKind: kind, ErrorMessage: httpheader.UnquotedError(runErr)}
 	var refused *limits.Refused
 	if errors.As(runErr, &refused) {
 		// Recorded as the caller was answered; the internal error names counter keys.

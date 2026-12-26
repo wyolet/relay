@@ -3,16 +3,20 @@ package pipeline_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/wyolet/relay/app/adapter"
 	"github.com/wyolet/relay/app/hostkey"
 	"github.com/wyolet/relay/app/keypool"
 	"github.com/wyolet/relay/app/pipeline"
 	"github.com/wyolet/relay/app/usagelog"
+	"github.com/wyolet/relay/internal/adapterspecs"
+	"github.com/wyolet/relay/pkg/adapters"
 	"github.com/wyolet/relay/pkg/lifecycle"
 	"github.com/wyolet/relay/pkg/usage"
 	v1 "github.com/wyolet/relay/sdk/v1"
@@ -106,9 +110,46 @@ func TestRun_ExhaustedErrorStatusIsAnUpstreamError(t *testing.T) {
 		if !errors.As(err, &failure) || failure.Status != status || string(failure.Body) != `{"error":{"message":"rejected"}}` {
 			t.Fatalf("status %d: Run err = %v, want the upstream failure carrying the status and body", status, err)
 		}
-		if ev.Status != status || ev.ErrorKind != usage.ErrorKindUpstream {
-			t.Errorf("status %d: event status=%d kind=%q", status, ev.Status, ev.ErrorKind)
+		if ev.Status != status || ev.ErrorKind != usage.ErrorKindUpstream || ev.ErrorMessage != fmt.Sprintf("upstream returned %d", status) {
+			t.Errorf("status %d: event status=%d kind=%q message=%q", status, ev.Status, ev.ErrorKind, ev.ErrorMessage)
 		}
+	}
+}
+
+// The error answer that exhausted the keys reaches the observers as the response body, flagged when it was longer than what is retained, and adds nothing else to the usage event: an error answer is not a response that finished.
+func TestRun_ExhaustedErrorAnswerIsTheResponseBody(t *testing.T) {
+	for name, tc := range map[string]struct {
+		body string
+		cut  bool
+	}{
+		"whole":     {body: `{"error":{"message":"rejected"},"choices":[{"finish_reason":"stop"}],"usage":{"prompt_tokens":3},"service_tier":"flex"}`},
+		"oversized": {body: strings.Repeat("x", 64<<10+1), cut: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			reg, events := usageRegistry()
+			bodies := make(chan lifecycle.PostFlightEvent, 1)
+			reg.RegisterHook(lifecycle.HookFunc{HookName: "body", Fn: func(_ *lifecycle.Context, ev *lifecycle.PostFlightEvent) (any, error) {
+				bodies <- *ev
+				return nil, nil
+			}})
+			p := newPipeline()
+			p.Lifecycle = reg
+			lc := lifecycle.NewContext("req", "pipeline", time.Now())
+			lc.Translator = adapter.NewRegistry(adapterspecs.Specs()...).Spec(adapters.OpenAI).Translator
+			adp := answering(func() *http.Response {
+				return &http.Response{StatusCode: http.StatusInternalServerError, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(tc.body))}
+			}, true)
+			if _, err := p.Run(t.Context(), &pipeline.Request{Adapter: adp, Hops: hopOf([]*hostkey.HostKey{makeKey("key-hash", "sk")}), Lifecycle: lc}); err == nil {
+				t.Fatal("Run succeeded")
+			}
+			if ev := events.next(t); ev.FinishReason != "" || len(ev.Tokens) != 0 || ev.Extras != nil {
+				t.Errorf("event finish_reason=%q tokens=%v extras=%v, want none", ev.FinishReason, ev.Tokens, ev.Extras)
+			}
+			got := <-bodies
+			if want := tc.body[:min(len(tc.body), 64<<10)]; string(got.ResponseBody) != want || got.ResponseBodyTruncated != tc.cut {
+				t.Errorf("response body of %d bytes, truncated %v; want %d, %v", len(got.ResponseBody), got.ResponseBodyTruncated, len(want), tc.cut)
+			}
+		})
 	}
 }
 

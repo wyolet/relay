@@ -2,7 +2,9 @@
 package httpheader
 
 import (
+	"errors"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strings"
 )
@@ -86,6 +88,21 @@ func SafeUpstreamError(providerName string, err error) string {
 		return providerName + ": upstream connection failed"
 	}
 	return providerName + ": " + msg
+}
+
+// UnquotedError is err's text for a stored record. net/http quotes an answer it cannot parse in the error it returns, and such an answer can hold the request's text, so a failed upstream call's cause is cut at its first quote.
+func UnquotedError(err error) string {
+	msg := err.Error()
+	call, ok := errors.AsType[*url.Error](err)
+	if !ok {
+		return msg
+	}
+	cause := call.Err.Error()
+	before, _, quoted := strings.Cut(cause, `"`)
+	if !quoted {
+		return msg
+	}
+	return strings.Replace(msg, cause, strings.TrimSpace(before), 1)
 }
 
 // HopByHop is the canonical RFC 7230 hop-by-hop header set.

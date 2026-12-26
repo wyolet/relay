@@ -65,10 +65,12 @@ func TestDispatch_ShapeSelection(t *testing.T) {
 			body: `{"model":"test-model","input":"hi"}`, wantPath: "/v1/responses"},
 		{name: "responses on a compatible host translates", host: "ollama-self", adapter: adapters.OpenAI, inbound: adapters.OpenAIResponses,
 			body: `{"model":"test-model","input":"hi"}`, status: 400,
-			wantErr: httpapi.APIErrorBody{Type: "invalid_request_error", Code: "translate_request", Message: translateStub}},
+			wantErr: httpapi.APIErrorBody{Type: "invalid_request_error", Code: "translate_request", Message: translateStub},
+			wantRow: recordRequestUnparsed},
 		{name: "responses on another vendor's host translates", host: "anthropic", adapter: adapters.Anthropic, inbound: adapters.OpenAIResponses,
 			body: `{"model":"test-model","input":"hi"}`, status: 400,
-			wantErr: httpapi.APIErrorBody{Type: "invalid_request_error", Code: "translate_request", Message: translateStub}},
+			wantErr: httpapi.APIErrorBody{Type: "invalid_request_error", Code: "translate_request", Message: translateStub},
+			wantRow: recordRequestUnparsed},
 		{name: "embeddings byte-pass to any compatible host", host: "ollama-self", adapter: adapters.OpenAI, inbound: adapters.OpenAIEmbeddings,
 			body: `{"model":"test-model","input":"hello"}`, wantPath: "/v1/embeddings"},
 		{name: "embeddings on a host without them", host: "anthropic", adapter: adapters.Anthropic, inbound: adapters.OpenAIEmbeddings,
@@ -78,7 +80,8 @@ func TestDispatch_ShapeSelection(t *testing.T) {
 			wantRow: "host does not support OpenAI-compatible embeddings"},
 		{name: "canonical body the identity parser rejects", host: "anthropic", adapter: adapters.Anthropic, inbound: adapters.Canonical,
 			body: `{"model":"test-model"}`, status: 400,
-			wantErr: httpapi.APIErrorBody{Type: "invalid_request_error", Code: "translate_request", Message: "input is required"}},
+			wantErr: httpapi.APIErrorBody{Type: "invalid_request_error", Code: "translate_request", Message: "input is required"},
+			wantRow: recordRequestUnparsed},
 		{name: "shape with no registered spec", host: "openai", adapter: adapters.OpenAI, inbound: "unregistered",
 			body: `{"model":"test-model"}`, status: 500,
 			wantErr: httpapi.APIErrorBody{Type: "server_error", Code: "no_spec", Message: "no adapter spec registered for unregistered"}},
@@ -271,14 +274,15 @@ func TestBufferCanonical(t *testing.T) {
 		inbound  pkgrelay.Translator
 		status   int
 		wantErr  httpapi.APIErrorBody
+		recorded string
 	}{
 		{name: "translated", body: strings.NewReader(rawUpstreamBody), upstream: okUpstreamTranslator{}, inbound: pkgrelay.IdentityTranslator{}, status: 200},
 		{name: "upstream body cannot be read", body: iotest.ErrReader(errors.New("connection reset")), upstream: okUpstreamTranslator{}, inbound: pkgrelay.IdentityTranslator{}, status: 502,
-			wantErr: httpapi.APIErrorBody{Type: "upstream_error", Code: "read_response", Message: "connection reset"}},
+			wantErr: httpapi.APIErrorBody{Type: "upstream_error", Code: "read_response", Message: "connection reset"}, recorded: "connection reset"},
 		{name: "upstream body does not parse", body: strings.NewReader(rawUpstreamBody), upstream: stubV1Translator{}, inbound: pkgrelay.IdentityTranslator{}, status: 502,
-			wantErr: httpapi.APIErrorBody{Type: "upstream_error", Code: "translate_response", Message: "stub: not implemented"}},
+			wantErr: httpapi.APIErrorBody{Type: "upstream_error", Code: "translate_response", Message: "stub: not implemented"}, recorded: recordResponseUnparsed},
 		{name: "response does not serialize", body: strings.NewReader(rawUpstreamBody), upstream: okUpstreamTranslator{}, inbound: stubV1Translator{}, status: 500,
-			wantErr: httpapi.APIErrorBody{Type: "server_error", Code: "serialize_response", Message: "stub: not implemented"}},
+			wantErr: httpapi.APIErrorBody{Type: "server_error", Code: "serialize_response", Message: "stub: not implemented"}, recorded: recordResponseUnserialized},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -293,7 +297,7 @@ func TestBufferCanonical(t *testing.T) {
 
 			if tt.status != http.StatusOK {
 				wantAnswer(t, rec, tt.status, tt.wantErr, map[string]string{HeaderOrigin: "relay"})
-				want := &lifecycle.PostFlightEvent{Status: tt.status, ErrorKind: tt.wantErr.Code, ErrorMessage: tt.wantErr.Message}
+				want := &lifecycle.PostFlightEvent{Status: tt.status, ErrorKind: tt.wantErr.Code, ErrorMessage: tt.recorded}
 				if diff := cmp.Diff(want, failure); diff != "" {
 					t.Errorf("delivery failure (-want +got): %s", diff)
 				}

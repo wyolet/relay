@@ -401,10 +401,18 @@ func effectiveModelOpts(req *v1.Request) *v1.ModelOpts {
 	return o
 }
 
+// What a usage record says when a translation fails. A translator's own error can quote values of the body it read, so only the caller and the server log get that one.
+const (
+	recordRequestUnparsed      = "the request could not be read in its wire shape"
+	recordRequestUnserialized  = "the request could not be written in the upstream's wire shape"
+	recordResponseUnparsed     = "the upstream response could not be read in its wire shape"
+	recordResponseUnserialized = "the response could not be written in the caller's wire shape"
+)
+
 func prepareCanonical(ctx context.Context, d Deps, w http.ResponseWriter, body []byte, req *pipeline.Request, inboundV1, upstreamV1 v1.Translator) *v1.Request {
 	canonReq, err := inboundV1.ParseRequest(body)
 	if err != nil {
-		d.fireUsageFailure(ctx, "translate_request", err.Error())
+		d.fireUsageFailure(ctx, "translate_request", recordRequestUnparsed)
 		writeAPIError(w, http.StatusBadRequest, "invalid_request_error", "translate_request", err.Error())
 		return nil
 	}
@@ -417,7 +425,7 @@ func prepareCanonical(ctx context.Context, d Deps, w http.ResponseWriter, body [
 	rules := hopWireRules(d.Specs, &req.Hops[0])
 	wireBody, err := serializeWithRules(upstreamV1, canonReq, rules)
 	if err != nil {
-		d.fireUsageFailure(ctx, "marshal_request", err.Error())
+		d.fireUsageFailure(ctx, "marshal_request", recordRequestUnserialized)
 		if errors.Is(err, v1.ErrUnsupportedRequest) {
 			writeAPIError(w, http.StatusBadRequest, "invalid_request_error", "unsupported_request", err.Error())
 			return nil
@@ -712,7 +720,7 @@ func bufferCanonical(d Deps, w http.ResponseWriter, r *http.Request, body io.Rea
 	canResp, perr := upstreamV1.ParseResponse(raw)
 	if perr != nil {
 		writeAPIError(w, http.StatusBadGateway, "upstream_error", "translate_response", perr.Error())
-		return &lifecycle.PostFlightEvent{Status: http.StatusBadGateway, ErrorKind: "translate_response", ErrorMessage: perr.Error()}
+		return &lifecycle.PostFlightEvent{Status: http.StatusBadGateway, ErrorKind: "translate_response", ErrorMessage: recordResponseUnparsed}
 	}
 	// The translation already decoded raw in full; post-flight reuses its Summary instead of reading the tee'd copy again.
 	lifecycle.FromContext(ctx).SetResponseSummary(v1.Summary{Tokens: canResp.Usage, FinishReason: canResp.FinishReason, ServiceTier: canResp.ServiceTier, ResponseID: canResp.ID})
@@ -725,7 +733,7 @@ func bufferCanonical(d Deps, w http.ResponseWriter, r *http.Request, body io.Rea
 	out, serr := inboundV1.SerializeResponse(canResp, canonReq)
 	if serr != nil {
 		writeAPIError(w, http.StatusInternalServerError, "server_error", "serialize_response", serr.Error())
-		return &lifecycle.PostFlightEvent{Status: http.StatusInternalServerError, ErrorKind: "serialize_response", ErrorMessage: serr.Error()}
+		return &lifecycle.PostFlightEvent{Status: http.StatusInternalServerError, ErrorKind: "serialize_response", ErrorMessage: recordResponseUnserialized}
 	}
 
 	w.Header().Del("Content-Length") // body length changed by translation

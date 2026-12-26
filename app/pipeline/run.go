@@ -114,6 +114,7 @@ func (p *Pipeline) Run(ctx context.Context, req *Request) (res *Result, err erro
 		lastStatus int
 		lastHeader http.Header
 		lastBody   []byte
+		lastCut    bool // lastBody is not all the upstream sent
 		connected  bool // a candidate accepted a connection
 	)
 hops:
@@ -187,7 +188,7 @@ hops:
 				return rerr.result, nil
 			}
 			if rerr.status != 0 {
-				lastStatus, lastHeader, lastBody = rerr.status, rerr.header, rerr.body
+				lastStatus, lastHeader, lastBody, lastCut = rerr.status, rerr.header, rerr.body, rerr.bodyTruncated
 			}
 			connected = connected || action != actNextHop
 			switch action {
@@ -224,7 +225,7 @@ hops:
 		err = ErrAllKeysExhausted
 	}
 	if errors.Is(err, ErrAllKeysExhausted) && lastStatus != 0 {
-		err = &UpstreamFailureError{Status: lastStatus, Header: lastHeader, Body: lastBody, Cause: err}
+		err = &UpstreamFailureError{Status: lastStatus, Header: lastHeader, Body: lastBody, BodyTruncated: lastCut, Cause: err}
 	}
 	var unreachable *UpstreamUnreachableError
 	if errors.As(err, &unreachable) {
@@ -248,6 +249,8 @@ type callOutcome struct {
 	status int
 	header http.Header
 	body   []byte
+	// bodyTruncated is set when the upstream sent more than body retains.
+	bodyTruncated bool
 }
 
 // callSlot calls the attempt's credential until it serves, fails over or stops: a dial failure re-dials the same host with a short backoff (the host's problem, not the key's), and a healed secret retries the same credential.
@@ -293,7 +296,7 @@ func (p *Pipeline) callSlot(ctx context.Context, req *Request, st *runState, hop
 		if resp != nil {
 			out.status = resp.StatusCode
 			out.header = resp.Header.Clone()
-			out.body = readBodyCapped(resp, maxUpstreamErrorBody)
+			out.body, out.bodyTruncated = readBodyCapped(resp, maxUpstreamErrorBody)
 		}
 		call.release()
 		out.err = err

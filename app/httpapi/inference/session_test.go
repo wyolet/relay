@@ -5,8 +5,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -16,10 +14,7 @@ import (
 	"github.com/wyolet/relay/app/usagelog"
 	"github.com/wyolet/relay/pkg/adapters"
 	"github.com/wyolet/relay/pkg/catalogkind/host"
-	"github.com/wyolet/relay/pkg/kv"
 	"github.com/wyolet/relay/pkg/lifecycle"
-	usagefile "github.com/wyolet/relay/pkg/usage/file"
-	usagevalkey "github.com/wyolet/relay/pkg/usage/valkey"
 )
 
 const fullSessionConfig = `{"id":"s-2","parent_id":"s-1","last_message_id":"msg_1","seq":21,"title":"A title","metadata":{"project":"p"}}`
@@ -241,60 +236,6 @@ func TestUsageEvent_RequestShapeIsTheClients(t *testing.T) {
 			}
 			if got := events.next(t).RequestShape; got != string(shape) {
 				t.Errorf("proxy mode: request_shape = %q, want %q", got, shape)
-			}
-		})
-	}
-}
-
-// With capture off no text of a request or its answer is stored: not in the usage file, nor in a key or value of the Valkey store. The other two backends store columns of the same record.
-func TestUsageEvent_HoldsNoRequestText(t *testing.T) {
-	const marker = "MARKER-7f3a"
-	answer := `{"id":"c1","object":"chat.completion","model":"m","choices":[{"index":0,"message":{"role":"assistant","content":"` + marker + `","tool_calls":[{"id":"call_1","type":"function","function":{"name":"f","arguments":"{\"q\":\"` + marker + `\"}"}}]},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":1,"completion_tokens":1,"total_tokens":2}}`
-	input := `[{"type":"message","role":"user","content":"` + marker + `"},{"type":"function_call","call_id":"call_1","name":"f","arguments":"{\"q\":\"` + marker + `\"}"},{"type":"function_call_output","call_id":"call_1","output":"` + marker + `"}]`
-	good := strings.Replace(canonicalBody(fullSessionConfig, "sync"), `"hi"`, input, 1)
-	for name, tc := range map[string]struct {
-		status      int
-		reply, body string
-	}{
-		"answered":            {http.StatusOK, answer, good},
-		"upstream error":      {http.StatusBadRequest, `{"error":{"message":"` + marker + `"}}`, good},
-		"refused session":     {http.StatusOK, answer, strings.Replace(good, `"A title"`, `["`+marker+`"]`, 1)},
-		"refused model":       {http.StatusOK, answer, strings.Replace(good, "test-model", "missing", 1)},
-		"unusable tool input": {http.StatusOK, answer, strings.Replace(good, `"output":"`, `"output":5,"x":"`, 1)},
-	} {
-		t.Run(name, func(t *testing.T) {
-			d, pr, events, _ := sessionDeps(t, adapters.OpenAI, tc.status, tc.reply)
-			post(d, pr, adapters.Canonical, tc.body)
-			ev := events.next(t)
-
-			path := filepath.Join(t.TempDir(), "usage.jsonl")
-			sink, err := usagefile.NewSink(path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			mem := kv.NewMem()
-			t.Cleanup(func() { _ = mem.Close() })
-			if err := sink.Write(ev); err != nil {
-				t.Fatal(err)
-			}
-			if err := usagevalkey.New(mem, usagevalkey.Config{}).Write(ev); err != nil {
-				t.Fatal(err)
-			}
-			stored, err := os.ReadFile(path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			entries, err := mem.Range(t.Context(), "")
-			if err != nil || len(entries) == 0 || len(stored) == 0 {
-				t.Fatalf("nothing stored: %d bytes, %d entries, %v", len(stored), len(entries), err)
-			}
-			if strings.Contains(string(stored), marker) {
-				t.Errorf("usage file holds request text: %s", stored)
-			}
-			for _, e := range entries {
-				if strings.Contains(e.Key+string(e.Value), marker) {
-					t.Errorf("Valkey holds request text: %s %s", e.Key, e.Value)
-				}
 			}
 		})
 	}
