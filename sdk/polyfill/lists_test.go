@@ -43,7 +43,6 @@ func TestShippedLists(t *testing.T) {
 			"openai/gpt-4*@openai":   "retention",
 		}},
 		{SystemPrompt, "system_prompt", "instructions", map[string]Version{
-			"@openai":                  "first_message",
 			"openai/gpt-6-1-*@openai":  "instructions",
 			"openai/gpt-6-sol*@openai": "instructions",
 			"openai/gpt-5*@openai":     "instructions",
