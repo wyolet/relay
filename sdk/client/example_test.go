@@ -13,6 +13,47 @@ import (
 	v1 "github.com/wyolet/relay/sdk/v1"
 )
 
+// ForMode takes the mode from the environment.
+func ExampleForMode() {
+	ctx := context.Background()
+
+	c, err := client.ForMode("gpt-4o")
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer c.Close() // in telemetry mode, sends the calls still queued
+
+	resp, err := c.Generate(ctx, &v1.Request{
+		Input: []v1.Item{&v1.Message{Role: v1.RoleUser, Content: []v1.Part{&v1.TextPart{Text: "Hello"}}}},
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	if cost, ok := resp.Cost(); ok { // priced from the catalog; not set in proxy mode
+		fmt.Printf("cost: $%.6f\n", cost)
+	}
+}
+
+// Every request of a session names it.
+func ExampleClient_Generate_session() {
+	ctx := context.Background()
+	c := client.Relay("", "") // from WR_BASE_URL and WR_API_KEY
+	var history []v1.Item
+	var previousResponseID string
+
+	sessionID := client.NewSessionID() // once per session; store it with the conversation
+
+	resp, err := c.Generate(ctx, &v1.Request{
+		Input:         history,
+		SessionConfig: &v1.SessionConfig{ID: sessionID, LastMessageID: previousResponseID},
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	previousResponseID = resp.ID
+	fmt.Println(previousResponseID)
+}
+
 // The id is made once and sent with every request of the session; the second request also names the response it continues from.
 func ExampleNewSessionID() {
 	relay := httptest.NewServer(printSessions())

@@ -95,7 +95,7 @@ func WithHeader(k, v string) Option {
 	}
 }
 
-// WithAsyncTools sets the form in which the outputs of running calls reach the model for every request that does not set v1.TranslationConfig.AsyncTools itself, v1.AsyncToolsAuto included. The model gets the same messages, system prompt and tools through relay and from a client that calls the provider. Like the field on a request, it has the history checked (v1.Request.Validate).
+// WithAsyncTools sets the form in which the outputs of running calls reach the model for every request that does not set v1.TranslationConfig.AsyncTools itself, v1.AsyncToolsAuto included. The model gets the same messages, system prompt and tools through relay and from a client that calls the provider. Leave it out to follow the default, which is recommended; v1.AsyncToolsNative says what choosing that one means. Keep one form for a whole session. Like the field on a request, it has the history checked (v1.Request.Validate).
 func WithAsyncTools(form v1.AsyncTools) Option { return func(c *Client) { c.asyncTools = form } }
 
 // New builds a client for an arbitrary translator/target — the extension point

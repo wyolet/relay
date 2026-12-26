@@ -42,6 +42,7 @@ type Request struct {
 	// adapters emit breakpoints; others ignore it. See CacheConfig type.
 	CacheConfig *CacheConfig `json:"cache_config,omitempty"`
 
+	// RequestConfig chooses how the request is translated for the model it reaches; nil leaves it to the defaults.
 	RequestConfig *RequestConfig `json:"request_config,omitempty"`
 
 	// SessionConfig names the session the request belongs to. Relay records it; no adapter emits it. See SessionConfig type.

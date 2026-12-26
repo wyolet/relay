@@ -16,15 +16,21 @@ type TranslationConfig struct {
 	AsyncTools AsyncTools `json:"async_tools,omitempty"`
 }
 
-// AsyncTools is the form in which the outputs of a call that reported StatusInProgress reach the model. Empty means AsyncToolsAuto.
+// AsyncTools is the form in which the outputs of a call that reported StatusInProgress reach the model. Empty means AsyncToolsAuto, the recommended setting. It holds for whichever model the request reaches.
+//
+// Keep one form for a whole session: another one changes what was already sent, which is then paid for once more.
 type AsyncTools string
 
 const (
-	// AsyncToolsAuto follows the default of the model the request reaches.
+	// AsyncToolsAuto follows the default of the model the request reaches: AsyncToolsFallback for every model today.
 	AsyncToolsAuto AsyncTools = "auto"
-	// AsyncToolsNative asks for the vendor's own form. Where there is none the request gets AsyncToolsFallback.
+	// AsyncToolsNative asks for the vendor's own form: tool results with a status, and Anthropic's wait tool, for the Claude models that take them on Messages; async calls with several outputs for GPT-6 and later on Responses. Where there is none the request gets AsyncToolsFallback and the response a warning.
+	//
+	// Its wording and quality were not measured. On OpenAI, a second output of a call was accepted in a small probe, and a smaller model may start a running command again. On Claude, neither the paragraph for AsyncToolsPlaceholder, with what it says about waiting, nor the line that asks for an answer to the user first was measured.
+	//
+	// With Claude a request that requires a tool call can end with FinishReasonWaiting and no call, because Claude can choose to wait, and a tool has to stay in the request once a call of it was reported as running. It is not for organizations that Anthropic has configured for HIPAA, which cannot use async tools.
 	AsyncToolsNative AsyncTools = "native"
-	// AsyncToolsFallback answers the call with a note that it runs and sends every later output as a user message, which every model accepts.
+	// AsyncToolsFallback answers the call with a note that it runs and sends every later output as a user message that names the call and says that it does not come from the user. It works on every model.
 	AsyncToolsFallback AsyncTools = "fallback"
 )
 

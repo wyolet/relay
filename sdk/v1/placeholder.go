@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-// AsyncToolsPlaceholder in the system prompt is replaced by a paragraph that explains slow tool calls to the model, worded for the form its outputs get (AsyncTools). Nothing explains them without it. The system prompt is Request.Instructions, the system and developer messages before any other message, call or output, and the hoisted ones; anywhere else the text is sent as it is.
+// AsyncToolsPlaceholder in the system prompt is replaced by a paragraph that explains slow tool calls to the model, worded for the form its outputs get (AsyncTools). Nothing explains them without it, and using it is recommended. The system prompt is Request.Instructions, the system and developer messages before any other message, call or output, and the hoisted ones; anywhere else the text is sent as it is.
 //
 // Every other "{{relay.…}}" in the system prompt is refused by Request.Validate.
 const AsyncToolsPlaceholder = "{{relay.async_tools}}"
