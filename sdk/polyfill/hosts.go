@@ -18,6 +18,7 @@ var upstreams = []upstream{
 	{name: "moonshotai", urlHosts: []string{"api.moonshot.ai"}},
 	{name: "ollama-cloud", urlHosts: []string{"ollama.com"}},
 	{name: "ollama-self"},
+	{name: "openai", urlHosts: []string{"api.openai.com"}},
 	{name: "xiaomi", urlHosts: []string{"api.xiaomimimo.com"}},
 }
 

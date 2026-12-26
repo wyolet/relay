@@ -10,6 +10,7 @@ import (
 	pkganthropic "github.com/wyolet/relay/sdk/adapters/anthropic"
 	pkggemini "github.com/wyolet/relay/sdk/adapters/gemini"
 	pkgopenai "github.com/wyolet/relay/sdk/adapters/openai"
+	"github.com/wyolet/relay/sdk/polyfill"
 	relayv1 "github.com/wyolet/relay/sdk/v1"
 )
 
@@ -59,6 +60,7 @@ func Specs() []*adapter.Spec {
 			Org:           openaiOrg,
 			Auth:          openaiAuth,
 			Translator:    pkgopenai.CCTranslator{},
+			Shape:         polyfill.ChatCompletions,
 			ExtractTokens: pkgopenai.ExtractTokens,
 			StreamUsage:   &adapter.StreamUsageOptIn{Request: pkgopenai.RequestStreamUsage, IsUsageFrame: pkgopenai.IsUsageOnlyChunk},
 			ParamPaths:    map[string]string{"temperature": "temperature", "top_p": "top_p"},
@@ -73,6 +75,7 @@ func Specs() []*adapter.Spec {
 			Org:           openaiOrg,
 			Auth:          openaiAuth,
 			Translator:    pkgopenai.ResponsesTranslator{},
+			Shape:         polyfill.Responses,
 			ExtractTokens: pkgopenai.ExtractTokens,
 			ParamPaths:    map[string]string{"temperature": "temperature", "top_p": "top_p"},
 			UseHTTP1:      true,
@@ -101,6 +104,7 @@ func Specs() []*adapter.Spec {
 			Org:           anthropicOrg,
 			Auth:          anthropicAuth,
 			Translator:    pkganthropic.AnthropicTranslator{},
+			Shape:         polyfill.Messages,
 			ExtractTokens: pkganthropic.ExtractTokens,
 			ParamPaths:    anthropicParams,
 			Overloaded:    &adapter.ErrorResponse{Status: pkganthropic.StatusOverloaded, Body: pkganthropic.OverloadedError(httpapi.OverloadMessage)},
@@ -113,6 +117,7 @@ func Specs() []*adapter.Spec {
 			UpstreamPathFn: vertexAnthropicUpstreamPath,
 			Auth:           adapter.AuthStrategy{Header: "Authorization", Scheme: "Bearer"},
 			Translator:     pkganthropic.AnthropicTranslator{},
+			Shape:          polyfill.Messages,
 			ExtractTokens:  pkganthropic.ExtractTokens,
 			ParamPaths:     anthropicParams,
 			// Vertex takes the API version in the body, not the header, and reads only the first anthropic-beta line.
@@ -132,6 +137,7 @@ func Specs() []*adapter.Spec {
 			UpstreamPathFn: geminiUpstreamPath,
 			Auth:           geminiAuth,
 			Translator:     pkggemini.GeminiTranslator{},
+			Shape:          polyfill.Gemini,
 			ExtractTokens:  pkggemini.ExtractTokens,
 			ParamPaths: map[string]string{
 				"temperature": "generationConfig.temperature",
@@ -144,6 +150,7 @@ func Specs() []*adapter.Spec {
 			UpstreamPathFn: vertexGeminiUpstreamPath,
 			Auth:           adapter.AuthStrategy{Header: "Authorization", Scheme: "Bearer"},
 			Translator:     pkggemini.GeminiTranslator{Vertex: true},
+			Shape:          polyfill.Gemini,
 			ExtractTokens:  pkggemini.ExtractTokens,
 			ParamPaths: map[string]string{
 				"temperature": "generationConfig.temperature",

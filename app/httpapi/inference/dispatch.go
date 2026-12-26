@@ -35,7 +35,6 @@ import (
 	"github.com/wyolet/relay/pkg/metrics"
 	"github.com/wyolet/relay/pkg/reqid"
 	"github.com/wyolet/relay/pkg/sse"
-	"github.com/wyolet/relay/sdk/polyfill"
 	v1 "github.com/wyolet/relay/sdk/v1"
 )
 
@@ -369,7 +368,7 @@ func effectiveModelOpts(req *v1.Request) *v1.ModelOpts {
 	return o
 }
 
-// prepareCanonical parses in's body, makes req.Body of it in the upstream's shape and returns the parsed request, which keeps what the caller sent. Only a canonical request has the outputs of running calls written as text: a status in another shape's request is not that contract's.
+// prepareCanonical parses in's body, makes req.Body of it in the upstream's shape and returns the parsed request, which keeps what the caller sent. Only a canonical request has the outputs of running calls written in a form of their own (hopBodies).
 func prepareCanonical(ctx context.Context, d Deps, w http.ResponseWriter, in DispatchInput, req *pipeline.Request, upstreamV1 v1.Translator) *v1.Request {
 	canonReq, err := d.Specs.Spec(in.Inbound).Translator.ParseRequest(in.Body)
 	if err != nil {
@@ -383,12 +382,9 @@ func prepareCanonical(ctx context.Context, d Deps, w http.ResponseWriter, in Dis
 		surfaceDroppedParams(w, req.Model.Meta.Name, stripCanonicalParams(canonReq, u), metrics.DropUnsupportedByModel)
 	}
 
-	outgoing := canonReq
-	if in.Inbound == adapters.Canonical {
-		outgoing = polyfill.AsyncToolsFallback(canonReq)
-	}
-	rules := hopWireRules(d.Specs, &req.Hops[0])
-	wireBody, err := serializeWithRules(upstreamV1, outgoing, rules)
+	bodies := hopBodies{specs: d.Specs, to: upstreamV1, req: canonReq, canonical: in.Inbound == adapters.Canonical}
+	rules := bodies.rules(&req.Hops[0])
+	wireBody, err := bodies.serialize(rules)
 	if err != nil {
 		d.fireUsageFailure(ctx, "marshal_request", err.Error())
 		if errors.Is(err, v1.ErrUnsupportedRequest) {
@@ -400,7 +396,7 @@ func prepareCanonical(ctx context.Context, d Deps, w http.ResponseWriter, in Dis
 	}
 
 	req.Body = wireBody
-	req.HopBody = hopBodyWithRules(req.HopBody, d.Specs, req.Hops, rules, upstreamV1, outgoing)
+	req.HopBody = bodies.forHops(req.HopBody, req.Hops, rules)
 	return canonReq
 }
 
@@ -416,6 +412,9 @@ func serveResponse(d Deps, w http.ResponseWriter, r *http.Request, in DispatchIn
 	defer result.Body.Close()
 	ForwardUpstreamHeaders(w.Header(), result.Headers)
 	surfaceDroppedParams(w, req.ModelName, result.BodyDropped, metrics.DropSupersededByRename)
+	if in.Inbound == adapters.Canonical {
+		surfaceAsyncToolsFallback(w, d.Specs, result.Hop, canon)
+	}
 
 	lc := req.Lifecycle
 	var failure *lifecycle.PostFlightEvent

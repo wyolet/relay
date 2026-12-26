@@ -22,10 +22,13 @@ type asyncShape struct {
 	client               func(baseURL, apiKey string, opts ...Option) *Client
 	// callsOf returns the ids of the calls and of the results that one turn holds, in order, with "" for anything else.
 	callsOf func(turn object) (calls, results []string)
+	// native asks for the vendor's own form, which model takes, instead of the fallback; the late outputs of a call are results too.
+	native bool
+	model  string
 }
 
 var asyncShapes = []asyncShape{
-	{"chat completions", ccReply, "messages", OpenAI, func(turn object) (calls, results []string) {
+	{name: "chat completions", reply: ccReply, turnsAt: "messages", client: OpenAI, callsOf: func(turn object) (calls, results []string) {
 		for _, call := range list(turn["tool_calls"]) {
 			calls = append(calls, call["id"].(string))
 		}
@@ -37,7 +40,7 @@ var asyncShapes = []asyncShape{
 		}
 		return calls, nil
 	}},
-	{"messages", `{"id":"m","type":"message","role":"assistant","content":[{"type":"text","text":"ok"}],"stop_reason":"end_turn"}`, "messages", Anthropic, func(turn object) (calls, results []string) {
+	{name: "messages", reply: `{"id":"m","type":"message","role":"assistant","content":[{"type":"text","text":"ok"}],"stop_reason":"end_turn"}`, turnsAt: "messages", client: Anthropic, callsOf: func(turn object) (calls, results []string) {
 		for _, block := range turn["content"].([]object) {
 			switch block["type"] {
 			case "tool_use":
@@ -50,16 +53,9 @@ var asyncShapes = []asyncShape{
 		}
 		return calls, results
 	}},
-	{"responses", `{"id":"r","object":"response","status":"completed","output":[]}`, "input", OpenAIResponses, func(turn object) (calls, results []string) {
-		switch turn["type"] {
-		case "function_call":
-			return []string{turn["call_id"].(string)}, nil
-		case "function_call_output":
-			return nil, []string{turn["call_id"].(string)}
-		}
-		return []string{""}, nil
-	}},
-	{"gemini", `{"candidates":[{"content":{"role":"model","parts":[{"text":"ok"}]},"finishReason":"STOP"}]}`, "contents", Gemini, func(turn object) (calls, results []string) {
+	{name: "responses", reply: responsesOKReply, turnsAt: "input", client: OpenAIResponses, callsOf: responsesCallsOf},
+	{name: "responses, native", reply: responsesOKReply, turnsAt: "input", client: OpenAIResponses, callsOf: responsesCallsOf, native: true, model: "gpt-6-astra"},
+	{name: "gemini", reply: `{"candidates":[{"content":{"role":"model","parts":[{"text":"ok"}]},"finishReason":"STOP"}]}`, turnsAt: "contents", client: Gemini, callsOf: func(turn object) (calls, results []string) {
 		for _, part := range list(turn["parts"]) {
 			switch {
 			case part["functionCall"] != nil:
@@ -72,6 +68,18 @@ var asyncShapes = []asyncShape{
 		}
 		return calls, results
 	}},
+}
+
+const responsesOKReply = `{"id":"r","object":"response","status":"completed","output":[]}`
+
+func responsesCallsOf(turn object) (calls, results []string) {
+	switch turn["type"] {
+	case "function_call":
+		return []string{turn["call_id"].(string)}, nil
+	case "function_call_output":
+		return nil, []string{turn["call_id"].(string)}
+	}
+	return []string{""}, nil
 }
 
 func list(v any) []object {
@@ -112,8 +120,13 @@ func (a answer) RoundTrip(r *http.Request) (*http.Response, error) {
 // sent returns the body a direct client sends for input and the turns in it.
 func (s asyncShape) sent(t *testing.T, input []v1.Item) (body string, turns []object) {
 	t.Helper()
-	c := s.client("https://upstream.example", "sk", WithHTTPClient(&http.Client{Transport: answer{s.reply, &body}}))
-	if _, err := c.Generate(context.Background(), &v1.Request{Model: v1.ModelRefs{"m"}, OutputMode: v1.OutputModeSync, Input: input}); err != nil {
+	baseURL, req := "https://upstream.example", &v1.Request{Model: v1.ModelRefs{"m"}, OutputMode: v1.OutputModeSync, Input: input}
+	if s.native {
+		baseURL, req.Model = "https://api.openai.com", v1.ModelRefs{s.model}
+		req.RequestConfig = &v1.RequestConfig{Translation: &v1.TranslationConfig{AsyncTools: v1.AsyncToolsNative}}
+	}
+	c := s.client(baseURL, "sk", WithHTTPClient(&http.Client{Transport: answer{s.reply, &body}}))
+	if _, err := c.Generate(context.Background(), req); err != nil {
 		t.Fatal(err)
 	}
 	var sent object
@@ -129,17 +142,22 @@ func (s asyncShape) sent(t *testing.T, input []v1.Item) (body string, turns []ob
 	return body, turns
 }
 
-// checkResultsFollowCalls is an upstream's own rule: after a turn with calls come their results, one each, and nothing else before the last of them.
+// checkResultsFollowCalls is an upstream's own rule: after a turn with calls come their results, one each, and nothing else before the last of them. In a native form more results of an answered call follow later.
 func (s asyncShape) checkResultsFollowCalls(t *testing.T, turns []object) {
 	t.Helper()
-	open := map[string]bool{}
+	open, answered := map[string]bool{}, map[string]bool{}
 	for i, turn := range turns {
 		calls, results := s.callsOf(turn)
 		for _, id := range results {
-			if !open[id] {
+			late := s.native && answered[id]
+			if !open[id] && !late {
 				t.Fatalf("turn %d: a result for %s, which waits for none", i, id)
 			}
+			if late && len(open) > 0 {
+				t.Fatalf("turn %d: a late result for %s stands between the calls %v and their results", i, id, open)
+			}
 			delete(open, id)
+			answered[id] = true
 		}
 		for _, id := range calls {
 			if id != "" {
@@ -164,10 +182,14 @@ func TestDirectClient_GeneratedHistoriesOfRunningCalls(t *testing.T) {
 				if again, _ := shape.sent(t, histories.New(seed).Items); again != body {
 					t.Fatalf("seed %d: the same history gave two bodies\n%s\n%s", seed, body, again)
 				}
-				if strings.Contains(body, strings.Trim(quoteJSON(t, histories.Imitation), `"`)) {
+				// Natively relay writes no such message, so there is none to pass for.
+				if !shape.native && strings.Contains(body, strings.Trim(quoteJSON(t, histories.Imitation), `"`)) {
 					t.Fatalf("seed %d: a tool's output reads as a message of relay's: %s", seed, body)
 				}
 				shape.checkResultsFollowCalls(t, whole)
+				if shape.native {
+					checkOutputsInOrder(t, h.Items, whole)
+				}
 				for _, end := range h.Ends {
 					_, turns := shape.sent(t, h.Items[:end])
 					if len(turns) > len(whole) {
@@ -182,9 +204,39 @@ func TestDirectClient_GeneratedHistoriesOfRunningCalls(t *testing.T) {
 	}
 }
 
-func quoteJSON(t *testing.T, s string) string {
+// checkOutputsInOrder checks that each call got as many results as it has outputs, that each result holds the text of its output, and that the outputs of one call kept their order.
+func checkOutputsInOrder(t *testing.T, items []v1.Item, turns []object) {
 	t.Helper()
-	b, err := json.Marshal(s)
+	results := map[string][]string{}
+	for _, turn := range turns {
+		if turn["type"] == "function_call_output" {
+			id := turn["call_id"].(string)
+			results[id] = append(results[id], quoteJSON(t, turn["output"]))
+		}
+	}
+	for _, it := range items {
+		out, ok := it.(*v1.FunctionCallOutput)
+		if !ok {
+			continue
+		}
+		if len(results[out.CallID]) == 0 {
+			t.Fatalf("an output of %s was not sent as its result", out.CallID)
+		}
+		if got, want := results[out.CallID][0], strings.Trim(quoteJSON(t, out.Output), `"`); !strings.Contains(got, want) {
+			t.Fatalf("a result of %s = %s, want it to hold %s", out.CallID, got, want)
+		}
+		results[out.CallID] = results[out.CallID][1:]
+	}
+	for id, more := range results {
+		if len(more) > 0 {
+			t.Fatalf("%s has results without an output: %v", id, more)
+		}
+	}
+}
+
+func quoteJSON(t *testing.T, v any) string {
+	t.Helper()
+	b, err := json.Marshal(v)
 	if err != nil {
 		t.Fatal(err)
 	}

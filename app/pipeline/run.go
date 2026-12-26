@@ -47,16 +47,17 @@ type runState struct {
 	shape       adapters.Name
 }
 
-// bodyFor sets st.body to what hop is sent and st.adapter to what calls it, asking req.HopBody once per hop.
-func (st *runState) bodyFor(req *Request, hop *plan.RouteHop) {
+// bodyFor sets st.body to what hop is sent and st.adapter to what calls it, asking req.HopBody once per hop. After an error hop must not be called.
+func (st *runState) bodyFor(req *Request, hop *plan.RouteHop) (err error) {
 	if st.bodyHop == hop {
-		return
+		return nil
 	}
 	st.adapter, st.shape = req.hopCall(hop)
 	st.bodyHop, st.body, st.bodyDropped = hop, req.Body, nil
 	if req.HopBody != nil {
-		st.body, st.bodyDropped = req.HopBody(hop, st.shape, req.Body)
+		st.body, st.bodyDropped, err = req.HopBody(hop, st.shape, req.Body)
 	}
+	return err
 }
 
 // hopCall returns the adapter that calls hop and the shape it is called in: the hop's own with HopAdapters set, else the request's.
@@ -110,6 +111,7 @@ func (p *Pipeline) Run(ctx context.Context, req *Request) (res *Result, err erro
 		attempts int // credentials called upstream (a same-credential retry doesn't count)
 		limited  *UpstreamLimitedError
 		pickErr  error
+		bodyErr  error // a hop's body could not be written
 		// Last upstream response observed during retry, carried into the final error: without it "all keys exhausted" hides both the reason upstream rejected (auth? quota? bad model?) and the backoff/rate-limit headers the caller needs to pace its retry.
 		lastStatus int
 		lastHeader http.Header
@@ -174,12 +176,17 @@ hops:
 				excluded[i] = true
 				continue
 			}
-			attempts++
 			st.att = attempt{hop: hop, slot: slot, cand: cand, res: upRes}
 			st.cur = &st.att
+			if berr := st.bodyFor(req, hop); berr != nil {
+				bodyErr = berr
+				st.cur.close()
+				st.cur = nil
+				continue hops
+			}
+			attempts++
 			st.host = hop.Host
 			stampAttempt(req.Lifecycle, st.cur, attempts)
-			st.bodyFor(req, hop)
 
 			canFailOver := attempts < maxAttempts && (untried(excluded, i) || slotsAfter(req.Hops, hi))
 			action, rerr := p.callSlot(ctx, req, st, hop, i, modelID, canFailOver)
@@ -214,6 +221,8 @@ hops:
 			return nil, limited
 		case pickErr != nil:
 			return nil, pickErr
+		case bodyErr != nil:
+			return nil, bodyErr
 		}
 	}
 	if err == nil {

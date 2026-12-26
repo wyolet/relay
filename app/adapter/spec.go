@@ -163,6 +163,9 @@ type Spec struct {
 	// Embeddings), this field is nil — the standard Name-equality check handles it.
 	IsNativePath func(b *binding.Binding, h *host.Host) bool
 
+	// Shape is the name the polyfill lists have for the body this spec sends upstream; empty when no list covers it.
+	Shape polyfill.Shape
+
 	// WireRules returns how target t reads this shape, applied when a request is serialized from canonical for it (v1.WireRulesSerializer); its Translator must implement v1.WireRulesSerializer. Nil applies none to any target.
 	WireRules func(t polyfill.Target) v1.WireRules
 

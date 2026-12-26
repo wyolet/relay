@@ -23,10 +23,30 @@ func (ResponsesTranslator) ParseRequest(body []byte) (*v1.Request, error) {
 }
 
 // SerializeRequest encodes a canonical *v1.Request to a Responses wire body.
-func (ResponsesTranslator) SerializeRequest(req *v1.Request) ([]byte, error) {
+func (t ResponsesTranslator) SerializeRequest(req *v1.Request) ([]byte, error) {
+	return t.SerializeRequestWithRules(req, v1.WireRules{})
+}
+
+// SerializeRequestWithRules is SerializeRequest for an upstream that reads Responses under rules. Only rules.AsyncToolsNative and the rules with a canonical form apply; the others are errors.
+func (ResponsesTranslator) SerializeRequestWithRules(req *v1.Request, rules v1.WireRules) ([]byte, error) {
+	req, rules = v1.ApplyCanonicalRules(req, rules)
+	async := rules.AsyncToolsNative
+	rules.AsyncToolsNative = false
+	if rules != (v1.WireRules{}) {
+		return nil, fmt.Errorf("responses serialize_request: wire rules %+v do not apply to Responses", rules)
+	}
+	if async {
+		req = responsesAsyncOutputs(req)
+	}
 	rreq, err := canonicalToResponsesRequest(req)
 	if err != nil {
 		return nil, err
+	}
+
+	if async {
+		if err := responsesMarkToolsAsync(rreq.Tools); err != nil {
+			return nil, err
+		}
 	}
 
 	// Serialize Input as a JSON array. Hoist-flagged system items were merged
@@ -38,6 +58,9 @@ func (ResponsesTranslator) SerializeRequest(req *v1.Request) ([]byte, error) {
 		ritem := responsesInputItemFromCanonical(item, custom)
 		if ritem == nil {
 			continue
+		}
+		if async {
+			responsesMarkCallAsync(ritem)
 		}
 		b, err := json.Marshal(ritem)
 		if err != nil {

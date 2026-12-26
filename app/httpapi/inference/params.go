@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/wyolet/relay/app/adapter"
+	"github.com/wyolet/relay/app/pipeline"
 	"github.com/wyolet/relay/app/plan"
 	"github.com/wyolet/relay/pkg/adapters"
 	"github.com/wyolet/relay/pkg/catalogkind/host"
@@ -63,6 +64,13 @@ func surfaceDroppedParams(w http.ResponseWriter, model string, dropped []string,
 	}
 }
 
+// surfaceAsyncToolsFallback warns a caller of req, a canonical request, that asked for the native form of async tool calls when hop was sent the fallback.
+func surfaceAsyncToolsFallback(w http.ResponseWriter, specs *adapter.Registry, hop *plan.RouteHop, req *v1.Request) {
+	if form, reason := asyncToolsForm(specs, hop, req); reason != "" {
+		w.Header().Add(httpheader.HeaderWarnings, "async_tools="+string(form)+"; reason="+string(reason))
+	}
+}
+
 // hopRenames returns the renames hop's host applies to a body in shape. The binding's own shape reads what the route resolved; another shape (a native or byte-pass-only route) is looked up only when the host has renames at all.
 func hopRenames(h *plan.RouteHop, shape adapters.Name) []host.ParamRename {
 	if shape == h.Binding.Spec.Adapter {
@@ -75,23 +83,24 @@ func hopRenames(h *plan.RouteHop, shape adapters.Name) []host.ParamRename {
 }
 
 // HopBody is pipeline.Request.HopBody for every inference path: body renamed by hop's host for shape, with the keys dropped because the caller also sent their new name; body itself, untouched and without allocating, when the host renames nothing in shape.
-func HopBody(hop *plan.RouteHop, shape adapters.Name, body []byte) ([]byte, []string) {
+func HopBody(hop *plan.RouteHop, shape adapters.Name, body []byte) ([]byte, []string, error) {
 	renames := hopRenames(hop, shape)
 	if len(renames) == 0 {
-		return body, nil
+		return body, nil, nil
 	}
-	return editHopBody(body, renames, "", nil)
+	edited, dropped := editHopBody(body, renames, "", nil)
+	return edited, dropped, nil
 }
 
 // HopBodyFor returns the pipeline.Request.HopBody for a body naming model, sent over hops, each called in shape, or in its binding's shape when perHop is set (pipeline.Request.HopAdapters): HopBody itself when every hop sends model and no hop's shape has an envelope in specs, else one that also sets the body's model member to the hop's own UpstreamModel on each hop sending another name, and applies the envelope of the shape the hop is called in. A body without a model member (a shape naming the model in its URL) keeps only the renames and the envelope. Nil specs apply no envelope.
-func HopBodyFor(specs *adapter.Registry, hops []plan.RouteHop, model string, shape adapters.Name, perHop bool) func(*plan.RouteHop, adapters.Name, []byte) ([]byte, []string) {
+func HopBodyFor(specs *adapter.Registry, hops []plan.RouteHop, model string, shape adapters.Name, perHop bool) pipeline.HopBody {
 	for i := range hops {
 		called := shape
 		if perHop {
 			called = hops[i].Binding.Spec.Adapter
 		}
 		if hops[i].UpstreamModel != model || requestEnvelope(specs, called) != nil {
-			return func(hop *plan.RouteHop, shape adapters.Name, body []byte) ([]byte, []string) {
+			return func(hop *plan.RouteHop, shape adapters.Name, body []byte) ([]byte, []string, error) {
 				env := requestEnvelope(specs, shape)
 				if hop.UpstreamModel == model && env == nil {
 					return HopBody(hop, shape, body)
@@ -100,7 +109,8 @@ func HopBodyFor(specs *adapter.Registry, hops []plan.RouteHop, model string, sha
 				if hop.UpstreamModel != model {
 					setModel = hop.UpstreamModel
 				}
-				return editHopBody(body, hopRenames(hop, shape), setModel, env)
+				edited, dropped := editHopBody(body, hopRenames(hop, shape), setModel, env)
+				return edited, dropped, nil
 			}
 		}
 	}

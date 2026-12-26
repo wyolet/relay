@@ -3,6 +3,7 @@ package pipeline_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"maps"
 	"net/http"
@@ -63,12 +64,12 @@ func TestHopBody_PerHop(t *testing.T) {
 		Body:      body,
 		Adapter:   adp,
 		BodyShape: "test",
-		HopBody: func(hop *plan.RouteHop, shape adapters.Name, b []byte) ([]byte, []string) {
+		HopBody: func(hop *plan.RouteHop, shape adapters.Name, b []byte) ([]byte, []string, error) {
 			calls[hop.Host.Meta.Name]++
 			if hop.Host.Meta.Name != "a" || shape != "test" {
-				return b, nil
+				return b, nil, nil
 			}
-			return []byte(`{"max_completion_tokens":5}`), []string{"max_tokens"}
+			return []byte(`{"max_completion_tokens":5}`), []string{"max_tokens"}, nil
 		},
 		Hops: []plan.RouteHop{
 			hopAt(hostAt("a"), []*hostkey.HostKey{makeKey("a1", "sk-a1"), makeKey("a2", "sk-a2")}),
@@ -98,6 +99,76 @@ func TestHopBody_PerHop(t *testing.T) {
 	}
 	if string(body) != base {
 		t.Errorf("base body modified to %s", body)
+	}
+}
+
+// A hop whose body cannot be written is passed over without a call or a used attempt, and its error is the answer only when no other hop was called.
+func TestHopBody_ErrorPassesTheHopOver(t *testing.T) {
+	t.Parallel()
+	unwritable := errors.New("unwritable")
+	for _, tc := range []struct {
+		name  string
+		hops  []string
+		calls []string
+		check func(res *pipeline.Result, err error) bool
+	}{
+		{"the next hop serves", []string{"unwritable", "ok"}, []string{"ok"},
+			func(res *pipeline.Result, err error) bool { return err == nil && res.Hop.Host.Meta.Name == "ok" }},
+		{"the last attempt goes to the hop after it", []string{"down", "unwritable", "ok"}, []string{"down", "ok"},
+			func(res *pipeline.Result, err error) bool { return err == nil && res.Hop.Host.Meta.Name == "ok" }},
+		{"an upstream's answer wins", []string{"down", "unwritable"}, []string{"down"},
+			func(_ *pipeline.Result, err error) bool {
+				up, ok := errors.AsType[*pipeline.UpstreamFailureError](err)
+				return ok && up.Status == http.StatusServiceUnavailable
+			}},
+		{"no hop was called", []string{"unwritable"}, nil,
+			func(_ *pipeline.Result, err error) bool { return errors.Is(err, unwritable) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var mu sync.Mutex
+			var calls []string
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				name := strings.Split(r.URL.Path, "/")[1]
+				mu.Lock()
+				calls = append(calls, name)
+				mu.Unlock()
+				if name == "down" {
+					w.WriteHeader(http.StatusServiceUnavailable)
+				}
+				_, _ = w.Write([]byte(`{}`))
+			}))
+			defer srv.Close()
+			req := &pipeline.Request{
+				Body:        []byte(`{}`),
+				MaxAttempts: 2,
+				BodyShape:   "test",
+				Adapter:     (&adapter.Spec{Name: "test", DefaultPath: "/v1/generate"}).Build().PipelineAdapter(),
+				HopBody: func(hop *plan.RouteHop, _ adapters.Name, b []byte) ([]byte, []string, error) {
+					if hop.Host.Meta.Name == "unwritable" {
+						return nil, nil, unwritable
+					}
+					return b, nil, nil
+				},
+			}
+			for _, name := range tc.hops {
+				req.Hops = append(req.Hops, hopBound(name, "test", host.Spec{BaseURL: srv.URL + "/" + name}))
+			}
+
+			res, err := newPipeline().Run(context.Background(), req)
+
+			if !tc.check(res, err) {
+				t.Errorf("result %+v, err %v", res, err)
+			}
+			if res != nil {
+				drainResult(t, res)
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			if diff := cmp.Diff(tc.calls, calls); diff != "" {
+				t.Errorf("hosts called (-want +got):\n%s", diff)
+			}
+		})
 	}
 }
 
@@ -147,9 +218,9 @@ func TestHopAdapters_PerHop(t *testing.T) {
 		Adapter:     specs.PipelineAdapter("shape-a"),
 		HopAdapters: specs,
 		BodyShape:   "shape-a",
-		HopBody: func(hop *plan.RouteHop, shape adapters.Name, b []byte) ([]byte, []string) {
+		HopBody: func(hop *plan.RouteHop, shape adapters.Name, b []byte) ([]byte, []string, error) {
 			shapes[hop.Host.Meta.Name] = shape
-			return b, nil
+			return b, nil, nil
 		},
 		Hops: []plan.RouteHop{
 			hopVia("a", "shape-a", host.Spec{Paths: map[adapters.Name]string{"shape-b": "/custom/b"}}),
