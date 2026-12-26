@@ -120,6 +120,83 @@ func TestParseRejectsARepeatedSeparator(t *testing.T) {
 	}
 }
 
+func TestParseModelPrefix(t *testing.T) {
+	longest := strings.Repeat("a", 62)
+	for _, tc := range []struct {
+		in     string
+		want   Ref
+		prefix string
+		kind   Kind
+	}{
+		{"anthropic/claude-opus-5*", Ref{Provider: "anthropic", Model: "claude-opus-5*", HostWildcard: true}, "claude-opus-5", KindModelPrefix},
+		{"anthropic/claude-opus-5*@anthropic", Ref{Provider: "anthropic", Model: "claude-opus-5*", Host: "anthropic"}, "claude-opus-5", KindModelPrefixOnHost},
+		{"Anthropic/Claude.Opus.5.*", Ref{Provider: "anthropic", Model: "claude-opus-5-*", HostWildcard: true}, "claude-opus-5-", KindModelPrefix},
+		{"a/" + longest + "*", Ref{Provider: "a", Model: longest + "*", HostWildcard: true}, longest, KindModelPrefix},
+		{"anthropic/*", Ref{Provider: "anthropic", ModelWildcard: true, HostWildcard: true}, "", KindProvider},
+		{"anthropic/claude-opus-5", Ref{Provider: "anthropic", Model: "claude-opus-5", HostWildcard: true}, "", KindModel},
+	} {
+		t.Run(tc.in, func(t *testing.T) {
+			got, err := Parse(tc.in, AllowModelPrefix)
+			if err != nil {
+				t.Fatalf("Parse: %v", err)
+			}
+			tc.want.Raw = tc.in
+			if diff := cmp.Diff(tc.want, got); diff != "" {
+				t.Errorf("Ref (-want +got):\n%s", diff)
+			}
+			if prefix, ok := got.ModelPrefix(); prefix != tc.prefix || ok != (tc.prefix != "") {
+				t.Errorf("ModelPrefix = %q, %v; want %q", prefix, ok, tc.prefix)
+			}
+			if got.Kind() != tc.kind {
+				t.Errorf("Kind = %q, want %q", got.Kind(), tc.kind)
+			}
+			if err := Validate(tc.in, AllowModelPrefix); err != nil {
+				t.Errorf("Validate: %v", err)
+			}
+		})
+	}
+}
+
+func TestParseModelPrefixRejections(t *testing.T) {
+	for _, in := range []string{
+		"anthropic*/claude", "*/claude*", "anthropic*", "*",
+		"anthropic/claude@aws*", "anthropic/claude*@*", "@aws*",
+		"anthropic/*claude", "anthropic/claude*opus", "anthropic/*claude*", "anthropic/claude**", "anthropic/**",
+		"anthropic/-*",
+		// No slug is longer than 63, so nothing could follow the prefix.
+		"anthropic/" + strings.Repeat("a", 63) + "*", "anthropic/" + strings.Repeat("a", 62) + "-*",
+	} {
+		_, err := Parse(in, AllowModelPrefix)
+		var se *SyntaxError
+		if !errors.As(err, &se) || se.Raw != in {
+			t.Errorf("Parse(%q): err = %v, want a *SyntaxError for it", in, err)
+		}
+	}
+}
+
+func TestMatchesModelPrefix(t *testing.T) {
+	models := []string{"claude-opus-5", "claude-opus-5-6", "claude-opus-50", "claude-opus-4-8"}
+	// One flag per model above, in order.
+	for ref, want := range map[string][]bool{
+		"anthropic/claude-opus-5*":         {true, true, true, false},
+		"anthropic/claude-opus-5-*":        {false, true, false, false},
+		"anthropic/claude-opus-5.*":        {false, true, false, false},
+		"anthropic/*":                      {true, true, true, true},
+		"anthropic/claude-opus-5*@bedrock": {true, true, true, false},
+		"anthropic/claude-opus-5*@vertex":  {false, false, false, false},
+		"openai/claude-opus-5*":            {false, false, false, false},
+	} {
+		r := MustParse(ref, AllowModelPrefix)
+		got := make([]bool, len(models))
+		for i, m := range models {
+			got[i] = r.Matches("anthropic", m, "bedrock")
+		}
+		if diff := cmp.Diff(want, got); diff != "" {
+			t.Errorf("%s matches (-want +got):\n%s", ref, diff)
+		}
+	}
+}
+
 func TestMatches(t *testing.T) {
 	bindings := []ConcreteBinding{
 		{"anthropic", "claude-opus-4-7", "anthropic"},
