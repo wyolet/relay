@@ -35,11 +35,11 @@ jobs:
         env:
           CI_PLUGIN_REPOSITORY: ${{ vars.CI_PLUGIN_REPOSITORY != '' }}
           CI_PLUGIN_KEY: ${{ secrets.CI_PLUGIN_KEY != '' }}
-          RELAY_CI_APP_ID: ${{ vars.RELAY_CI_APP_ID != '' }}
-          RELAY_CI_APP_KEY: ${{ secrets.RELAY_CI_APP_KEY != '' }}
+          REVIEW_APP_ID: ${{ vars.REVIEW_APP_ID != '' }}
+          REVIEW_APP_KEY: ${{ secrets.REVIEW_APP_KEY != '' }}
         run: |
           missing=0
-          for name in CI_PLUGIN_REPOSITORY CI_PLUGIN_KEY RELAY_CI_APP_ID RELAY_CI_APP_KEY; do
+          for name in CI_PLUGIN_REPOSITORY CI_PLUGIN_KEY REVIEW_APP_ID REVIEW_APP_KEY; do
             [ "${!name}" = true ] || { echo "::error::$name is not set in this repository"; missing=1; }
           done
           exit "$missing"
@@ -55,5 +55,5 @@ jobs:
         with:
           pr: ${{ github.event.pull_request.number }}
           head: ${{ github.event.pull_request.head.sha }}
-          app-id: ${{ vars.RELAY_CI_APP_ID }}
-          app-private-key: ${{ secrets.RELAY_CI_APP_KEY }}
+          app-id: ${{ vars.REVIEW_APP_ID }}
+          app-private-key: ${{ secrets.REVIEW_APP_KEY }}

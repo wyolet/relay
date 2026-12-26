@@ -1,7 +1,7 @@
 name: Review
 
 # Runs reviewers of the shared ci plugin on one pull request, side by side; each
-# posts what it found there as the CI app. The plugin's repository is private, so
+# posts what it found there as the review app. The plugin's repository is private, so
 # its actions run from a checkout made with a read-only deploy key.
 #
 # The jobs hold secrets and run the pull request's code: a caller makes sure the
@@ -90,11 +90,11 @@ jobs:
           CI_PLUGIN_KEY: ${{ secrets.CI_PLUGIN_KEY != '' }}
           ANTHROPIC_BASE_URL: ${{ vars.ANTHROPIC_BASE_URL != '' }}
           RELAY_API_KEY: ${{ secrets.RELAY_API_KEY != '' }}
-          RELAY_CI_APP_ID: ${{ vars.RELAY_CI_APP_ID != '' }}
-          RELAY_CI_APP_KEY: ${{ secrets.RELAY_CI_APP_KEY != '' }}
+          REVIEW_APP_ID: ${{ vars.REVIEW_APP_ID != '' }}
+          REVIEW_APP_KEY: ${{ secrets.REVIEW_APP_KEY != '' }}
         run: |
           missing=0
-          for name in CI_PLUGIN_REPOSITORY CI_PLUGIN_KEY ANTHROPIC_BASE_URL RELAY_API_KEY RELAY_CI_APP_ID RELAY_CI_APP_KEY; do
+          for name in CI_PLUGIN_REPOSITORY CI_PLUGIN_KEY ANTHROPIC_BASE_URL RELAY_API_KEY REVIEW_APP_ID REVIEW_APP_KEY; do
             [ "${!name}" = true ] || { echo "::error::$name is not set in this repository"; missing=1; }
           done
           exit "$missing"
@@ -131,5 +131,5 @@ jobs:
           description: ${{ inputs.description }}
           anthropic-base-url: ${{ vars.ANTHROPIC_BASE_URL }}
           relay-api-key: ${{ secrets.RELAY_API_KEY }}
-          app-id: ${{ vars.RELAY_CI_APP_ID }}
-          app-private-key: ${{ secrets.RELAY_CI_APP_KEY }}
+          app-id: ${{ vars.REVIEW_APP_ID }}
+          app-private-key: ${{ secrets.REVIEW_APP_KEY }}

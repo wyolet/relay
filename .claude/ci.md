@@ -41,7 +41,7 @@ Locally, `make check` runs gofmt, the codebase-rule checks, golangci-lint, the u
 
 ## Reviews and the gate
 
-Reviewers are agents of the shared `ci` plugin. They run on GitHub-hosted runners, with Postgres, Dragonfly and ClickHouse beside them so a finding can be reproduced, and post on the pull request as the [CI app](#ci-app). Each one's whole report is its run's summary.
+Reviewers are agents of the shared `ci` plugin. They run on GitHub-hosted runners, with Postgres, Dragonfly and ClickHouse beside them so a finding can be reproduced, and post on the pull request as the [review app](#the-two-apps). Each one's whole report is its run's summary.
 
 | Event | Runs |
 |---|---|
@@ -62,7 +62,7 @@ A push starts no gate. When the findings are fixed and answered, add the label `
 gh pr edit <n> --add-label recheck
 ```
 
-The run belongs to the pull request, so its jobs are among the pull request's checks. `scripts/gate-plan.sh` chooses what runs from the reports the CI app already posted there:
+The run belongs to the pull request, so its jobs are among the pull request's checks. `scripts/gate-plan.sh` chooses what runs from the reports the reviewers already posted there:
 
 | Branch | Reports on the PR | Runs |
 |---|---|---|
@@ -92,8 +92,17 @@ Configuration, set by the repository's owner:
 | `ANTHROPIC_BASE_URL` | variable | relay's Anthropic-shape base URL |
 | `RELAY_API_KEY` | secret | the relay key the reviewers use |
 | `CLICKUP_TOKEN` | secret | a token that can read the spec's Doc; the spec check only |
+| `REVIEW_APP_ID` | variable | the review app's ID |
+| `REVIEW_APP_KEY` | secret | the review app's private key |
 
-They post with the CI app's `RELAY_CI_APP_ID` and `RELAY_CI_APP_KEY`. A job that misses a setting fails and names it.
+A job that misses a setting fails and names it.
+
+### The two apps
+
+- The review app posts the reviews and the spec check's report, and dismisses an approval when an epic gets new code; it may write contents and pull requests, and nothing else.
+- The [CI app](#ci-app) starts the full run on `dev`, keeps the release pull request and opens the fixer's pull requests.
+
+Earlier reports are found by their heading and by being a bot's, never by the app's name, so a review posted by another app still counts and its approval is still dismissed.
 
 ## Full run on `dev`
 
