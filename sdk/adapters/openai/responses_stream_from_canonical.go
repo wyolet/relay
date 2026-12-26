@@ -102,6 +102,7 @@ func (s *canonicalToResponsesStream) translate(chunk []byte) ([]byte, error) {
 				ID:     ev.ItemID,
 				Role:   ResponsesRoleAssistant,
 				Status: ResponsesStatusInProgress,
+				Phase:  responsesPhaseFrom(ev.ProviderData),
 			}
 		case v1.ItemTypeFunctionCall:
 			item = &ResponsesFunctionCall{

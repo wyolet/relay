@@ -278,6 +278,7 @@ func TestIntegration_DeletingALinkedBudgetIsRefusedAndKeepsTheCap(t *testing.T) 
 	policyID := ls.create(t, "policies", `{"metadata":{"name":"ladder-budgeted"},"spec":{"budgets":[{"budgetId":"`+budgetID+`"}]}}`)
 	ls.bindToUser(t, policyID)
 	ls.sync(t)
+	ls.limitClock.freeze()
 
 	if code, _, raw := ls.chat(t); code != http.StatusOK {
 		t.Fatalf("first request = %d %s", code, raw)
@@ -305,6 +306,7 @@ func TestIntegration_DeletingALinkedRateLimitIsRefusedAndKeepsTheCap(t *testing.
 	policyID := ls.create(t, "policies", `{"metadata":{"name":"ladder-limited"},"spec":{"rateLimits":[{"rateLimitId":"`+rlID+`"}]}}`)
 	ls.bindToUser(t, policyID)
 	ls.sync(t)
+	ls.limitClock.freeze()
 
 	if code, _, raw := ls.chat(t); code != http.StatusOK {
 		t.Fatalf("first request = %d %s", code, raw)

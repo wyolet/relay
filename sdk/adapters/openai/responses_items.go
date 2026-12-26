@@ -12,7 +12,8 @@ type ResponsesMessage struct {
 	ID      string          `json:"id,omitempty"`
 	Status  ResponsesStatus `json:"status,omitempty"`
 	Role    ResponsesRole   `json:"role"`
-	Content []ResponsesPart `json:"-"` // normalized; use MarshalJSON/UnmarshalJSON
+	Phase   string          `json:"phase,omitempty"` // what an assistant message is: "commentary" or "final_answer"
+	Content []ResponsesPart `json:"-"`               // normalized; use MarshalJSON/UnmarshalJSON
 }
 
 func (*ResponsesMessage) isResponsesItem()                     {}
@@ -27,6 +28,7 @@ func (m *ResponsesMessage) MarshalJSON() ([]byte, error) {
 		ID      string            `json:"id,omitempty"`
 		Status  ResponsesStatus   `json:"status,omitempty"`
 		Role    ResponsesRole     `json:"role"`
+		Phase   string            `json:"phase,omitempty"`
 		Content []ResponsesPart   `json:"content"`
 	}
 	return json.Marshal(wire{
@@ -34,6 +36,7 @@ func (m *ResponsesMessage) MarshalJSON() ([]byte, error) {
 		ID:      m.ID,
 		Status:  m.Status,
 		Role:    m.Role,
+		Phase:   m.Phase,
 		Content: m.Content,
 	})
 }
@@ -44,6 +47,7 @@ func (m *ResponsesMessage) UnmarshalJSON(data []byte) error {
 		ID      string          `json:"id"`
 		Status  ResponsesStatus `json:"status"`
 		Role    ResponsesRole   `json:"role"`
+		Phase   string          `json:"phase"`
 		Content json.RawMessage `json:"content"`
 	}
 	if err := json.Unmarshal(data, &raw); err != nil {
@@ -52,6 +56,7 @@ func (m *ResponsesMessage) UnmarshalJSON(data []byte) error {
 	m.ID = raw.ID
 	m.Status = raw.Status
 	m.Role = raw.Role
+	m.Phase = raw.Phase
 	parts, err := responsesUnmarshalContent(raw.Content)
 	if err != nil {
 		return err

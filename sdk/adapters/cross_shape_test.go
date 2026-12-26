@@ -69,6 +69,24 @@ func TestCrossShapeRequest(t *testing.T) {
 			want: `{"model":"m","max_tokens":4096,` + messagesHiTurns + `,` + messagesFormat + `}`,
 		},
 		{
+			name: "the phase of a Responses message stays out of Messages",
+			from: "openai-responses", to: "anthropic",
+			body: `{"model":"m","input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"hi"}]},{"type":"message","role":"assistant","phase":"final_answer","content":[{"type":"output_text","text":"ok"}]},{"type":"message","role":"user","content":[{"type":"input_text","text":"next"}]}]}`,
+			want: `{"model":"m","max_tokens":4096,"messages":[{"role":"user","content":"hi"},{"role":"assistant","content":"ok"},{"role":"user","content":"next"}]}`,
+		},
+		{
+			name: "the phase of a Responses message stays out of chat",
+			from: "openai-responses", to: "openai-chat",
+			body: `{"model":"m","input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"hi"}]},{"type":"message","role":"assistant","phase":"final_answer","content":[{"type":"output_text","text":"ok"}]},{"type":"message","role":"user","content":[{"type":"input_text","text":"next"}]}]}`,
+			want: `{"model":"m","messages":[{"role":"user","content":"hi"},{"role":"assistant","content":"ok"},{"role":"user","content":"next"}]}`,
+		},
+		{
+			name: "the phase of a Responses message stays out of Gemini",
+			from: "openai-responses", to: "gemini",
+			body: `{"model":"m","input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"hi"}]},{"type":"message","role":"assistant","phase":"final_answer","content":[{"type":"output_text","text":"ok"}]},{"type":"message","role":"user","content":[{"type":"input_text","text":"next"}]}]}`,
+			want: `{"contents":[{"role":"user","parts":[{"text":"hi"}]},{"role":"model","parts":[{"text":"ok"}]},{"role":"user","parts":[{"text":"next"}]}]}`,
+		},
+		{
 			name: "chat json_object has no Messages form",
 			from: "openai-chat", to: "anthropic",
 			body: `{"model":"m","messages":[{"role":"user","content":"hi"}],"response_format":{"type":"json_object"}}`,

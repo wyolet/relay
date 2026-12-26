@@ -8,7 +8,30 @@ import (
 	v1 "github.com/wyolet/relay/sdk/v1"
 )
 
-// responsesItemToCanonical converts a ResponsesItem to a canonical v1.Item.
+// responsesMessageProviderData is the ProviderData of a message that came from Responses.
+type responsesMessageProviderData struct {
+	Phase string `json:"phase"`
+}
+
+func responsesPhaseJSON(phase string) json.RawMessage {
+	if phase == "" {
+		return nil
+	}
+	b, _ := json.Marshal(responsesMessageProviderData{Phase: phase})
+	return b
+}
+
+func responsesPhaseFrom(providerData json.RawMessage) string {
+	if len(providerData) == 0 {
+		return ""
+	}
+	var pd responsesMessageProviderData
+	if json.Unmarshal(providerData, &pd) != nil {
+		return ""
+	}
+	return pd.Phase
+}
+
 // responsesItemToCanonical converts a ResponsesItem to a canonical v1.Item.
 func responsesItemToCanonical(item ResponsesItem) (v1.Item, error) {
 	switch v := item.(type) {
@@ -24,10 +47,11 @@ func responsesItemToCanonical(item ResponsesItem) (v1.Item, error) {
 			}
 		}
 		return &v1.Message{
-			ID:      v.ID,
-			Status:  v1.Status(v.Status),
-			Role:    v1.Role(v.Role),
-			Content: parts,
+			ID:           v.ID,
+			Status:       v1.Status(v.Status),
+			Role:         v1.Role(v.Role),
+			Content:      parts,
+			ProviderData: responsesPhaseJSON(v.Phase),
 		}, nil
 
 	case *ResponsesFunctionCall:
@@ -194,7 +218,7 @@ func responsesItemFromCanonical(item v1.Item, custom *responsesCustomLowering) R
 		// as an OutputTextPart, and emitting input_text on an assistant message
 		// is a hard 400 ("Invalid value: 'input_text'").
 		asOutput := v.Role == v1.RoleAssistant
-		// canonical: Message.ProviderData dropped — Responses messages carry no opaque payload.
+		// canonical: Message.ProviderData dropped unless it holds a phase — a Responses message has no field for another vendor's blob.
 		// canonical: ItemCacheConfig.Anchor dropped — OpenAI caches prefixes automatically; a per-item breakpoint has no wire form.
 		parts := make([]ResponsesPart, 0, len(v.Content))
 		for _, p := range v.Content {
@@ -207,6 +231,7 @@ func responsesItemFromCanonical(item v1.Item, custom *responsesCustomLowering) R
 			ID:      v.ID,
 			Status:  ResponsesStatus(v.Status),
 			Role:    ResponsesRole(v.Role),
+			Phase:   responsesPhaseFrom(v.ProviderData),
 			Content: parts,
 		}
 

@@ -78,7 +78,7 @@ var allowedDrops = map[string][]allowedDrop{
 		annotated("canonical: Extensions keys other than openai.service_tier dropped", "extensions.acme.trace", "extensions.openai.logit_bias", "extensions.openai.logprobs", "extensions.openai.store", "extensions.openai.top_logprobs"),
 		annotated("canonical: item Status dropped on Responses input", "input[*].status"),
 		annotated("canonical: FunctionCall.ProviderData dropped unless it is the custom-call marker", call1+".provider_data"),
-		annotated("canonical: Message.ProviderData dropped — Responses", userMsg+".provider_data", assistMsg+".provider_data"),
+		annotated("canonical: Message.ProviderData dropped unless it holds a phase", userMsg+".provider_data", assistMsg+".provider_data"),
 		annotated("canonical: text_citation annotations dropped", assistMsg+".content[output_text].annotations[text_citation].*"),
 		annotated("canonical: FilePart.MediaType dropped — a Responses", userMsg+".content[input_file*].media_type"),
 		annotated("canonical: BudgetTokens has no Responses wire equivalent", opts+".reasoning.budget_tokens"),

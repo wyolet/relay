@@ -38,6 +38,7 @@ jobs:
       pull-requests: read
     outputs:
       due: ${{ steps.checks.outputs.due }}
+      review: ${{ steps.review.outputs.review }}
       cluster: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.CI_POOL == 'cluster' }}
       go: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.go == 'true' }}
       chart: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.chart == 'true' }}
@@ -59,6 +60,16 @@ jobs:
         run: |
           due=$(scripts/checks-due.sh)
           echo "$due" | tee -a "$GITHUB_OUTPUT"
+
+      - id: review
+        if: steps.checks.outputs.due == 'true' && startsWith(github.head_ref, 'ticket/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          BASE: ${{ github.base_ref }}
+        run: |
+          review=$(scripts/review-due.sh)
+          echo "$review" | tee -a "$GITHUB_OUTPUT"
 
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         id: filter
@@ -233,15 +244,16 @@ jobs:
       - name: Boot smoke
         run: ./scripts/boot-smoke.sh
 
-  # A ticket is reviewed once its checks pass. A job that ran out of time counts as
-  # cancelled, which failure() does not see. Never for a fork: the job holds secrets.
+  # A ticket is reviewed once its checks pass; most tickets into a batch are not
+  # (scripts/review-due.sh). A job that ran out of time counts as cancelled, which
+  # failure() does not see. Never for a fork: the job holds secrets.
   review:
     needs: [changes, dev, boot]
     if: >-
       !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
       && github.event_name == 'pull_request' && github.event.action != 'closed'
-      && needs.changes.outputs.due == 'true'
-      && startsWith(github.head_ref, 'ticket/') && github.event.pull_request.head.repo.full_name == github.repository
+      && needs.changes.outputs.review == 'true'
+      && github.event.pull_request.head.repo.full_name == github.repository
     permissions:
       contents: read
       pull-requests: read

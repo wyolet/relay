@@ -1,7 +1,7 @@
 name: Approval
 
-# New code on an epic takes back the bug-reviewer's approval of what was there;
-# documentation alone leaves it.
+# New code on an epic or a batch takes back the bug-reviewer's approval of what
+# was there; documentation alone leaves it.
 on:
   pull_request:
     types: [synchronize]
@@ -13,7 +13,9 @@ jobs:
   # Joining the group of gate.yml cancels a gate that still runs, so it cannot
   # approve the earlier code after the reset.
   stop-gate:
-    if: startsWith(github.head_ref, 'epic/') && github.event.pull_request.head.repo.full_name == github.repository
+    if: >-
+      (startsWith(github.head_ref, 'epic/') || startsWith(github.head_ref, 'batch/'))
+      && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 10
     concurrency:
@@ -27,7 +29,7 @@ jobs:
   reset:
     needs: stop-gate
     if: >-
-      always() && startsWith(github.head_ref, 'epic/')
+      always() && (startsWith(github.head_ref, 'epic/') || startsWith(github.head_ref, 'batch/'))
       && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -48,21 +50,27 @@ jobs:
       - name: Settings
         if: steps.approval.outputs.stands != 'true'
         env:
-          CI_PLUGIN_REPOSITORY: ${{ vars.CI_PLUGIN_REPOSITORY != '' }}
           CI_PLUGIN_KEY: ${{ secrets.CI_PLUGIN_KEY != '' }}
           REVIEW_APP_ID: ${{ vars.REVIEW_APP_ID != '' }}
           REVIEW_APP_KEY: ${{ secrets.REVIEW_APP_KEY != '' }}
         run: |
           missing=0
-          for name in CI_PLUGIN_REPOSITORY CI_PLUGIN_KEY REVIEW_APP_ID REVIEW_APP_KEY; do
+          for name in CI_PLUGIN_KEY REVIEW_APP_ID REVIEW_APP_KEY; do
             [ "${!name}" = true ] || { echo "::error::$name is not set in this repository"; missing=1; }
           done
           exit "$missing"
 
+      - id: plugin
+        if: steps.approval.outputs.stands != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CI_PLUGIN_KEY: ${{ secrets.CI_PLUGIN_KEY }}
+        run: scripts/mask-plugin-repository.sh
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         if: steps.approval.outputs.stands != 'true'
         with:
-          repository: ${{ vars.CI_PLUGIN_REPOSITORY }}
+          repository: ${{ steps.plugin.outputs.repository }}
           ssh-key: ${{ secrets.CI_PLUGIN_KEY }}
           path: .ci-plugin
           persist-credentials: false

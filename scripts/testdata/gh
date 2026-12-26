@@ -2,6 +2,7 @@
 set -euo pipefail
 for arg; do
   case $arg in
+    meta) answer=meta.json ;;
     repos/example/repo/pulls/7) answer=pull.json ;;
     repos/example/repo/pulls/7/reviews) answer=reviews.json ;;
     repos/example/repo/issues/7/events) answer=events.json ;;
