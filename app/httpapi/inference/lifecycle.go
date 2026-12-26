@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"time"
+	"unicode/utf8"
 
 	appcatalog "github.com/wyolet/relay/app/catalog"
 	"github.com/wyolet/relay/app/key"
@@ -16,6 +17,7 @@ import (
 	"github.com/wyolet/relay/pkg/lifecycle"
 	"github.com/wyolet/relay/pkg/reqid"
 	"github.com/wyolet/relay/pkg/slug"
+	v1 "github.com/wyolet/relay/sdk/v1"
 )
 
 // mintLifecycle creates the per-request lifecycle Context at the inference
@@ -128,6 +130,7 @@ func applyProfile(lc *lifecycle.Context, p clientprofile.Profile, h http.Header)
 	lc.Metadata["client"] = p.Name()
 	applyAttributionHeaders(lc, p, h)
 	applySessionKey(lc, p, h)
+	applyHeaderSession(lc, p, h)
 }
 
 // MaxAttributionValueBytes caps one recorded attribution value. The values
@@ -165,6 +168,27 @@ func applySessionKey(lc *lifecycle.Context, p clientprofile.Profile, h http.Head
 		v = v[:MaxAttributionValueBytes]
 	}
 	lc.Metadata[tokencount.MetadataKeySession] = v
+}
+
+// applyHeaderSession records the session the client's headers name. A session_config read from the body later replaces it whole.
+func applyHeaderSession(lc *lifecycle.Context, p clientprofile.Profile, h http.Header) {
+	namer, ok := p.(clientprofile.SessionNamer)
+	if !ok {
+		return
+	}
+	id, parentID := namer.Session(h)
+	if !storableSessionID(id) {
+		return
+	}
+	if !storableSessionID(parentID) {
+		parentID = ""
+	}
+	lc.Session = &v1.SessionConfig{ID: id, ParentID: parentID}
+}
+
+// storableSessionID reports whether a header's session id is one every usage store takes: Postgres refuses text that is not UTF-8, and a header can carry any byte but control characters.
+func storableSessionID(id string) bool {
+	return id != "" && len(id) <= v1.MaxSessionIDBytes && utf8.ValidString(id)
 }
 
 // sourceCount labels count-tokens requests, which run the generation pipeline against the counting endpoint, so observers can tell them from generations.

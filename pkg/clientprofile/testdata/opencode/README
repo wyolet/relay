@@ -2,7 +2,7 @@ requests.txt — the requests opencode 1.17.11 made against a gateway at `option
 
 One turn produces two requests on either package — a title generation on the small model, then the agent turn carrying the ten built-in tools — and both land on the path the SDK package appends to the base URL: `/chat/completions` for the openai-compatible one, `/messages` for the Anthropic one. The client asks the gateway for no model list and probes no other endpoint; it reads its catalog from its own models source instead (a 4.7 MB `api.json` fetched into `$XDG_CACHE_HOME/opencode/models.json` at startup, which a configured provider then extends).
 
-Auth follows the package: `Authorization: Bearer` on the openai-compatible path, `x-api-key` plus `anthropic-version: 2023-06-01` on the Anthropic one. Both carry `x-session-id` and `x-session-affinity`, which repeat the same session id, and no agent, turn or sub-agent marker of any kind — attribution below the session is by model alone.
+Auth follows the package: `Authorization: Bearer` on the openai-compatible path, `x-api-key` plus `anthropic-version: 2023-06-01` on the Anthropic one. Both carry `x-session-id` and `x-session-affinity`, which repeat the same session id, and no agent or turn marker. A sub-agent runs in a child session, whose requests also carry `x-parent-session-id` (packages/opencode/src/session/llm/request.ts at tag v1.17.11); none is recorded here.
 
 `stream_options: {"include_usage": true}` rides every openai-compatible request even though the fixture config sets no `includeUsage`.
 

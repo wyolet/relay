@@ -177,15 +177,15 @@ func TestControlOpenAPI(t *testing.T) {
 		}
 	})
 
-	t.Run("usage and logs filter on lane, share and refusal", func(t *testing.T) {
-		for _, path := range []string{"/usage/events", "/logs"} {
+	t.Run("usage and logs filter on lane, share, refusal and session", func(t *testing.T) {
+		for _, path := range []string{"/usage/events", "/usage/summary", "/usage/timeseries", "/usage/facets", "/logs"} {
 			params, _ := operation(t, doc, path, "get")["parameters"].([]any)
 			var names []string
 			for _, p := range params {
 				name, _ := p.(map[string]any)["name"].(string)
 				names = append(names, name)
 			}
-			for _, name := range []string{"refusal", "lane_account_id", "via_account_id"} {
+			for _, name := range []string{"refusal", "lane_account_id", "via_account_id", "session_id", "parent_id"} {
 				if !slices.Contains(names, name) {
 					t.Errorf("GET %s does not filter on %s", path, name)
 				}

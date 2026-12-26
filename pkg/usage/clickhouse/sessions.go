@@ -13,6 +13,8 @@ import (
 
 const chSessionsTable = "usage_sessions"
 
+var chQuery = querysql.Store{Dialect: querysql.ClickHouse, Sessions: chSessionsTable}
+
 // createSessionsTableSQL holds usage.SessionEntry rows, which ClickHouse merges by key. A field is (start of the request that sent it, its request id, value) and tuples compare left to right, so max keeps the newest request's value whatever order rows arrive in. A field that was not sent has the epoch and loses to any that was.
 const createSessionsTableSQL = `CREATE TABLE IF NOT EXISTS ` + chSessionsTable + ` (
     lane_account_id  String,

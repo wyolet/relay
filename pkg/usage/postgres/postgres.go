@@ -23,7 +23,6 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/wyolet/relay/pkg/usage"
-	"github.com/wyolet/relay/pkg/usage/internal/querysql"
 	sdkusage "github.com/wyolet/relay/sdk/usage"
 )
 
@@ -559,7 +558,7 @@ func (s *Sink) Events(ctx context.Context, q usage.EventQuery) ([]usage.Event, e
 		limit = usage.MaxEventLimit
 	}
 
-	where, args := querysql.Postgres.Events(q)
+	where, args := s.query().Events(q)
 	sql := fmt.Sprintf(
 		`SELECT request_id, source, ts, status, duration_ms, streamed,
 		        finish_reason, attempts, error_kind, error_message,

@@ -160,12 +160,14 @@ func Dispatch(d Deps, w http.ResponseWriter, r *http.Request, in DispatchInput) 
 	}
 
 	session, err := sessionConfigOf(in)
+	if session != nil || err != nil {
+		lc.Session = session
+	}
 	if err != nil {
 		d.fireUsageFailure(ctx, "translate_request", err.Error())
 		writeAPIError(w, http.StatusBadRequest, "invalid_request_error", "translate_request", err.Error())
 		return
 	}
-	lc.Session = session
 
 	// Fold the X-WR-Upstream-Host header into the model ref as a host pin,
 	// unless the ref already pins one with "@host" (explicit pin wins).

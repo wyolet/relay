@@ -22,7 +22,7 @@ func (s *Sink) TimeSeries(ctx context.Context, q usage.TimeSeriesQuery) (usage.T
 	if intervalSec <= 0 {
 		return usage.TimeSeriesResult{}, fmt.Errorf("usage/postgres: interval must be >= 1s")
 	}
-	g, err := querysql.Postgres.Group(q.EventQuery, q.GroupBy, q.Distinct)
+	g, err := s.query().Group(q.EventQuery, q.GroupBy, q.Distinct)
 	if err != nil {
 		return usage.TimeSeriesResult{}, err
 	}
@@ -30,9 +30,9 @@ func (s *Sink) TimeSeries(ctx context.Context, q usage.TimeSeriesQuery) (usage.T
 	selPrefix, grpCols, selLabel := "", "", ""
 	subGrp := ""
 	if g.Expr != "" {
-		selPrefix = g.Expr + " AS grp, "
-		grpCols = "grp, "
-		subGrp = "sub.grp, "
+		selPrefix = g.Select("") + ", "
+		grpCols = g.Names("") + ", "
+		subGrp = g.Names("sub.") + ", "
 	}
 	if g.Label != "" {
 		selLabel = g.Label + " AS lbl, " + g.LabelTime + " AS lbl_ts, "

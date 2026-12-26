@@ -7,9 +7,11 @@ import (
 	"strings"
 )
 
-// Limits of SessionConfig, in bytes of the decoded strings.
+// MaxSessionIDBytes is the longest SessionConfig.ID and ParentID relay accepts.
+const MaxSessionIDBytes = 256
+
+// Further limits of SessionConfig, in bytes of the decoded strings.
 const (
-	maxSessionIDBytes            = 256
 	maxSessionTitleBytes         = 512
 	maxSessionMetadataKeys       = 16
 	maxSessionMetadataKeyBytes   = 64
@@ -65,12 +67,12 @@ func ParseSessionConfig(data []byte) (*SessionConfig, error) {
 	}
 	c := &SessionConfig{}
 	var ok bool
-	if c.ID, ok = boundedString(wire.ID, 1, maxSessionIDBytes); !ok {
-		return nil, fmt.Errorf("session_config.id: must be a string of 1 to %d bytes without NUL characters", maxSessionIDBytes)
+	if c.ID, ok = boundedString(wire.ID, 1, MaxSessionIDBytes); !ok {
+		return nil, fmt.Errorf("session_config.id: must be a string of 1 to %d bytes without NUL characters", MaxSessionIDBytes)
 	}
 	if sent(wire.ParentID) {
-		if c.ParentID, ok = boundedString(wire.ParentID, 1, maxSessionIDBytes); !ok {
-			return nil, fmt.Errorf("session_config.parent_id: must be a string of 1 to %d bytes without NUL characters", maxSessionIDBytes)
+		if c.ParentID, ok = boundedString(wire.ParentID, 1, MaxSessionIDBytes); !ok {
+			return nil, fmt.Errorf("session_config.parent_id: must be a string of 1 to %d bytes without NUL characters", MaxSessionIDBytes)
 		}
 	}
 	if sent(wire.Title) {

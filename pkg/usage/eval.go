@@ -13,16 +13,35 @@ import (
 
 // FilterEvents returns the subset of events matching q's time cutoff,
 // dimension filters, and status range. It does not sort or apply Limit;
-// use SortAndLimit for that.
+// use SortAndLimit for that. events must be everything the store holds:
+// a session's parent may be named by an event q itself leaves out.
 func FilterEvents(events []Event, q EventQuery) []Event {
-	cutoff := lowerBound(q)
+	matches := matcher(events, q)
 	out := events[:0:0]
 	for _, ev := range events {
-		if matches(ev, q, cutoff) {
+		if matches(ev) {
 			out = append(out, ev)
 		}
 	}
 	return out
+}
+
+// matcher is q's predicate over the events of a store.
+func matcher(events []Event, q EventQuery) func(Event) bool {
+	cutoff := lowerBound(q)
+	if len(q.ParentID) == 0 {
+		return func(ev Event) bool { return matches(ev, q, cutoff) }
+	}
+	children := map[GroupKey]bool{}
+	for _, s := range SessionEntries(events) {
+		if inList(q.ParentID, s.ParentID.Value) {
+			children[GroupKey{Value: s.ID, Account: s.AccountID}] = true
+		}
+	}
+	return func(ev Event) bool {
+		session, ok := groupOf(ev, sessionDim)
+		return ok && children[session] && matches(ev, q, cutoff)
+	}
 }
 
 // lowerBound resolves q's lower time bound: From, else now-Since, else zero (unbounded).
@@ -57,6 +76,7 @@ func SortAndLimit(events []Event, limit int) []Event {
 	return events
 }
 
+// matches applies every filter of q but ParentID, which one event alone cannot answer.
 func matches(ev Event, q EventQuery, cutoff time.Time) bool {
 	// Lower bound: cutoff (From, or now-Since — resolved by caller).
 	if !cutoff.IsZero() && ev.Timestamp.Before(cutoff) {
@@ -127,6 +147,9 @@ func matches(ev Event, q EventQuery, cutoff time.Time) bool {
 		return false
 	}
 	if !inList(q.Refusal, ev.Refusal) {
+		return false
+	}
+	if !inList(q.SessionID, ev.SessionID) {
 		return false
 	}
 	if q.StatusMin > 0 && ev.Status < q.StatusMin {

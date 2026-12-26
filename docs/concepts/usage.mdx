@@ -73,6 +73,8 @@ Every endpoint above takes these query parameters. List parameters are repeatabl
 | `model_id`, `host_id`, `policy_id`, `pool_id`, `account_id`, `lane_account_id`, `via_account_id`, `project_id`, `team_id`, `principal_id`, `host_key_id`, `relay_key_hash` | Ids. |
 | `model`, `host`, `policy`, `provider`, `relay_key`, `requested_model` | Slugs as recorded on the event, or the requested model string. |
 | `source`, `finish_reason`, `error_kind`, `refusal` | The field's values. |
+| `session_id` | Session ids, in every account and on events without one. Add `lane_account_id` for the session of one account. |
+| `parent_id` | Every request of the sessions started from the given ones, also the requests that did not repeat the parent. |
 | `status`, `status_min`, `status_max`, `status_class` | Exact statuses, a range, or a band (`2xx`, `4xx`, `5xx`). |
 | `streamed`, `error` | `true` or `false`. `error=true` matches a status of 400 or above, or any `error_kind`. |
 | `attempts_min`, `duration_ms_min`, `duration_ms_max`, `ttft_ms_min`, `ttft_ms_max` | Retried and slow requests. The TTFT filters skip events with no upstream timing. |
@@ -87,6 +89,7 @@ Every endpoint above takes these query parameters. List parameters are repeatabl
 - `source` (the `summary` default), `finish_reason`, `error_kind`, `refusal`
 - slugs as recorded: `model`, `host`, `policy`, `provider`, `project`, `team`, `principal`, `relay_key`
 - ids: `model_id`, `host_id`, `policy_id`, `pool_id`, `account_id`, `lane_account_id`, `via_account_id`, `project_id`, `team_id`, `principal_id`, `credential_id`, `relay_key_hash`, `host_key_id`
+- `session_id`: a group per account and session, with both `lane_account_id` and `session_id` in `group`. The same id in two accounts is two groups; an event without a session or an account is in none.
 - `tags.<key>` (a caller tag) or `extras.<key>` (a Relay-added value such as `extras.instance`)
 - `none`: one row over everything the filters match, with `group` set to `{}`
 
@@ -129,7 +132,7 @@ curl -H "Authorization: Bearer $RELAY_ADMIN_TOKEN" \
 
 ### Distinct counts
 
-`summary` and `timeseries` take `distinct`, one of `relay_key_hash`, `relay_key`, `principal_id`, `credential_id`, `pool_id`, `account_id`, `lane_account_id`, `via_account_id`, `project_id`, `team_id`, `model_id` or `host_id`. Each row or point then carries `distinct`: the number of different non-empty values of that field among its events, so traffic without a relay key is not counted as a key. A value seen in two buckets counts in both, so per-bucket values do not add up to a window total; read that from `summary`, with `group_by=none` for a single number. When comparing, `previous` carries its own `distinct`.
+`summary` and `timeseries` take `distinct`, one of `relay_key_hash`, `relay_key`, `principal_id`, `credential_id`, `pool_id`, `account_id`, `lane_account_id`, `via_account_id`, `project_id`, `team_id`, `model_id`, `host_id` or `session_id`. Each row or point then carries `distinct`: the number of different non-empty values of that field among its events, so traffic without a relay key is not counted as a key. A session id counts once in each account it is used in. A value seen in two buckets counts in both, so per-bucket values do not add up to a window total; read that from `summary`, with `group_by=none` for a single number. When comparing, `previous` carries its own `distinct`.
 
 ```bash
 curl -H "Authorization: Bearer $RELAY_ADMIN_TOKEN" \
@@ -138,7 +141,7 @@ curl -H "Authorization: Bearer $RELAY_ADMIN_TOKEN" \
 
 ### Filter values
 
-`GET /api/usage/facets` lists the values a filter can take. `dims` names up to 16 dimensions from the `group_by` vocabulary (`none` excluded), repeated or comma-separated; `limit` caps the values per dimension (default 50, max 200). Each dimension is counted with every filter applied except its own, so `model_id` values honour `host_id=` but ignore `model_id=`, and a dropdown keeps showing the alternatives to what is selected. Values are ordered by request count, then by value, and the empty value is listed like any other. Requests rejected before reaching a provider are left out, as in summaries.
+`GET /api/usage/facets` lists the values a filter can take. `dims` names up to 16 dimensions from the `group_by` vocabulary (`none` excluded), repeated or comma-separated; `limit` caps the values per dimension (default 50, max 200). Each dimension is counted with every filter applied except its own, so `model_id` values honour `host_id=` but ignore `model_id=`, and a dropdown keeps showing the alternatives to what is selected. Values are ordered by request count, then by value, and the empty value is listed like any other. `session_id` lists an id once for all accounts, as its filter matches it. Requests rejected before reaching a provider are left out, as in summaries.
 
 An id value carries a `label`, resolved as for [`labels`](#grouping). `from` and `to` echo the requested window.
 

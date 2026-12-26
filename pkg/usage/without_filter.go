@@ -22,6 +22,7 @@ var dimFilters = map[string]func(*EventQuery){
 	"project_id":      func(q *EventQuery) { q.ProjectID = nil },
 	"team_id":         func(q *EventQuery) { q.TeamID = nil },
 	"principal_id":    func(q *EventQuery) { q.PrincipalID = nil },
+	"session_id":      func(q *EventQuery) { q.SessionID = nil },
 	"relay_key":       func(q *EventQuery) { q.RelayKey = nil },
 }
 

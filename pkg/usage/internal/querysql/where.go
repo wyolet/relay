@@ -20,18 +20,24 @@ const (
 	ClickHouse Dialect = "clickhouse"
 )
 
+// Store is a dialect with the name of the table that holds the store's session entries.
+type Store struct {
+	Dialect
+	Sessions string
+}
+
 // Events includes log-only rows, including pre-upstream rejections.
-func (d Dialect) Events(q usage.EventQuery) (string, []any) {
-	return d.where(q, "")
+func (s Store) Events(q usage.EventQuery) (string, []any) {
+	return s.where(q, "")
 }
 
 // Aggregate mirrors Event.Aggregated. A refusal filter or grouping opts
 // into counting refusals, even when no provider was reached.
-func (d Dialect) Aggregate(q usage.EventQuery, groupBy string) (string, []any) {
+func (s Store) Aggregate(q usage.EventQuery, groupBy string) (string, []any) {
 	if usage.CountsRefused(q, groupBy) {
-		return d.where(q, "NOT (status = 0 AND error_kind != '' AND refusal = '')")
+		return s.where(q, "NOT (status = 0 AND error_kind != '' AND refusal = '')")
 	}
-	return d.where(q, served)
+	return s.where(q, served)
 }
 
 // served mirrors !Event.LogOnly.
@@ -90,6 +96,20 @@ func (p *predicate) scope(q *usage.EventQuery) {
 	}
 }
 
+// childrenOf matches the events of the sessions whose stored parent is one of parents. The collation and the last condition are those of the Postgres index on a session's events, which could not serve the lookup otherwise.
+func (p *predicate) childrenOf(sessions string, parents []string) {
+	if len(parents) == 0 {
+		return
+	}
+	if p.dialect == Postgres {
+		p.add(`(lane_account_id, session_id) IN (SELECT lane_account_id COLLATE "default", session_id COLLATE "default" FROM ` + sessions +
+			" WHERE " + membership(p, "parent_id", parents) + ") AND session_id <> ''")
+		return
+	}
+	p.add("(lane_account_id, session_id) IN (SELECT lane_account_id, session_id FROM " + sessions +
+		" GROUP BY lane_account_id, session_id HAVING " + membership(p, "max(parent_id).3", parents) + ")")
+}
+
 func (p *predicate) smallInt(n int) string {
 	if p.dialect == Postgres {
 		return p.bind(int16(n))
@@ -105,7 +125,8 @@ func statuses[T int16 | uint16](p *predicate, values []int) string {
 	return membership(p, "status", codes)
 }
 
-func (d Dialect) where(q usage.EventQuery, aggregate string) (string, []any) {
+func (s Store) where(q usage.EventQuery, aggregate string) (string, []any) {
+	d := s.Dialect
 	p := predicate{dialect: d}
 	if !q.From.IsZero() {
 		p.add("ts >= " + p.bind(q.From))
@@ -144,6 +165,8 @@ func (d Dialect) where(q usage.EventQuery, aggregate string) (string, []any) {
 	p.in("finish_reason", q.FinishReason)
 	p.in("error_kind", q.ErrorKind)
 	p.in("refusal", q.Refusal)
+	p.in("session_id", q.SessionID)
+	p.childrenOf(s.Sessions, q.ParentID)
 	if q.StatusMin > 0 {
 		p.add("status >= " + p.smallInt(q.StatusMin))
 	}
