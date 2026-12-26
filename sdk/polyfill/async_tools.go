@@ -51,7 +51,7 @@ var (
 //
 // Upstreams take nothing between a call and its result, so within the items that follow a reply the first outputs come first, then the rest in the order it came. Output that holds the marks of these texts is quoted.
 //
-// shape decides only how a late output's files are given: what its messages cannot carry is named in the text. Each text depends only on shape and the items up to its own, so it stays the same in every later request. Outputs before the first one with a status are left alone, where they are and as they are. req is never modified, and is returned itself when no output has a status.
+// shape decides only how a late output's files are given: what its messages cannot carry is named in the text. Each text depends only on shape and the items up to its own, so it stays the same in every later request. The turns before the one that holds the first status are left as they are, because they were sent so. req is never modified, and is returned itself when no output has a status.
 func AsyncToolsFallback(req *v1.Request, shape Shape) *v1.Request {
 	return orderHarnessTurns(req, func(out *v1.FunctionCallOutput, call *toolCall, late bool, calls *toolCalls) v1.Item {
 		if late {
@@ -137,10 +137,7 @@ func WithoutUnseenReplies(req *v1.Request) *v1.Request {
 
 // orderHarnessTurns puts the outputs of req, each as write returns it, in the order AsyncToolsFallback describes.
 func orderHarnessTurns(req *v1.Request, write func(out *v1.FunctionCallOutput, call *toolCall, late bool, calls *toolCalls) v1.Item) *v1.Request {
-	from := slices.IndexFunc(req.Input, func(it v1.Item) bool {
-		out, ok := it.(*v1.FunctionCallOutput)
-		return ok && out.Status != ""
-	})
+	from := firstTurnWithStatus(req.Input)
 	if from < 0 {
 		return req
 	}
@@ -156,13 +153,10 @@ func orderHarnessTurns(req *v1.Request, write func(out *v1.FunctionCallOutput, c
 			continue
 		}
 		call, late := calls.report(out)
-		direct := !late && call.inHistory
 		switch {
-		case i < from && direct:
-			turn.addDirectInPlace(out)
 		case i < from:
 			turn.add(out)
-		case direct:
+		case !late && call.inHistory:
 			turn.addDirect(write(out, call, late, &calls))
 		default:
 			turn.add(write(out, call, late, &calls))
@@ -171,6 +165,29 @@ func orderHarnessTurns(req *v1.Request, write func(out *v1.FunctionCallOutput, c
 	changed := *req
 	changed.Input = turn.items
 	return &changed
+}
+
+// firstTurnWithStatus returns where the harness turn that holds the first output with a status starts in items, -1 when no output has one.
+func firstTurnWithStatus(items []v1.Item) int {
+	at := slices.IndexFunc(items, func(it v1.Item) bool {
+		out, ok := it.(*v1.FunctionCallOutput)
+		return ok && out.Status != ""
+	})
+	for at > 0 && !endsHarnessTurn(items[at-1]) {
+		at--
+	}
+	return at
+}
+
+// endsHarnessTurn reports whether it makes a reply visible: text of the model or a call.
+func endsHarnessTurn(it v1.Item) bool {
+	switch v := it.(type) {
+	case *v1.FunctionCall:
+		return true
+	case *v1.Message:
+		return v.Role == v1.RoleAssistant && hasContent(v)
+	}
+	return false
 }
 
 // harnessTurns collects the items of a history and puts the direct outputs, the first of their calls, at the start of the harness turn they came in: the outputs and messages between two replies that hold text or a call.
@@ -185,14 +202,13 @@ type harnessTurns struct {
 }
 
 func (t *harnessTurns) add(it v1.Item) {
-	switch v := it.(type) {
-	case *v1.FunctionCall:
+	if endsHarnessTurn(it) {
 		t.open = false
+	}
+	switch v := it.(type) {
 	case *v1.Message:
 		if v.Role != v1.RoleAssistant {
 			t.start()
-		} else if hasContent(v) {
-			t.open = false
 		}
 	case *v1.FunctionCallOutput:
 		t.start()
@@ -211,15 +227,6 @@ func (t *harnessTurns) addLate(it v1.Item) {
 	t.start()
 	t.items = slices.Insert(t.items, t.next+t.late, it)
 	t.late++
-}
-
-// addDirectInPlace adds a direct output that is not moved. Later ones go after it when nothing else came before it.
-func (t *harnessTurns) addDirectInPlace(it v1.Item) {
-	t.start()
-	if t.next == len(t.items) {
-		t.next++
-	}
-	t.items = append(t.items, it)
 }
 
 func (t *harnessTurns) start() {

@@ -250,7 +250,7 @@ func TestAsyncToolsFallback_QuotesImitatedMarks(t *testing.T) {
 	}
 }
 
-// Within a harness turn the direct outputs come first. A turn starts after a reply's last item, a reply without text or a call does not end it, and an output before the first status stays where it is.
+// Within a harness turn the direct outputs come first. A turn starts after a reply's last item, a reply without text or a call does not end it, and an output without a status is ordered like the others of its turn, while the turns before it stay as they came.
 func TestAsyncToolsFallback_OrdersAHarnessTurn(t *testing.T) {
 	assistant := func(text string) *v1.Message {
 		return &v1.Message{Role: v1.RoleAssistant, Content: []v1.Part{&v1.OutputTextPart{Text: text}}}
@@ -270,7 +270,9 @@ func TestAsyncToolsFallback_OrdersAHarnessTurn(t *testing.T) {
 		{"a reply with text between two turns", []v1.Item{c1, done("c1"), userText("u"), assistant("a"), c2, userText("v"), done("c2")}, []v1.Item{c1, done("c1"), userText("u"), assistant("a"), c2, done("c2"), userText("v")}},
 		{"a reply with reasoning and one with no text", []v1.Item{c1, c2, done("c1"), userText("u"), reasoning, assistant(""), done("c2")}, []v1.Item{c1, c2, done("c1"), done("c2"), userText("u"), reasoning, assistant("")}},
 		{"an output before the first status", []v1.Item{c1, c2, c3, plain, userText("u"), done("c2"), done("c3")}, []v1.Item{c1, c2, c3, plain, done("c2"), done("c3"), userText("u")}},
-		{"a message before an output before the first status", []v1.Item{c1, c2, userText("u"), plain, done("c2")}, []v1.Item{c1, c2, done("c2"), userText("u"), plain}},
+		{"a message before an output before the first status", []v1.Item{c1, c2, userText("u"), plain, done("c2")}, []v1.Item{c1, c2, plain, done("c2"), userText("u")}},
+		{"a reply with no text before the first status", []v1.Item{c1, c2, userText("u"), plain, reasoning, assistant(""), done("c2")}, []v1.Item{c1, c2, plain, done("c2"), userText("u"), reasoning, assistant("")}},
+		{"a turn before the one with the first status", []v1.Item{c1, userText("u"), plain, assistant("a"), c2, userText("v"), done("c2")}, []v1.Item{c1, userText("u"), plain, assistant("a"), c2, done("c2"), userText("v")}},
 		{"an output whose call is missing", []v1.Item{system, userText("u"), done("c9")}, []v1.Item{system, userText("u"), done("c9")}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
