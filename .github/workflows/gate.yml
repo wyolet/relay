@@ -1,0 +1,197 @@
+name: Gate
+
+# The checks of a finished epic or batch, each stage only after the one before it
+# passed: the full tier, an epic's spec check, the reviewers.
+on:
+  pull_request:
+    types: [ready_for_review]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: The epic's or batch's pull request number
+        type: number
+        required: true
+      spec:
+        description: Run the spec check; an epic only
+        type: boolean
+        default: true
+      reviewers:
+        description: Reviewers to run, as a JSON array; empty runs the usual ones for the branch
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gate-${{ inputs.pr || github.event.pull_request.number }}
+  cancel-in-progress: true
+
+env:
+  PR: ${{ inputs.pr || github.event.pull_request.number }}
+
+jobs:
+  # Everything below needs this job, and the jobs with secrets check out the pull
+  # request by its number: it fails when that is not the branch the run is on,
+  # which also keeps a fork's pull request out of a run started by hand.
+  plan:
+    if: >-
+      github.event_name == 'workflow_dispatch'
+      || (github.event.pull_request.head.repo.full_name == github.repository
+      && (startsWith(github.head_ref, 'epic/') || startsWith(github.head_ref, 'batch/')))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pull-requests: read
+    outputs:
+      spec: ${{ steps.plan.outputs.spec }}
+      reviewers: ${{ steps.plan.outputs.reviewers }}
+    steps:
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.head_ref || github.ref_name }}
+          SPEC: ${{ inputs.spec }}
+          REVIEWERS: ${{ inputs.reviewers }}
+        run: |
+          head=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq '"\(.head.repo.full_name):\(.head.ref)"')
+          if [ "$head" != "$GITHUB_REPOSITORY:$BRANCH" ]; then
+            echo "::error::Pull request $PR comes from $head, and this run is on $GITHUB_REPOSITORY:$BRANCH"
+            exit 1
+          fi
+          case $BRANCH in
+            epic/*)
+              spec=${SPEC:-true}
+              usual='["bug-reviewer", "test-reviewer", "perf-reviewer", "cleanup-reviewer"]'
+              ;;
+            batch/*)
+              spec=false
+              usual='["test-reviewer", "cleanup-reviewer"]'
+              ;;
+            *)
+              echo "::error::The gate is for epic/ and batch/ branches, not $BRANCH"
+              exit 1
+              ;;
+          esac
+          reviewers=$(jq -c . <<<"${REVIEWERS:-$usual}")
+          { echo "spec=$spec"; echo "reviewers=$reviewers"; } | tee -a "$GITHUB_OUTPUT"
+
+  check:
+    needs: plan
+    permissions:
+      contents: read
+      pull-requests: read
+      security-events: write
+    uses: ./.github/workflows/ci.yml
+
+  spec:
+    needs: [plan, check]
+    if: needs.plan.outputs.spec == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      pull-requests: read
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: relay_test
+          POSTGRES_USER: relay
+          POSTGRES_PASSWORD: relay
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U relay -d relay_test"
+          --health-interval 2s
+          --health-timeout 2s
+          --health-retries 30
+      # A service container takes no arguments; Dragonfly reads DFLY_<flag> from the environment.
+      dragonfly:
+        image: docker.dragonflydb.io/dragonflydb/dragonfly:v2.0.2
+        env:
+          DFLY_cluster_mode: emulated
+          DFLY_lock_on_hashtags: 'true'
+          DFLY_proactor_threads: '2'
+        ports:
+          - 6379:6379
+        options: >-
+          --ulimit memlock=-1
+          --health-cmd "redis-cli ping"
+          --health-interval 2s
+          --health-timeout 2s
+          --health-retries 30
+      clickhouse:
+        image: clickhouse/clickhouse-server:24.8-alpine
+        env:
+          CLICKHOUSE_USER: relay
+          CLICKHOUSE_PASSWORD: relay
+        ports:
+          - 9000:9000
+        options: >-
+          --health-cmd "clickhouse-client --user relay --password relay --query 'SELECT 1'"
+          --health-interval 2s
+          --health-timeout 2s
+          --health-retries 30
+    env:
+      RELAY_TEST_PG_DSN: postgres://relay:relay@127.0.0.1:5432/relay_test?sslmode=disable
+      RELAY_TEST_REDIS_ADDR: 127.0.0.1:6379
+      RELAY_TEST_CH_DSN: clickhouse://relay:relay@127.0.0.1:9000/default
+    steps:
+      - name: Settings
+        env:
+          CI_PLUGIN_REPOSITORY: ${{ vars.CI_PLUGIN_REPOSITORY != '' }}
+          CI_PLUGIN_KEY: ${{ secrets.CI_PLUGIN_KEY != '' }}
+          ANTHROPIC_BASE_URL: ${{ vars.ANTHROPIC_BASE_URL != '' }}
+          RELAY_API_KEY: ${{ secrets.RELAY_API_KEY != '' }}
+          CLICKUP_TOKEN: ${{ secrets.CLICKUP_TOKEN != '' }}
+          RELAY_CI_APP_ID: ${{ vars.RELAY_CI_APP_ID != '' }}
+          RELAY_CI_APP_KEY: ${{ secrets.RELAY_CI_APP_KEY != '' }}
+        run: |
+          missing=0
+          for name in CI_PLUGIN_REPOSITORY CI_PLUGIN_KEY ANTHROPIC_BASE_URL RELAY_API_KEY CLICKUP_TOKEN RELAY_CI_APP_ID RELAY_CI_APP_KEY; do
+            [ "${!name}" = true ] || { echo "::error::$name is not set in this repository"; missing=1; }
+          done
+          exit "$missing"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: refs/pull/${{ env.PR }}/head
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: ${{ vars.CI_PLUGIN_REPOSITORY }}
+          ssh-key: ${{ secrets.CI_PLUGIN_KEY }}
+          path: .ci-plugin
+          persist-credentials: false
+
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        with:
+          go-version: '1.27'
+          cache: true
+
+      - uses: ./.ci-plugin/.github/actions/spec-check
+        with:
+          pr: ${{ env.PR }}
+          anthropic-base-url: ${{ vars.ANTHROPIC_BASE_URL }}
+          relay-api-key: ${{ secrets.RELAY_API_KEY }}
+          clickup-token: ${{ secrets.CLICKUP_TOKEN }}
+          app-id: ${{ vars.RELAY_CI_APP_ID }}
+          app-private-key: ${{ secrets.RELAY_CI_APP_KEY }}
+
+  audit:
+    needs: [plan, check, spec]
+    if: >-
+      !cancelled() && needs.check.result == 'success' && needs.plan.outputs.reviewers != '[]'
+      && (needs.spec.result == 'success' || needs.plan.outputs.spec != 'true')
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: ./.github/workflows/review.yml
+    with:
+      pr: ${{ fromJSON(inputs.pr || github.event.pull_request.number) }}
+      reviewers: ${{ needs.plan.outputs.reviewers }}
+      description: false
+      timeout-minutes: 90
+    secrets: inherit
