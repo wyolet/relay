@@ -231,7 +231,7 @@ When a request crosses shapes, Relay carries cache intent through the canonical 
 
 Each upstream applies what it can express:
 
-- **Anthropic**: each flag and anchor becomes a `cache_control` breakpoint. A `ttl` over 5 minutes selects the 1-hour tier. Anthropic allows 4 breakpoints; when anchors exceed that, the oldest anchors are dropped. `key` is ignored.
+- **Anthropic**: each flag and anchor becomes a `cache_control` breakpoint. A `ttl` over 5 minutes selects the 1-hour tier. Anthropic allows 4 breakpoints; when anchors exceed that, the oldest anchors are dropped. When a place is left, `history` also marks the end of the previous request, right before the last assistant message, so a turn that added many tool results still reads the earlier history from the cache. `key` is ignored.
 - **OpenAI**: caching is automatic, so the flags and anchors are ignored. `key` becomes `prompt_cache_key`; a `ttl` over 10 minutes becomes `prompt_cache_retention: "24h"`, otherwise `"in_memory"`.
 - **Gemini**: `cache_config` is ignored.
 
