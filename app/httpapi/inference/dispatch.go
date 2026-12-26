@@ -35,6 +35,7 @@ import (
 	"github.com/wyolet/relay/pkg/metrics"
 	"github.com/wyolet/relay/pkg/reqid"
 	"github.com/wyolet/relay/pkg/sse"
+	"github.com/wyolet/relay/sdk/polyfill"
 	v1 "github.com/wyolet/relay/sdk/v1"
 )
 
@@ -247,7 +248,7 @@ func Dispatch(d Deps, w http.ResponseWriter, r *http.Request, in DispatchInput) 
 	if shape == in.Inbound {
 		req.Body, hideUsage = bytePassBody(d, w, in, req, inboundSpec)
 	} else {
-		canon = prepareCanonical(ctx, d, w, in.Body, req, inboundSpec.Translator, upstreamSpec.Translator)
+		canon = prepareCanonical(ctx, d, w, in, req, upstreamSpec.Translator)
 		if canon == nil {
 			return
 		}
@@ -368,8 +369,9 @@ func effectiveModelOpts(req *v1.Request) *v1.ModelOpts {
 	return o
 }
 
-func prepareCanonical(ctx context.Context, d Deps, w http.ResponseWriter, body []byte, req *pipeline.Request, inboundV1, upstreamV1 v1.Translator) *v1.Request {
-	canonReq, err := inboundV1.ParseRequest(body)
+// prepareCanonical parses in's body, makes req.Body of it in the upstream's shape and returns the parsed request, which keeps what the caller sent. Only a canonical request has the outputs of running calls written as text: a status in another shape's request is not that contract's.
+func prepareCanonical(ctx context.Context, d Deps, w http.ResponseWriter, in DispatchInput, req *pipeline.Request, upstreamV1 v1.Translator) *v1.Request {
+	canonReq, err := d.Specs.Spec(in.Inbound).Translator.ParseRequest(in.Body)
 	if err != nil {
 		d.fireUsageFailure(ctx, "translate_request", err.Error())
 		writeAPIError(w, http.StatusBadRequest, "invalid_request_error", "translate_request", err.Error())
@@ -381,8 +383,12 @@ func prepareCanonical(ctx context.Context, d Deps, w http.ResponseWriter, body [
 		surfaceDroppedParams(w, req.Model.Meta.Name, stripCanonicalParams(canonReq, u), metrics.DropUnsupportedByModel)
 	}
 
+	outgoing := canonReq
+	if in.Inbound == adapters.Canonical {
+		outgoing = polyfill.AsyncToolsFallback(canonReq)
+	}
 	rules := hopWireRules(d.Specs, &req.Hops[0])
-	wireBody, err := serializeWithRules(upstreamV1, canonReq, rules)
+	wireBody, err := serializeWithRules(upstreamV1, outgoing, rules)
 	if err != nil {
 		d.fireUsageFailure(ctx, "marshal_request", err.Error())
 		if errors.Is(err, v1.ErrUnsupportedRequest) {
@@ -394,7 +400,7 @@ func prepareCanonical(ctx context.Context, d Deps, w http.ResponseWriter, body [
 	}
 
 	req.Body = wireBody
-	req.HopBody = hopBodyWithRules(req.HopBody, d.Specs, req.Hops, rules, upstreamV1, canonReq)
+	req.HopBody = hopBodyWithRules(req.HopBody, d.Specs, req.Hops, rules, upstreamV1, outgoing)
 	return canonReq
 }
 
