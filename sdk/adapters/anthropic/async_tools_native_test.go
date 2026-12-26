@@ -98,7 +98,7 @@ func TestSerializeRequest_AsyncToolsNative_Results(t *testing.T) {
 				input = append(input, started, said("It runs."))
 			}
 			tc.out.CallID = "c1"
-			messages, _ := sentNative(t, &v1.Request{Model: v1.ModelRefs{"claude-opus-5"}, Input: append(input, &tc.out)})
+			messages, _ := sentNative(t, asyncRequest(append(input, &tc.out)...))
 			var sent []json.RawMessage
 			if err := json.Unmarshal([]byte(messages), &sent); err != nil {
 				t.Fatal(err)
@@ -110,14 +110,14 @@ func TestSerializeRequest_AsyncToolsNative_Results(t *testing.T) {
 
 // Anthropic takes nothing before a result, so all results of a harness turn come before its messages, the direct ones first.
 func TestSerializeRequest_AsyncToolsNative_ResultsBeforeText(t *testing.T) {
-	messages, _ := sentNative(t, &v1.Request{Model: v1.ModelRefs{"claude-opus-5"}, Input: []v1.Item{
+	messages, _ := sentNative(t, asyncRequest(
 		user("go"), shellCall("c1"), &v1.FunctionCallOutput{CallID: "c1", Status: v1.StatusInProgress},
 		said("It runs."), shellCall("c2"),
 		user("and?"),
 		&v1.FunctionCallOutput{CallID: "c1", Status: v1.StatusCompleted, Output: "late"},
 		&v1.Message{Role: v1.RoleSystem, Content: []v1.Part{&v1.TextPart{Text: "be brief"}}},
 		&v1.FunctionCallOutput{CallID: "c2", Output: "direct"},
-	}})
+	))
 	wantJSON(t, "messages", messages, `[
 		{"role":"user","content":"go"},
 		{"role":"assistant","content":[{"type":"tool_use","id":"c1","name":"shell","input":{}}]},

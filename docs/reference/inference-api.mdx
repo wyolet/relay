@@ -362,6 +362,10 @@ A canonical request can ask for the vendor's own form of async tool calls with `
 
 Anthropic's form is sent for the Claude models that take it on `anthropic`, `google-vertex` and `amazon-bedrock`. Every output is a `tool_result` with Anthropic's `status`, and Relay declares Anthropic's `wait` tool in each request that has tools. When Claude calls it, the call is not in the response: a turn in which Claude only waits has `finish_reason: "waiting"` and `"output": []`. This can also happen with a tool choice of `required`, because Claude may choose `wait`.
 
+Anthropic takes one result of a call between two replies. When a turn had neither text nor a tool call, Relay joins the outputs around it: the result holds the text, images and files of all of them and the status of the newest. A user message in a turn that ends while a call runs is followed by a line that asks Claude to answer in text before it waits.
+
+Keep the tool of a call in the request once the call had a running output, also after it has ended. A request that no longer defines the tool, or leaves it out of the allowed tools, is a `400` that names it.
+
 Everywhere else the request gets the form that every model accepts, and the response says so:
 
 ```

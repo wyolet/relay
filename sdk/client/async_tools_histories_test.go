@@ -23,8 +23,10 @@ type asyncShape struct {
 	// callsOf returns the ids of the calls and of the results that one turn holds, in order, with "" for anything else.
 	callsOf func(turn object) (calls, results []string)
 	// native asks for the vendor's own form, which model takes, instead of the fallback; the late outputs of a call are results too.
-	native bool
-	model  string
+	native         bool
+	baseURL, model string
+	// checkNative checks what was sent in the vendor's own form for items.
+	checkNative func(t *testing.T, items []v1.Item, turns []object)
 }
 
 var asyncShapes = []asyncShape{
@@ -40,21 +42,10 @@ var asyncShapes = []asyncShape{
 		}
 		return calls, nil
 	}},
-	{name: "messages", reply: `{"id":"m","type":"message","role":"assistant","content":[{"type":"text","text":"ok"}],"stop_reason":"end_turn"}`, turnsAt: "messages", client: Anthropic, callsOf: func(turn object) (calls, results []string) {
-		for _, block := range turn["content"].([]object) {
-			switch block["type"] {
-			case "tool_use":
-				calls = append(calls, block["id"].(string))
-			case "tool_result":
-				results = append(results, block["tool_use_id"].(string))
-			default:
-				calls = append(calls, "")
-			}
-		}
-		return calls, results
-	}},
+	{name: "messages", reply: messagesOKReply, turnsAt: "messages", client: Anthropic, callsOf: messagesCallsOf},
+	{name: "messages, native", reply: messagesOKReply, turnsAt: "messages", client: Anthropic, callsOf: messagesCallsOf, native: true, baseURL: "https://api.anthropic.com", model: "claude-opus-5", checkNative: checkClaudesForm},
 	{name: "responses", reply: responsesOKReply, turnsAt: "input", client: OpenAIResponses, callsOf: responsesCallsOf},
-	{name: "responses, native", reply: responsesOKReply, turnsAt: "input", client: OpenAIResponses, callsOf: responsesCallsOf, native: true, model: "gpt-6-astra"},
+	{name: "responses, native", reply: responsesOKReply, turnsAt: "input", client: OpenAIResponses, callsOf: responsesCallsOf, native: true, baseURL: "https://api.openai.com", model: "gpt-6-astra", checkNative: checkOutputsInOrder},
 	{name: "gemini", reply: `{"candidates":[{"content":{"role":"model","parts":[{"text":"ok"}]},"finishReason":"STOP"}]}`, turnsAt: "contents", client: Gemini, callsOf: func(turn object) (calls, results []string) {
 		for _, part := range list(turn["parts"]) {
 			switch {
@@ -68,6 +59,22 @@ var asyncShapes = []asyncShape{
 		}
 		return calls, results
 	}},
+}
+
+const messagesOKReply = `{"id":"m","type":"message","role":"assistant","content":[{"type":"text","text":"ok"}],"stop_reason":"end_turn"}`
+
+func messagesCallsOf(turn object) (calls, results []string) {
+	for _, block := range turn["content"].([]object) {
+		switch block["type"] {
+		case "tool_use":
+			calls = append(calls, block["id"].(string))
+		case "tool_result":
+			results = append(results, block["tool_use_id"].(string))
+		default:
+			calls = append(calls, "")
+		}
+	}
+	return calls, results
 }
 
 const responsesOKReply = `{"id":"r","object":"response","status":"completed","output":[]}`
@@ -122,7 +129,8 @@ func (s asyncShape) sent(t *testing.T, input []v1.Item) (body string, turns []ob
 	t.Helper()
 	baseURL, req := "https://upstream.example", &v1.Request{Model: v1.ModelRefs{"m"}, OutputMode: v1.OutputModeSync, Input: input}
 	if s.native {
-		baseURL, req.Model = "https://api.openai.com", v1.ModelRefs{s.model}
+		baseURL, req.Model = s.baseURL, v1.ModelRefs{s.model}
+		req.Tools = &v1.ToolsConfig{Definitions: v1.Tools{&v1.FunctionTool{Name: "shell", Parameters: json.RawMessage(`{"type":"object"}`)}}}
 		req.RequestConfig = &v1.RequestConfig{Translation: &v1.TranslationConfig{AsyncTools: v1.AsyncToolsNative}}
 	}
 	c := s.client(baseURL, "sk", WithHTTPClient(&http.Client{Transport: answer{s.reply, &body}}))
@@ -135,7 +143,7 @@ func (s asyncShape) sent(t *testing.T, input []v1.Item) (body string, turns []ob
 	}
 	turns = list(sent[s.turnsAt])
 	for _, turn := range turns {
-		if s.name == "messages" {
+		if strings.HasPrefix(s.name, "messages") {
 			turn["content"] = blocks(turn["content"])
 		}
 	}
@@ -188,7 +196,7 @@ func TestDirectClient_GeneratedHistoriesOfRunningCalls(t *testing.T) {
 				}
 				shape.checkResultsFollowCalls(t, whole)
 				if shape.native {
-					checkOutputsInOrder(t, h.Items, whole)
+					shape.checkNative(t, h.Items, whole)
 				}
 				for _, end := range h.Ends {
 					_, turns := shape.sent(t, h.Items[:end])
@@ -232,6 +240,83 @@ func checkOutputsInOrder(t *testing.T, items []v1.Item, turns []object) {
 			t.Fatalf("%s has results without an output: %v", id, more)
 		}
 	}
+}
+
+// checkClaudesForm checks Anthropic's own rules and relay's line: between two replies a call has one result and all results come before other content, the results of a call hold all its outputs in order, and the line follows exactly the user's messages of the harness turns that ended while a call ran.
+func checkClaudesForm(t *testing.T, items []v1.Item, turns []object) {
+	t.Helper()
+	const line = "Do not call wait in that response."
+	results, images := map[string]string{}, 0
+	inTurn, other := map[string]bool{}, false
+	asked := map[string]bool{}
+	for i, turn := range turns {
+		if turn["role"] == "assistant" {
+			inTurn, other = map[string]bool{}, false
+			continue
+		}
+		for _, block := range turn["content"].([]object) {
+			if block["type"] != "tool_result" {
+				other = true
+				if text := block["text"].(string); strings.HasPrefix(text, "message ") {
+					message, _, _ := strings.Cut(text, "\n")
+					asked[message] = strings.Contains(text, line)
+				}
+				continue
+			}
+			id := block["tool_use_id"].(string)
+			if other || inTurn[id] {
+				t.Fatalf("turn %d: a result of %s after another one or after other content: %v", i, id, turn)
+			}
+			inTurn[id] = true
+			images += strings.Count(quoteJSON(t, block["content"]), `"type":"image"`)
+			results[id] += quoteJSON(t, block["content"])
+		}
+	}
+	for i, it := range items {
+		switch v := it.(type) {
+		case *v1.FunctionCallOutput:
+			text := v.Output
+			for _, p := range v.Content {
+				switch p := p.(type) {
+				case *v1.TextPart:
+					text = p.Text
+				case *v1.ImagePart:
+					images--
+				}
+			}
+			_, after, found := strings.Cut(results[v.CallID], strings.Trim(quoteJSON(t, text), `"`))
+			if !found {
+				t.Fatalf("the output %q of %s is not in its results, or not in order", text, v.CallID)
+			}
+			results[v.CallID] = after
+		case *v1.Message:
+			if v.Role != v1.RoleUser {
+				continue
+			}
+			end := i
+			for end < len(items) && !fromModel(items[end]) {
+				end++
+			}
+			text := v.Content[0].(*v1.TextPart).Text
+			got, sent := asked[text]
+			if want := len(v1.RunningCalls(items[:end])) > 0; !sent || got != want {
+				t.Fatalf("%q sent %t with relay's line %t, want the line %t", text, sent, got, want)
+			}
+		}
+	}
+	if images != 0 {
+		t.Fatalf("%d more images sent than the outputs have", images)
+	}
+}
+
+func fromModel(it v1.Item) bool {
+	switch v := it.(type) {
+	case *v1.FunctionCallOutput:
+		return false
+	case *v1.Message:
+		return v.Role == v1.RoleAssistant
+	}
+	return true
 }
 
 func quoteJSON(t *testing.T, v any) string {

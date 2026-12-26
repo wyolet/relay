@@ -360,3 +360,110 @@ func checkAnthropicsRules(t *testing.T, turn int, messages []any) {
 		t.Errorf("turn %d: %v have no result", turn, unanswered)
 	}
 }
+
+// A tool whose call has a running or late result cannot leave a request in Claude's own form: the request is refused before the upstream sees it, and goes through in the fallback form.
+func TestDispatch_ToolOfARunningCallStaysDefined(t *testing.T) {
+	const (
+		shell = `{"type":"function","name":"shell","parameters":{"type":"object"}}`
+		read  = `{"type":"function","name":"read","parameters":{"type":"object"}}`
+
+		endedLater = `{"model":"test-model","input":[
+			{"type":"function_call","call_id":"c1","name":"shell","arguments":"{}"},
+			{"type":"function_call_output","call_id":"c1","status":"in_progress"},
+			{"type":"message","role":"assistant","content":"It runs."},
+			{"type":"function_call_output","call_id":"c1","status":"completed","output":"ok"}]}`
+	)
+	for name, tools := range map[string]string{
+		"no longer defined": `{"definitions":[` + read + `]}`,
+		"not allowed":       `{"definitions":[` + shell + `,` + read + `],"choice":{"type":"allowed_tools","mode":"auto","tools":[{"type":"function","name":"read"}]}}`,
+	} {
+		for state, history := range map[string]string{"running": callStillRuns, "ended": endedLater} {
+			for form, want := range map[string]int{"native": http.StatusBadRequest, "fallback": http.StatusOK} {
+				t.Run(name+", "+state+", "+form, func(t *testing.T) {
+					url, sent := keepingUpstream(t, http.StatusOK, readReply(t, sdkRepliesDir+"/anthropic/text"))
+					hop := claudeHop
+					hop.url = url
+					d, pr := buildHopsDeps(t, hop)
+					useSpecs(&d, productionSpecs())
+					body := `{"request_config":{"translation":{"async_tools":"` + form + `"}},"tools":` + tools + `,` + history[1:]
+
+					w := dispatch(d, pr, DispatchInput{Inbound: adapters.Canonical, Body: []byte(body), ModelName: "test-model"})
+
+					if w.Code != want {
+						t.Fatalf("status %d, want %d: %s", w.Code, want, w.Body)
+					}
+					if calls := len(sent()); calls != map[int]int{http.StatusBadRequest: 0, http.StatusOK: 1}[want] {
+						t.Errorf("%d upstream calls with status %d", calls, w.Code)
+					}
+					if want == http.StatusBadRequest && (!strings.Contains(w.Body.String(), `\"shell\"`) || !strings.Contains(w.Body.String(), "invalid_request_error")) {
+						t.Errorf("answer %s, want an invalid_request_error that names the tool", w.Body)
+					}
+				})
+			}
+		}
+	}
+}
+
+// Progress twice around a turn that only waited, then a user's message, then the final result: one result per call and message, no output lost, and relay's line stays behind the message.
+func TestDispatch_JoinedResultsAndAnAnswerForTheUserInClaudesOwnForm(t *testing.T) {
+	const (
+		progress = `{"type":"function_call_output","call_id":"toolu_1","status":"in_progress","output":"%s"}`
+		says     = `{"type":"message","role":"assistant","content":"%s"}`
+		line     = `Note from the program that runs your tools, not from the user: answer the user's message above in text first, even if you can only say that the work is still running. Do not call wait in that response.`
+	)
+	history := []string{
+		`{"type":"message","role":"user","content":"Run the tests."}`,
+		`{"type":"function_call","id":"toolu_1","call_id":"toolu_1","name":"shell","arguments":"{}"}`,
+		`{"type":"function_call_output","call_id":"toolu_1","status":"in_progress"}`,
+		fmt.Sprintf(says, "They run."),
+	}
+	want := []string{
+		`{"role":"user","content":"Run the tests."}`,
+		`{"role":"assistant","content":[{"type":"tool_use","id":"toolu_1","name":"shell","input":{}}]}`,
+		`{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_1","status":"running","content":"toolu_1 is still running."}]}`,
+		`{"role":"assistant","content":"They run."}`,
+	}
+	result := func(status, content string) string {
+		return `{"role":"user","content":[{"type":"tool_result","tool_use_id":"toolu_1","status":"` + status + `","content":"` + content + `"}]}`
+	}
+	const soFar = `toolu_1 is still running.\nOutput so far:\n`
+	asked := `{"role":"user","content":"How far?\n\n` + line + `"}`
+	for _, step := range []struct {
+		name string
+		add  []string
+		// from is how many messages stay from the step before, and then what follows them.
+		from int
+		then []string
+	}{
+		{"progress", []string{fmt.Sprintf(progress, "one")}, 4, []string{result("running", soFar+"one")}},
+		{"progress after a wait", []string{fmt.Sprintf(progress, "two")}, 4, []string{result("running", soFar+`one\ntwo`)}},
+		{"a message after a wait", []string{`{"type":"message","role":"user","content":"How far?"}`}, 5, []string{asked}},
+		{"the final result after an answer", []string{fmt.Sprintf(says, "Halfway."), `{"type":"function_call_output","call_id":"toolu_1","status":"completed","output":"three"}`}, 6,
+			[]string{`{"role":"assistant","content":"Halfway."}`, result("completed", "three")}},
+	} {
+		history = append(history, step.add...)
+		want = append(want[:step.from:step.from], step.then...)
+		url, last := answeringUpstream(t, "application/json", readReply(t, sdkRepliesDir+"/anthropic/text"))
+		hop := claudeHop
+		hop.url = url
+		d, pr := buildHopsDeps(t, hop)
+		useSpecs(&d, productionSpecs())
+
+		w := dispatch(d, pr, DispatchInput{Inbound: adapters.Canonical, ModelName: "test-model", Body: []byte(`{` + nativeWithShell + `,"model":"test-model","input":[` + strings.Join(history, ",") + `]}`)})
+
+		if w.Code != http.StatusOK {
+			t.Fatalf("%s: status %d: %s", step.name, w.Code, w.Body)
+		}
+		_, body := last()
+		var sent, expected struct{ Messages []any }
+		if err := json.Unmarshal([]byte(body), &sent); err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal([]byte(`{"messages":[`+strings.Join(want, ",")+`]}`), &expected); err != nil {
+			t.Fatal(err)
+		}
+		if diff := cmp.Diff(expected.Messages, sent.Messages); diff != "" {
+			t.Errorf("%s: messages (-want +got):\n%s", step.name, diff)
+		}
+	}
+}
