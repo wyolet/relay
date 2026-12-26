@@ -265,6 +265,8 @@ X-WR-Warnings: async_tools=fallback; reason=unsupported_by_model
 
 After a failover the warning is about the host that answered.
 
+Write `{{relay.async_tools}}` in the system prompt of a canonical request where the model should read how slow tool calls work. Relay replaces it with a paragraph worded for the form each host is sent; without it nothing is added. It works in `instructions`, in the system messages before the conversation and in hoisted ones. Anywhere else the text is sent as it stands. Any other `{{relay.…}}` in the system prompt, also with spaces inside the braces, is a `400` that quotes it.
+
 ## Renamed parameters
 
 A host can declare request-body keys it expects under another name, per wire shape, in `spec.requestParamRenames`:

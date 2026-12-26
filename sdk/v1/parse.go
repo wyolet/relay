@@ -12,7 +12,7 @@ import (
 //   - string content inside messages → []Part{&TextPart{...}}
 //   - unsupported item types return an explicit error (caller maps to 400)
 //   - unsupported tool types return an explicit error (caller maps to 400)
-//   - a tool output or request_config value outside the contract, or a broken history of a request that uses statuses, returns the error of Request.Validate
+//   - a tool output or request_config value outside the contract, an unknown name in relay's placeholder namespace, or a broken history of a request that uses statuses, returns the error of Request.Validate
 //   - model string → []string{model}; array accepted but multiplex rejected at runtime
 func Parse(body []byte) (*Request, error) {
 	var wire struct {

@@ -67,6 +67,18 @@ var AsyncToolsSupport = mustDefine(definition{
 	},
 })
 
+// vendorHosts are the vendors' own hosts for the shapes with an async form of their own.
+var vendorHosts = map[Shape]string{Responses: "openai", Messages: "anthropic"}
+
+// AsyncToolsAccepted reports whether a request that a client wrote in shape with the vendor's own form of async tool calls can go to t as it is: the model takes the form on the vendor's own host, and AsyncToolsSupport does not say that t's host lacks it. A host without an entry is given the benefit of the doubt here, unlike in AsyncToolsForm: relay does not write a form nobody has seen work there, and does not refuse a client that sends it.
+func AsyncToolsAccepted(shape Shape, t Target) bool {
+	if AsyncToolsSupport.Version(shape, t) == AsyncToolsNotOffered {
+		return false
+	}
+	t.Host, t.BaseURL = vendorHosts[shape], ""
+	return AsyncToolsSupport.Version(shape, t) == AsyncToolsOffered
+}
+
 // nativeAsyncTools are the shapes whose adapter writes the vendor's own form.
 var nativeAsyncTools = []Shape{Responses}
 
