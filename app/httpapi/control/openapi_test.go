@@ -61,7 +61,7 @@ func TestControlOpenAPI(t *testing.T) {
 			"AccountReceiver":        {"kind", "id"},
 			"PoolSpec":               {"hostId", "accountIds", "credentialIds", "selection"},
 			"BudgetSpec":             {"amountUsd", "period", "mode"},
-			"Event":                  {"lane_account_id", "via_account_id"},
+			"Event":                  {"lane_account_id", "via_account_id", "session_id", "response_id", "last_message_id", "seq", "request_shape"},
 			"conflictBody":           {"blockers"},
 			"deletePlanConflictBody": {"error", "plan"},
 			"DeletePlan":             {"target", "deletes", "deletesHidden", "changes", "changesHidden", "blocks", "blocksHidden", "implicit", "fingerprint"},

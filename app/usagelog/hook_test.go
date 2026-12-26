@@ -68,6 +68,8 @@ func fullContext() *lifecycle.Context {
 	lc.PrincipalKind, lc.PrincipalID, lc.PrincipalName = "serviceaccount", "sa1", "indexer"
 	lc.CredentialKind, lc.CredentialID = "key", "k1"
 	lc.PricingID, lc.PricingName = "pr-1", "opus-sheet"
+	lc.RequestShape = "canonical"
+	lc.Session = &v1.SessionConfig{ID: "sess-1", ParentID: "sess-0", LastMessageID: "resp-1", Seq: new(int64(21)), Title: new("title"), Metadata: map[string]string{"k": "v"}}
 	lc.Metadata["client_ip"] = "10.0.0.1"
 	lc.Metadata["attempt_count"] = 3 // not a string: never an extra
 	lc.Metadata[MetadataKeyRequestTags] = `{"session_id":"s1"}`
@@ -94,7 +96,8 @@ func fullEvent() Event {
 		Extras:    map[string]string{"client_ip": "10.0.0.1", ExtrasKeyServiceTier: "priority", ExtrasKeyInstance: "relay-0"},
 		Tags:      map[string]string{"session_id": "s1"},
 		CostNanos: &cost, CostBreakdown: map[string]int64{"tokens.input": 10_000_000, "tokens.output": 5_000_000},
-		Pricing: "opus-sheet",
+		Pricing:   "opus-sheet",
+		SessionID: "sess-1", LastMessageID: "resp-1", Seq: new(int64(21)), RequestShape: "canonical",
 	}
 }
 

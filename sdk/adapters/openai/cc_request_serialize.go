@@ -38,6 +38,7 @@ func (CCTranslator) SerializeRequestWithRules(req *v1.Request, rules v1.WireRule
 		// canonical: CacheConfig.Instructions/Tools/History dropped — OpenAI
 		// caches prefixes automatically; the breakpoint flags have no wire form.
 	}
+	// canonical: SessionConfig dropped — it names the session in relay's records and never reaches a provider.
 	// canonical: Extensions keys outside the "openai." prefix dropped — rule 7:
 	// an adapter ignores keys it does not own.
 	if err := ccApplyExtensions(out, req.Extensions); err != nil {

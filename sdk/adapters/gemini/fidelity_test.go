@@ -40,6 +40,12 @@ func TestSerializeRequest_CanonicalFieldFidelity(t *testing.T) {
 			"CacheConfig.TTL":                       "implicit caching, no retention knob",
 			"User":                                  "no end-user identifier",
 			"Metadata":                              "no request metadata",
+			"SessionConfig.ID":                      "relay's own record of the session",
+			"SessionConfig.ParentID":                "relay's own record of the session",
+			"SessionConfig.LastMessageID":           "relay's own record of the session",
+			"SessionConfig.Seq":                     "relay's own record of the session",
+			"SessionConfig.Title":                   "relay's own record of the session",
+			"SessionConfig.Metadata":                "relay's own record of the session",
 			"Extensions":                            "no Gemini-owned keys (rule 7)",
 		},
 	)

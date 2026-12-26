@@ -50,6 +50,12 @@ type Context struct {
 	// (ModelID). Set at the inference entry.
 	RequestedModel string
 
+	// RequestShape is the wire shape the client sent the request in, whichever shape the upstream is sent. Set at the inference entry.
+	RequestShape string
+
+	// Session is the request's session_config, nil when it carried none. Set at the inference entry, before routing, so a refused request keeps it.
+	Session *v1.SessionConfig
+
 	// Attempts is the number of upstream tries the pipeline made (1 when
 	// the first key succeeded; >1 on failover). Pipeline-only; stays 0 in
 	// proxy mode, which is single-shot by design.

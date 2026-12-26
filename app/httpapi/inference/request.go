@@ -135,6 +135,17 @@ func (p *ParsedRequest) Member(key string) []byte {
 	return nil
 }
 
+// memberFold is Member with key matched as encoding/json matches a struct field: what a decode into a struct with a json.RawMessage field named key would hold.
+func (p *ParsedRequest) memberFold(key string) []byte {
+	for i := len(p.obj.members) - 1; i >= 0; i-- {
+		if p.obj.keyFold(i, key) {
+			m := p.obj.members[i]
+			return p.obj.b[m.valStart:m.valEnd]
+		}
+	}
+	return nil
+}
+
 // memberEdit sets a top-level member to value, or removes it when value is nil.
 type memberEdit struct {
 	key   string

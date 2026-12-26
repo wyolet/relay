@@ -403,7 +403,7 @@ func TestIntegration_EnsureSchemaAddsPoolAndAccount(t *testing.T) {
 	}
 }
 
-// A table from before refusal, lane_account_id and via_account_id is upgraded in place by New: its rows read back without them, and new rows carry and filter on them.
+// A table from before refusal, lane_account_id, via_account_id and the session columns is upgraded in place by New: its rows read back without them, and new rows carry and filter on them.
 func TestIntegration_EnsureSchemaAddsRefusalAndLane(t *testing.T) {
 	dsn := os.Getenv("RELAY_TEST_PG_DSN")
 	if dsn == "" {
@@ -438,7 +438,8 @@ func TestIntegration_EnsureSchemaAddsRefusalAndLane(t *testing.T) {
 	if err != nil || len(got) != 1 {
 		t.Fatalf("Events: err=%v rows=%+v", err, got)
 	}
-	if got[0].ErrorKind != "rate_limited" || got[0].Refusal != "" || got[0].LaneAccountID != "" || got[0].ViaAccountID != "" {
+	if got[0].ErrorKind != "rate_limited" || got[0].Refusal != "" || got[0].LaneAccountID != "" || got[0].ViaAccountID != "" ||
+		got[0].SessionID != "" || got[0].ResponseID != "" || got[0].LastMessageID != "" || got[0].Seq != nil || got[0].RequestShape != "" {
 		t.Fatalf("old row: %+v", got[0])
 	}
 

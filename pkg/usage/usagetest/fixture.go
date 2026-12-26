@@ -17,7 +17,7 @@ func Window() usage.EventQuery {
 	return usage.EventQuery{From: at(-60), To: at(120), Limit: usage.MaxEventLimit}
 }
 
-// Fixture returns the events every backend is loaded with. Durations are equal within a model (model-a 200ms, model-b 100ms) and every TTFT truncates to 40ms except r03's 41ms, so percentiles agree across backends on any row holding one model and one TTFT. Some averages are fractional on purpose (key-a: 166.7ms duration, 41.3ms TTFT) to pin truncation on every backend. r00 and r11 are log-only and sit outside the included span, so a backend that aggregates them shifts counts, from/to and buckets. r05 carries no relay key. Only r01/r02 (project-a) and r06/r11 (principal-a) carry attribution, for read-scope cases. r01/r02 were served from pool-a under acct-a in lane lane-a and r03 from pool-b under acct-b in lane-b; the rest carry no pool, account or lane. Of the log-only rows, r00 failed before any upstream (status 0) and r11 is a relay refusal (no_capacity) answered 429. Host hid-1 is renamed from host-old to host-new and its newest included event has no slug, so its label is host-new; hid-3 never has a slug and r09 has no host.
+// Fixture returns the events every backend is loaded with. Durations are equal within a model (model-a 200ms, model-b 100ms) and every TTFT truncates to 40ms except r03's 41ms, so percentiles agree across backends on any row holding one model and one TTFT. Some averages are fractional on purpose (key-a: 166.7ms duration, 41.3ms TTFT) to pin truncation on every backend. r00 and r11 are log-only and sit outside the included span, so a backend that aggregates them shifts counts, from/to and buckets. r05 carries no relay key. Only r01/r02 (project-a) and r06/r11 (principal-a) carry attribution, for read-scope cases. r01/r02 were served from pool-a under acct-a in lane lane-a and r03 from pool-b under acct-b in lane-b; the rest carry no pool, account or lane. r01 and r02 are two requests of session sess-a, r01 with seq 0; the rest carry no session, response id or request shape. Of the log-only rows, r00 failed before any upstream (status 0) and r11 is a relay refusal (no_capacity) answered 429. Host hid-1 is renamed from host-old to host-new and its newest included event has no slug, so its label is host-new; hid-3 never has a slug and r09 has no host.
 func Fixture() []usage.Event {
 	upstream := func(responseStartUs int64) *sdkusage.UpstreamTiming {
 		return &sdkusage.UpstreamTiming{Start: 1_000, ResponseStart: responseStartUs, ResponseEnd: 90_000}
@@ -44,6 +44,8 @@ func Fixture() []usage.Event {
 	r01.HostID, r01.Host = "hid-1", "host-old"
 	r01.PoolID, r01.AccountID, r01.LaneAccountID = "pool-a", "acct-a", "lane-a"
 
+	r01.SessionID, r01.ResponseID, r01.Seq, r01.RequestShape = "sess-a", "resp-1", ptr64(0), "canonical"
+
 	r02 := modelA("r02", 10, "pipeline", 200)
 	r02.Upstream, r02.CostNanos = upstream(40_999), cost(3000)
 	keyA(&r02)
@@ -53,6 +55,7 @@ func Fixture() []usage.Event {
 	r02.HostID, r02.Host = "hid-1", "host-old"
 	r02.PoolID, r02.AccountID, r02.LaneAccountID = "pool-a", "acct-a", "lane-a"
 	r02.ViaAccountID = "via-a"
+	r02.SessionID, r02.ResponseID, r02.LastMessageID, r02.Seq, r02.RequestShape = "sess-a", "resp-2", "resp-1", ptr64(21), "canonical"
 
 	r03 := modelB("r03", 20, "pipeline", 429)
 	r03.Upstream = upstream(41_999)

@@ -136,6 +136,10 @@ func buildEventWithSummary(lc *lifecycle.Context, status int, errKind, errMsg st
 		Provider:       lc.ProviderName,
 		RelayKey:       lc.RelayKeyName,
 		Pricing:        lc.PricingName,
+		RequestShape:   lc.RequestShape,
+	}
+	if s := lc.Session; s != nil {
+		out.SessionID, out.LastMessageID, out.Seq = s.ID, s.LastMessageID, s.Seq
 	}
 	if !lc.EventTime.IsZero() {
 		out.Timestamp = lc.EventTime

@@ -47,6 +47,7 @@ var allowedDrops = map[string][]allowedDrop{
 	"openai-chat": {
 		hoistedSystem,
 		toolResultText,
+		annotated("canonical: SessionConfig dropped", "session_config.*"),
 		annotated("canonical: CacheConfig.Instructions/Tools/History dropped", "cache_config.instructions", "cache_config.tools", "cache_config.history"),
 		annotated("canonical: ItemCacheConfig.Anchor dropped — OpenAI", userMsg+".cache_config.anchor", call1+".cache_config.anchor", result1+".cache_config.anchor"),
 		annotated(`canonical: Extensions keys outside the "openai." prefix dropped`, "extensions.acme.trace"),
@@ -64,6 +65,7 @@ var allowedDrops = map[string][]allowedDrop{
 	},
 	"openai-responses": {
 		hoistedSystem,
+		annotated("canonical: SessionConfig dropped", "session_config.*"),
 		annotated("canonical: CacheConfig.Instructions/Tools/History dropped", "cache_config.instructions", "cache_config.tools", "cache_config.history"),
 		annotated("canonical: ItemCacheConfig.Anchor dropped — OpenAI", userMsg+".cache_config.anchor", call1+".cache_config.anchor", result1+".cache_config.anchor"),
 		annotated("canonical: Extensions keys other than openai.service_tier dropped", "extensions.acme.trace", "extensions.openai.logit_bias", "extensions.openai.logprobs", "extensions.openai.store", "extensions.openai.top_logprobs"),
@@ -86,6 +88,7 @@ var allowedDrops = map[string][]allowedDrop{
 		{paths: []string{"cache_config.ttl"}, folded: "a TTL over 5m rounds to Anthropic's 1h tier"},
 		{paths: []string{"cache_config.history"}, folded: "History's breakpoint parses back as an anchor on the last input item"},
 		annotated("canonical: oldest ItemCacheConfig anchors dropped — Anthropic caps", userMsg+".cache_config.anchor", call1+".cache_config.anchor"),
+		annotated("canonical: SessionConfig dropped", "session_config.*"),
 		annotated("canonical: CacheConfig.Key dropped — Anthropic", "cache_config.key"),
 		annotated("canonical: Extensions dropped — no Anthropic-owned", "extensions.*"),
 		annotated("canonical: Metadata dropped — Anthropic metadata", "metadata.*"),
@@ -110,6 +113,7 @@ var allowedDrops = map[string][]allowedDrop{
 		developerAsSystem,
 		toolResultText,
 		{paths: []string{"model", "output_mode"}, folded: "the model and stream mode ride the generateContent URL, not the body"},
+		annotated("canonical: SessionConfig dropped", "session_config.*"),
 		annotated("canonical: CacheConfig dropped — Gemini", "cache_config.*"),
 		annotated("canonical: ItemCacheConfig.Anchor dropped — Gemini", userMsg+".cache_config.anchor", call1+".cache_config.anchor", result1+".cache_config.anchor"),
 		annotated("canonical: Extensions dropped — no Gemini-owned", "extensions.*"),
