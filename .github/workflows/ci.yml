@@ -90,7 +90,7 @@ jobs:
             echo "These files need gofmt:"; echo "$unformatted"; exit 1
           fi
 
-      - name: Codebase rules (canonical-protocol 1/2/4/10)
+      - name: Codebase rules
         run: make lint-rules
 
       # Installs the pinned binary and, on GitHub-hosted runners, restores its

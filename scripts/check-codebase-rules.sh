@@ -1,10 +1,9 @@
 #!/usr/bin/env bash
-# Enforce the load-bearing canonical-protocol codebase rules via grep.
-# Source of truth: CLAUDE.md "Codebase rules".
-# CLAUDE.md: "The grep tests for rules 1, 2, 4, 10 must hold on every commit."
+# Enforces the codebase rules a script can check. They must hold on every commit.
+# The rules and their numbers are in CLAUDE.md, "Rules a change must not break".
 #
-# These are import-graph checks — the unambiguous, automatable core of the
-# rules. (Rule 4's broader "no vendor *names* in app/" also covers error
+# These are mostly import-graph checks — the unambiguous, automatable core of the
+# rules. (Rule 3's broader "no vendor *names* in app/" also covers error
 # strings / catalog data, which is a human-review grep, not pass/fail; here
 # we enforce the clean part: nothing outside the composition root imports a
 # concrete vendor adapter.)
@@ -17,11 +16,11 @@ ok()   { printf '  \033[32m✓\033[0m %s\n' "$1"; }
 
 vendors="openai anthropic gemini"
 
-echo "Rule 1 & 10 — SDK purity (sdk/ imports nothing from app/ or internal/):"
+echo "Rule 2 — SDK purity (sdk/ imports nothing from app/ or internal/):"
 hits=$(grep -rnE 'wyolet/relay/(app|internal)' sdk/ --include='*.go' || true)
 if [ -n "$hits" ]; then note "sdk/ imports server-only code:"; echo "$hits"; else ok "clean"; fi
 
-echo "Rule 2 — vendor adapters never import each other:"
+echo "Rule 1 — vendor adapters never import each other:"
 r2=0
 for v in $vendors; do
   others=$(echo "$vendors" | tr ' ' '\n' | grep -v "^$v$" | paste -sd'|' -)
@@ -30,7 +29,7 @@ for v in $vendors; do
 done
 [ $r2 -eq 0 ] && ok "clean"
 
-echo "Rule 4 & 5 — only the composition root (cmd/relay, internal/adapterspecs) imports a vendor adapter, tests included:"
+echo "Rule 3 — only the composition root (cmd/relay, internal/adapterspecs) imports a vendor adapter, tests included:"
 # Tests take real translators from the specs internal/adapterspecs builds.
 hits=$(grep -rnE '"github\.com/wyolet/relay/sdk/adapters/[^"]+"' app/ pkg/ internal/ cmd/ integration/ --include='*.go' | grep -vE '^(cmd/relay|internal/adapterspecs)/' || true)
 if [ -n "$hits" ]; then note "a vendor adapter imported outside the composition root (get it from internal/adapterspecs):"; echo "$hits"; else ok "clean"; fi
@@ -79,7 +78,7 @@ else
   if [ -n "$hits" ]; then note "a catalog tool depends on server code (share it through pkg/catalogkind/):"; echo "$hits"; else ok "clean"; fi
 fi
 
-echo "Rule 4b — no vendor names in Go identifier declarations (app/, pkg/, internal/):"
+echo "Rule 3 — no vendor names in Go identifier declarations (app/, pkg/, internal/):"
 # Vendor names (openai/anthropic/gemini, case-insensitive) must not appear in
 # declared Go identifiers: types, functions, methods, variables, constants.
 # They may appear in string literals, comments, json/yaml struct tags, URL paths,
@@ -123,7 +122,7 @@ fi
 
 if [ $fail -ne 0 ]; then
   echo
-  echo "Codebase-rule check FAILED — see CLAUDE.md \"Codebase rules\"."
+  echo "Codebase-rule check FAILED — see CLAUDE.md, \"Rules a change must not break\"."
   exit 1
 fi
 echo
