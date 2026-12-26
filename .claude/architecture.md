@@ -64,7 +64,7 @@ Four Go modules are wired by `go.work`: the server at the root, `sdk/`, `auth/` 
 | `crypto` | the older AES-GCM format and token claims |
 | `httpmw`, `httpheader`, `connadmit`, `contentcoding`, `reqbody`, `reqid`, `sse`, `transport`, `publicaddr`, `metrics` | HTTP and transport helpers, the check of caller-supplied URLs, the Prometheus registry |
 
-Nothing under `pkg/catalogkind/` links `app/` or `internal/`, tests included, so the catalog tools stay small.
+Nothing under `pkg/catalogkind/` links `app/` or `internal/`, tests included, so the catalog tools stay small. For the same reason `app/catalogserver` imports only `pkg/` and `sdk/`; `make lint-rules` checks both.
 
 ### `sdk/`, `auth/`, `secret/`: standalone modules
 
@@ -110,7 +110,7 @@ Policy ── models it allows
       └── Budgets
 
 Account ── names one Policy
-Key ── credential of a ServiceAccount or User ── runs in one Account (its lane)
+Key ── credential of a ServiceAccount or User ── runs in one Account by default (its lane)
 Team ── Project ── ServiceAccount
 ```
 
@@ -124,7 +124,7 @@ Team ── Project ── ServiceAccount
 - **Key** is an inbound API key. It is a credential of its principal, not an identity: rotating it leaves the principal and everything bound to it as they were. Only its hash is stored.
 - There is no Route entity. Which hosts and keys a request can use follows from the policies.
 
-**The policy ladder.** On the caller's side Team, Project and the principal's account each hold at most one policy; upstream, Host, provider account and HostKey do. Every rung only narrows. `app/plan` folds the ladder ahead of time, so a request reads: key hash, its plan, the route for the model, then hops (pools in failover order) with the counters each must fit.
+**The policy ladder.** On the caller's side the accounts of the Team, the Project and the principal each name at most one policy; upstream, only the key's provider account does. Every rung only narrows. `app/plan` folds the ladder ahead of time, so a request reads: key hash, its plan, the route for the model, then hops (pools in failover order) with the counters each must fit.
 
 ## Identity
 
@@ -240,7 +240,8 @@ A policy's pools are tried in order, and `app/keypool` picks a key inside a pool
 
 Each key has a circuit breaker in the key-value store:
 
-- 401 opens it on a growing cooldown, 403 on a shorter one. A 429 opens it for its `Retry-After` when that is more than five seconds.
+- 401 opens it on a growing cooldown, 403 on a shorter one.
+- A 429 cools the key's whole provider account for that model, in that pod's memory, and leaves the breaker alone. Only for an account marked `groupedByRelay`, whose keys may belong to different organizations, does it open the key's breaker instead, for a `Retry-After` of more than five seconds.
 - Server and network errors open it only after several within a window.
 - A host that cannot be reached is the host's failure: relay dials again and leaves the key's breaker alone. `app/hosthealth` records it.
 - The record is stored under the hash of the key's value, so a rotated key starts with a closed breaker and the old record expires.
