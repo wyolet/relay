@@ -90,7 +90,9 @@ func startInference(cfg *config.Config, st *storagemod.Storage, auth *inference.
 		// resource use instead of a response-duration cap.
 	}
 	connAdmission := inferenceAdmission(cfg)
-	slog.Info("relay inference listening", "addr", inferSrv.Addr, "max_conns", connAdmission.MaxConns, "conn_queue", connAdmission.QueueSize, "conn_queue_timeout", connAdmission.QueueTimeout)
-	_, inferErr := serve(inferSrv, connAdmission)
+	bound, inferErr := serve(inferSrv, connAdmission)
+	if bound != nil {
+		slog.Info("relay inference listening", "addr", bound.String(), "max_conns", connAdmission.MaxConns, "conn_queue", connAdmission.QueueSize, "conn_queue_timeout", connAdmission.QueueTimeout)
+	}
 	return inferSrv, inferErr
 }
