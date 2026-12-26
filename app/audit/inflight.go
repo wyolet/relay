@@ -31,6 +31,7 @@ type inflight struct {
 	readRoute bool
 	decisions []decision
 	change    *Change
+	counts    map[string]int64
 	// forced is set by Record for handlers that never call Authorize; it
 	// bypasses the marking rule entirely.
 	forced *decision
@@ -140,6 +141,7 @@ func (f *inflight) event(code int) (Event, bool) {
 		Outcome:  Outcome{Status: d.Status, Code: code},
 		Request:  f.request,
 		Change:   f.change,
+		Counts:   f.counts,
 	}, true
 }
 

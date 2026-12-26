@@ -15,16 +15,17 @@ import (
 //   - model string → []string{model}; array accepted but multiplex rejected at runtime
 func Parse(body []byte) (*Request, error) {
 	var wire struct {
-		Model        ModelRefs                  `json:"model"`
-		Input        json.RawMessage            `json:"input"`
-		Instructions string                     `json:"instructions"`
-		ModelConfig  map[string]*ModelOpts      `json:"model_config"`
-		Tools        *ToolsConfig               `json:"tools"`
-		CacheConfig  *CacheConfig               `json:"cache_config"`
-		OutputMode   string                     `json:"output_mode"`
-		User         string                     `json:"user"`
-		Metadata     map[string]string          `json:"metadata"`
-		Extensions   map[string]json.RawMessage `json:"extensions"`
+		Model         ModelRefs                  `json:"model"`
+		Input         json.RawMessage            `json:"input"`
+		Instructions  string                     `json:"instructions"`
+		ModelConfig   map[string]*ModelOpts      `json:"model_config"`
+		Tools         *ToolsConfig               `json:"tools"`
+		CacheConfig   *CacheConfig               `json:"cache_config"`
+		SessionConfig json.RawMessage            `json:"session_config"`
+		OutputMode    string                     `json:"output_mode"`
+		User          string                     `json:"user"`
+		Metadata      map[string]string          `json:"metadata"`
+		Extensions    map[string]json.RawMessage `json:"extensions"`
 	}
 	if err := json.Unmarshal(body, &wire); err != nil {
 		return nil, fmt.Errorf("invalid JSON: %w", err)
@@ -57,6 +58,14 @@ func Parse(body []byte) (*Request, error) {
 		}
 	}
 
+	var session *SessionConfig
+	if len(wire.SessionConfig) > 0 {
+		var err error
+		if session, err = ParseSessionConfig(wire.SessionConfig); err != nil {
+			return nil, err
+		}
+	}
+
 	if len(wire.Input) == 0 {
 		return nil, fmt.Errorf("input is required")
 	}
@@ -70,16 +79,17 @@ func Parse(body []byte) (*Request, error) {
 	}
 
 	return &Request{
-		Input:        input,
-		Instructions: wire.Instructions,
-		Model:        wire.Model,
-		ModelConfig:  wire.ModelConfig,
-		Tools:        wire.Tools,
-		CacheConfig:  wire.CacheConfig,
-		OutputMode:   wire.OutputMode,
-		User:         wire.User,
-		Metadata:     wire.Metadata,
-		Extensions:   wire.Extensions,
+		Input:         input,
+		Instructions:  wire.Instructions,
+		Model:         wire.Model,
+		ModelConfig:   wire.ModelConfig,
+		Tools:         wire.Tools,
+		CacheConfig:   wire.CacheConfig,
+		SessionConfig: session,
+		OutputMode:    wire.OutputMode,
+		User:          wire.User,
+		Metadata:      wire.Metadata,
+		Extensions:    wire.Extensions,
 	}, nil
 }
 

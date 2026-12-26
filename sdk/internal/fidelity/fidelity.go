@@ -6,7 +6,7 @@
 // that adapter's test — so no request field drops silently (rule 11).
 //
 // Scope: Request and the config structs under it (ModelOpts, CacheConfig,
-// ToolsConfig, FunctionTool). Input items and responses are out of scope —
+// SessionConfig, ToolsConfig, FunctionTool). Input items and responses are out of scope —
 // adapters cover those with per-item round-trip tests.
 package fidelity
 
@@ -64,6 +64,12 @@ var fields = []field{
 	{"CacheConfig.History", ""},
 	{"CacheConfig.Key", "fidelity-cache-key"},
 	{"CacheConfig.TTL", ""},
+	{"SessionConfig.ID", "fidelity-session-id"},
+	{"SessionConfig.ParentID", "fidelity-session-parent"},
+	{"SessionConfig.LastMessageID", "fidelity-session-last"},
+	{"SessionConfig.Seq", "6172839"},
+	{"SessionConfig.Title", "fidelity-session-title"},
+	{"SessionConfig.Metadata", "fidelity-session-value"},
 	{"OutputMode", ""},
 	{"User", "fidelity-user"},
 	{"Metadata", "fidelity-meta-value"},
@@ -120,10 +126,18 @@ func Request() *v1.Request {
 			Parallel: b(false),
 		},
 		CacheConfig: &v1.CacheConfig{Instructions: true, Tools: true, History: true, Key: "fidelity-cache-key", TTL: "2h"},
-		OutputMode:  v1.OutputModeStream,
-		User:        "fidelity-user",
-		Metadata:    map[string]string{"fidelity_meta": "fidelity-meta-value"},
-		Extensions:  map[string]json.RawMessage{"fidelity.unowned": json.RawMessage(`"fidelity-extension"`)},
+		SessionConfig: &v1.SessionConfig{
+			ID:            "fidelity-session-id",
+			ParentID:      "fidelity-session-parent",
+			LastMessageID: "fidelity-session-last",
+			Seq:           new(int64(6172839)),
+			Title:         new("fidelity-session-title"),
+			Metadata:      map[string]string{"fidelity-session-key": "fidelity-session-value"},
+		},
+		OutputMode: v1.OutputModeStream,
+		User:       "fidelity-user",
+		Metadata:   map[string]string{"fidelity_meta": "fidelity-meta-value"},
+		Extensions: map[string]json.RawMessage{"fidelity.unowned": json.RawMessage(`"fidelity-extension"`)},
 	}
 }
 

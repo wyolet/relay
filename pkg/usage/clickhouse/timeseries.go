@@ -21,15 +21,15 @@ func (s *Sink) TimeSeries(ctx context.Context, q usage.TimeSeriesQuery) (usage.T
 	if intervalSec <= 0 {
 		return usage.TimeSeriesResult{}, fmt.Errorf("usage/clickhouse: interval must be >= 1s")
 	}
-	g, err := querysql.ClickHouse.Group(q.EventQuery, q.GroupBy, q.Distinct)
+	g, err := chQuery.Group(q.EventQuery, q.GroupBy, q.Distinct)
 	if err != nil {
 		return usage.TimeSeriesResult{}, err
 	}
 	bucketExpr := fmt.Sprintf("toStartOfInterval(ts, INTERVAL %d second)", intervalSec)
 	selPrefix, grpCols, selLabel := "", "", ""
 	if g.Expr != "" {
-		selPrefix = g.Expr + " AS grp, "
-		grpCols = "grp, "
+		selPrefix = g.Select("") + ", "
+		grpCols = g.Names("") + ", "
 	}
 	if g.Label != "" {
 		selLabel = g.Label + " AS lbl, " + g.LabelTime + " AS lbl_ts, "

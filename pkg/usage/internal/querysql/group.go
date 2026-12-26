@@ -12,25 +12,67 @@ type Grouping struct {
 	Expr, Label, LabelTime string
 	Distinct, Where        string
 	Args                   []any
+
+	bySession bool
 }
 
-func (d Dialect) Group(q usage.EventQuery, dim, distinct string) (Grouping, error) {
+// Select lists the columns that tell the groups apart, each under the collation clause given.
+func (g Grouping) Select(collate string) string {
+	s := fmt.Sprintf("(%s) %s AS grp", g.Expr, collate)
+	if g.bySession {
+		s += fmt.Sprintf(", (lane_account_id) %s AS grp_account", collate)
+	}
+	return s
+}
+
+// Names lists the columns of Select by name, each after prefix.
+func (g Grouping) Names(prefix string) string {
+	if g.bySession {
+		return prefix + "grp, " + prefix + "grp_account"
+	}
+	return prefix + "grp"
+}
+
+// inSession matches the events usage.BySession finds a session on.
+const inSession = "session_id != '' AND lane_account_id != ''"
+
+// Group splits the aggregated events by dim, with nothing to split by when it is "" or usage.GroupByNone. By session, a group is an account and a session id, and an event without both is left out.
+func (s Store) Group(q usage.EventQuery, dim, distinct string) (Grouping, error) {
+	g, err := s.Facet(q, dim)
+	if err != nil {
+		return Grouping{}, err
+	}
+	if usage.BySession(dim) {
+		g.bySession = true
+		g.Where += " AND " + inSession
+	}
+	if distinct == "" {
+		return g, nil
+	}
+	col, ok := usage.DistinctColumn(distinct)
+	if !ok {
+		return Grouping{}, fmt.Errorf("usage/%s: invalid distinct %q", s.Dialect, distinct)
+	}
+	present := col + " != ''"
+	if usage.BySession(distinct) {
+		col, present = "(lane_account_id, session_id)", inSession
+	}
+	if s.Dialect == Postgres {
+		g.Distinct = fmt.Sprintf(",\n    (count(DISTINCT %s) FILTER (WHERE %s))::bigint AS distinct_count", col, present)
+	} else {
+		g.Distinct = fmt.Sprintf(",\n    toInt64(uniqExactIf(%s, %s)) AS distinct_count", col, present)
+	}
+	return g, nil
+}
+
+// Facet splits the aggregated events by the values of dim's column alone, the empty one included.
+func (s Store) Facet(q usage.EventQuery, dim string) (Grouping, error) {
 	var g Grouping
+	d := s.Dialect
 	if dim != "" && !usage.IsValidGroupBy(dim) {
 		return g, fmt.Errorf("usage/%s: invalid groupBy %q", d, dim)
 	}
-	if distinct != "" {
-		col, ok := usage.DistinctColumn(distinct)
-		if !ok {
-			return g, fmt.Errorf("usage/%s: invalid distinct %q", d, distinct)
-		}
-		if d == Postgres {
-			g.Distinct = fmt.Sprintf(",\n    (count(DISTINCT %s) FILTER (WHERE %s <> ''))::bigint AS distinct_count", col, col)
-		} else {
-			g.Distinct = fmt.Sprintf(",\n    toInt64(uniqExactIf(%s, %s != '')) AS distinct_count", col, col)
-		}
-	}
-	g.Where, g.Args = d.Aggregate(q, dim)
+	g.Where, g.Args = s.Aggregate(q, dim)
 	if !usage.Grouped(dim) {
 		return g, nil
 	}

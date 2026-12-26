@@ -27,6 +27,7 @@ import (
 	"github.com/wyolet/relay/pkg/adapters"
 	"github.com/wyolet/relay/pkg/catalogkind/host"
 	"github.com/wyolet/relay/pkg/catalogkind/model"
+	"github.com/wyolet/relay/pkg/httpheader"
 	"github.com/wyolet/relay/pkg/lifecycle"
 	"github.com/wyolet/relay/pkg/metrics"
 	pkgratelimit "github.com/wyolet/relay/pkg/ratelimit"
@@ -240,15 +241,22 @@ type UpstreamFailureError struct {
 	Status int
 	Header http.Header
 	Body   []byte
-	Cause  error
+	// BodyTruncated is set when the upstream sent more than Body retains.
+	BodyTruncated bool
+	Cause         error
 }
 
+// Error quotes the upstream's body, which can quote the request: it is for logs, never for a stored record.
 func (e *UpstreamFailureError) Error() string {
 	body := bodyExcerpt(e.Body, errorExcerpt)
 	if body == "" {
 		body = "(empty body)"
 	}
-	return fmt.Sprintf("upstream returned %d: %s", e.Status, body)
+	return e.statusText() + ": " + body
+}
+
+func (e *UpstreamFailureError) statusText() string {
+	return fmt.Sprintf("upstream returned %d", e.Status)
 }
 
 func (e *UpstreamFailureError) Unwrap() error { return e.Cause }
@@ -262,10 +270,10 @@ func bodyExcerpt(b []byte, max int) string {
 	return s
 }
 
-// readBodyCapped reads up to max bytes from resp.Body, drains the rest, and returns them. Honors Content-Encoding: gzip (some providers compress error bodies) so the retained bytes are the decoded payload — which is also why the encoding header must not be forwarded alongside them.
-func readBodyCapped(resp *http.Response, max int) []byte {
+// readBodyCapped reads up to max bytes from resp.Body, drains the rest, and returns them and whether there was more. Honors Content-Encoding: gzip (some providers compress error bodies) so the retained bytes are the decoded payload — which is also why the encoding header must not be forwarded alongside them.
+func readBodyCapped(resp *http.Response, max int64) (body []byte, truncated bool) {
 	if resp == nil || resp.Body == nil {
-		return nil
+		return nil, false
 	}
 	defer resp.Body.Close()
 	var src io.Reader = resp.Body
@@ -280,13 +288,12 @@ func readBodyCapped(resp *http.Response, max int) []byte {
 			}
 		}
 	}
-	buf := make([]byte, max)
-	n, _ := io.ReadFull(src, buf)
-	if n == 0 {
-		return nil
+	body, _ = io.ReadAll(io.LimitReader(src, max))
+	if len(body) == 0 {
+		return nil, false
 	}
-	_, _ = io.Copy(io.Discard, src)
-	return buf[:n]
+	rest, _ := io.Copy(io.Discard, src)
+	return body, rest > 0
 }
 
 func shouldRetry(a Adapter, resp *http.Response) bool {
@@ -491,7 +498,7 @@ func (p *Pipeline) runPostFlight(
 	// client path, so ordering them last is safe.
 	body = nil
 
-	u := limits.Usage{Tokens: limitTokens, CostNanos: st.cost(req.Lifecycle, limitTokens)}
+	u := limits.Usage{Tokens: lifecycle.LimitTokens(st.adapter, limitTokens), CostNanos: st.cost(req.Lifecycle, limitTokens)}
 	if !p.settleQueued(ctx, st, u) {
 		st.settle(u)
 		if st.cur.cand.SuccessNeedsWrite() {
@@ -515,7 +522,8 @@ type TranslatorProvider interface {
 type ResponseSummarizer = lifecycle.ResponseSummarizer
 
 // fireFailure emits a post-flight observer event for a request that
-// never produced a response body. Runs in its own goroutine (the caller
+// served no response. An upstream's error answer goes to the observers as
+// the response body and never into the message. Runs in its own goroutine (the caller
 // is about to write an error response — telemetry must not block it).
 // No rate-limit commit / RecordSuccess: there was no success.
 func (p *Pipeline) fireFailure(req *Request, h *host.Host, runErr error) {
@@ -537,7 +545,12 @@ func (p *Pipeline) fireFailure(req *Request, h *host.Host, runErr error) {
 		return
 	}
 	kind, status := classifyFailure(runErr)
-	ev := &lifecycle.PostFlightEvent{Status: status, ErrorKind: kind, ErrorMessage: runErr.Error()}
+	ev := &lifecycle.PostFlightEvent{Status: status, ErrorKind: kind, ErrorMessage: httpheader.UnquotedError(runErr)}
+	if upstream, ok := errors.AsType[*UpstreamFailureError](runErr); ok {
+		ev.ErrorMessage, ev.ResponseBody, ev.ResponseBodyTruncated = upstream.statusText(), upstream.Body, upstream.BodyTruncated
+		// An error answer has no usage or finish reason; without a summary the usage hook would decode one from it.
+		req.Lifecycle.SetResponseSummary(v1.Summary{})
+	}
 	if a, ok := AnswerOf(runErr); ok && a.Kind != "" {
 		// A refusal's row records what the caller was answered, not the internal error (which names counter keys).
 		ev.Status, ev.Refusal, ev.ErrorMessage = a.Status, string(a.Kind), a.Message

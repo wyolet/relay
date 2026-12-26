@@ -53,7 +53,7 @@ func (c *Client) startReport(ctx context.Context, start time.Time, stream bool) 
 	}}
 }
 
-// requestSent notes the model name sent (the first of sent) and, when content may be sent, copies the input content while the caller still owns req.
+// requestSent notes the model name sent (the first of sent), the session id of req, which wins over the context's conversation id, and, when content may be sent, copies the input content while the caller still owns req.
 func (r *report) requestSent(req *v1.Request, sent v1.ModelRefs) {
 	if r == nil {
 		return
@@ -61,6 +61,9 @@ func (r *report) requestSent(req *v1.Request, sent v1.ModelRefs) {
 	r.sent = true
 	if len(sent) > 0 {
 		r.call.RequestModel = sent[0]
+	}
+	if s := req.SessionConfig; s != nil && s.ID != "" {
+		r.call.ConversationID = s.ID
 	}
 	if r.emitter.SendsContent() {
 		r.call.Content = telemetry.NewContent(req)

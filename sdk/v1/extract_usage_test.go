@@ -68,11 +68,12 @@ const (
 	completedFrame = "event: generation.completed\ndata: {\"id\":\"g\",\"status\":\"completed\",\"finish_reason\":\"stop\",\"usage\":{\"input\":100,\"output\":50,\"cache_read\":25},\"service_tier\":\"priority\"}\n\n"
 )
 
-var completedSummary = Summary{Tokens: usage.Tokens{"input": 100, "output": 50, "cache_read": 25}, FinishReason: FinishReasonStop, ServiceTier: "priority"}
+var completedSummary = Summary{Tokens: usage.Tokens{"input": 100, "output": 50, "cache_read": 25}, FinishReason: FinishReasonStop, ServiceTier: "priority", ResponseID: "g"}
 
 func TestExtractSummary(t *testing.T) {
 	syncBody := `{"id":"r","usage":{"input":12,"output":34},"finish_reason":"length","service_tier":"flex"}`
-	syncSummary := Summary{Tokens: usage.Tokens{"input": 12, "output": 34}, FinishReason: FinishReasonLength, ServiceTier: "flex"}
+	syncSummary := Summary{Tokens: usage.Tokens{"input": 12, "output": 34}, FinishReason: FinishReasonLength, ServiceTier: "flex", ResponseID: "r"}
+	startedSummary := Summary{ResponseID: "g"}
 	stream := createdFrame + deltaFrame + completedFrame
 	decoded := Summary{FinishReason: FinishReasonToolCalls, ServiceTier: "flex"}
 
@@ -86,7 +87,7 @@ func TestExtractSummary(t *testing.T) {
 		{"empty body", IdentityTranslator{}, "", Summary{}},
 		{"sync JSON", IdentityTranslator{}, syncBody, syncSummary},
 		{"sync JSON gzipped", IdentityTranslator{}, gzipped(t, syncBody), syncSummary},
-		{"sync JSON without usage", IdentityTranslator{}, `{"id":"r"}`, Summary{}},
+		{"sync JSON without usage", IdentityTranslator{}, `{"id":"r"}`, Summary{ResponseID: "r"}},
 		{"sync body that does not parse", IdentityTranslator{}, `<html>502</html>`, Summary{}},
 		{"sync body through the shape's decoder", decoderTranslator{sum: decoded}, syncBody, decoded},
 		{"decoder error is a body without a summary", decoderTranslator{sum: decoded, err: errors.New("bad")}, syncBody, Summary{}},
@@ -96,12 +97,14 @@ func TestExtractSummary(t *testing.T) {
 		{"canonical stream with CRLF line ends", IdentityTranslator{}, strings.ReplaceAll(stream, "\n", "\r\n"), completedSummary},
 		{"canonical stream after leading blank lines and a BOM", IdentityTranslator{}, "\xef\xbb\xbf\n\n" + stream, completedSummary},
 		{"canonical stream without a terminating blank line", IdentityTranslator{}, strings.TrimSuffix(stream, "\n\n"), completedSummary},
-		{"stream without generation.completed", IdentityTranslator{}, createdFrame + deltaFrame, Summary{}},
-		{"generation.completed with malformed data is skipped", IdentityTranslator{}, createdFrame + "event: generation.completed\ndata: {\"usage\":\n\n", Summary{}},
+		{"stream without generation.completed", IdentityTranslator{}, createdFrame + deltaFrame, startedSummary},
+		{"generation.completed with malformed data is skipped", IdentityTranslator{}, createdFrame + "event: generation.completed\ndata: {\"usage\":\n\n", startedSummary},
 		{"usage under another event name is not harvested", IdentityTranslator{}, "event: item.completed\ndata: {\"usage\":{\"input\":1},\"finish_reason\":\"stop\"}\n\n", Summary{}},
+		{"the first id of a stream counts", passTranslator{}, "event: generation.created\ndata: {\"id\":\"\"}\n\n" + completedFrame + strings.ReplaceAll(completedFrame, `"g"`, `"h"`), completedSummary},
+		{"an item's id is not the response's", IdentityTranslator{}, "event: item.completed\ndata: {\"id\":\"i1\"}\n\n", Summary{}},
 		{"translated stream", passTranslator{}, stream, completedSummary},
 		{"translated stream with CRLF line ends", passTranslator{}, strings.ReplaceAll(stream, "\n", "\r\n"), completedSummary},
-		{"translator error on every chunk", failingTranslator{}, stream, Summary{}},
+		{"translator error on every chunk", failingTranslator{}, stream, startedSummary},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

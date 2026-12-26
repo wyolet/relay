@@ -1,6 +1,6 @@
 package usage
 
-// ValidDistinct lists the dimensions SummaryQuery.Distinct and TimeSeriesQuery.Distinct may count. Each is also the column name in the SQL schemas.
+// ValidDistinct lists the dimensions SummaryQuery.Distinct and TimeSeriesQuery.Distinct may count. Each is also the column name in the SQL schemas; session_id is counted together with lane_account_id (BySession).
 var ValidDistinct = []string{
 	"relay_key_hash",
 	"relay_key",
@@ -14,6 +14,7 @@ var ValidDistinct = []string{
 	"team_id",
 	"model_id",
 	"host_id",
+	"session_id",
 }
 
 // DistinctColumn returns the column counted for a ValidDistinct dimension; ok is false for anything else. SQL backends embed only the returned allowlist entry, never the caller's string.
@@ -27,7 +28,7 @@ func DistinctColumn(dim string) (column string, ok bool) {
 }
 
 // distinctValues collects the non-empty values of one dimension seen in a row or point; nil when no distinct dimension was asked for.
-type distinctValues map[string]struct{}
+type distinctValues map[GroupKey]struct{}
 
 func newDistinctValues(dim string) distinctValues {
 	if dim == "" {
@@ -40,8 +41,8 @@ func (d distinctValues) add(ev Event, dim string) {
 	if d == nil {
 		return
 	}
-	if v := groupKey(ev, dim); v != "" {
-		d[v] = struct{}{}
+	if key, ok := groupOf(ev, dim); ok && key.Value != "" {
+		d[key] = struct{}{}
 	}
 }
 

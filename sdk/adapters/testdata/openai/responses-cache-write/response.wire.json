@@ -1,0 +1,48 @@
+{
+  "id": "resp_write",
+  "object": "response",
+  "created_at": 1783670400,
+  "model": "gpt-5.6-sol",
+  "status": "completed",
+  "output": [
+    {
+      "type": "message",
+      "id": "msg_write",
+      "status": "completed",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "output_text",
+          "text": "Twenty days a year.",
+          "annotations": [],
+          "logprobs": []
+        }
+      ]
+    }
+  ],
+  "usage": {
+    "input_tokens": 12000,
+    "output_tokens": 100,
+    "total_tokens": 12100,
+    "input_tokens_details": {
+      "cached_tokens": 4000,
+      "cache_write_tokens": 7000,
+      "cache_write_tokens_details": {
+        "ttl_30m_tokens": 3000,
+        "ttl_12h_tokens": 4000
+      }
+    },
+    "output_tokens_details": {
+      "reasoning_tokens": 0
+    }
+  },
+  "error": null,
+  "incomplete_details": null,
+  "instructions": "Policy handbook, version 9.",
+  "temperature": null,
+  "top_p": null,
+  "parallel_tool_calls": true,
+  "tools": [],
+  "metadata": {},
+  "tool_choice": "auto"
+}

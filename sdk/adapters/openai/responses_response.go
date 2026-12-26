@@ -91,7 +91,9 @@ type ResponsesUsage struct {
 
 // ResponsesInputDeets holds per-category input token counts.
 type ResponsesInputDeets struct {
-	CachedTokens int `json:"cached_tokens"`
+	CachedTokens      int                `json:"cached_tokens"`
+	CacheWriteTokens  int                `json:"cache_write_tokens,omitempty"`
+	CacheWriteDetails *CacheWriteDetails `json:"cache_write_tokens_details,omitempty"`
 }
 
 // ResponsesOutputDeets holds per-category output token counts.

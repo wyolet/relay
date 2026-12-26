@@ -226,22 +226,16 @@ func canonicalResponsesStatus(status v1.Status, fr v1.FinishReason, inc *v1.Inco
 
 // responsesUsageToCanonical maps Responses' Usage block to the
 // canonical orthogonal-meter Tokens map. Same semantics as
-// ccUsageToCanonical — Responses' input_tokens INCLUDES cached, so
-// we subtract cached out to keep dimensions non-overlapping.
+// ccUsageToCanonical.
 func responsesUsageToCanonical(u *ResponsesUsage) usage.Tokens {
 	if u == nil {
 		return nil
 	}
 	t := usage.Tokens{}
-	cached := int64(u.InputTokensDetails.CachedTokens)
-	if v := int64(u.InputTokens) - cached; v > 0 {
-		t["input"] = v
-	}
+	details := u.InputTokensDetails
+	addPromptTokens(t, u.InputTokens, details.CachedTokens, details.CacheWriteTokens, details.CacheWriteDetails)
 	if u.OutputTokens > 0 {
 		t["output"] = int64(u.OutputTokens)
-	}
-	if cached > 0 {
-		t["cache_read"] = cached
 	}
 	if u.OutputTokensDetails.ReasoningTokens > 0 {
 		t["reasoning"] = int64(u.OutputTokensDetails.ReasoningTokens)
@@ -261,13 +255,14 @@ func canonicalUsageToResponses(t usage.Tokens) *ResponsesUsage {
 	cached := int(t["cache_read"])
 	input := int(t.PromptTokens())
 	output := int(t["output"])
+	written, writes := canonicalCacheWrites(t)
 	r := &ResponsesUsage{
 		InputTokens:  input,
 		OutputTokens: output,
 		// input + output, NOT Tokens.Sum(): reasoning is a sub-breakdown
 		// already inside output_tokens, so summing the map double-counts it.
 		TotalTokens:        input + output,
-		InputTokensDetails: ResponsesInputDeets{CachedTokens: cached},
+		InputTokensDetails: ResponsesInputDeets{CachedTokens: cached, CacheWriteTokens: written, CacheWriteDetails: writes},
 	}
 	if reasoning := int(t["reasoning"]); reasoning > 0 {
 		r.OutputTokensDetails = ResponsesOutputDeets{ReasoningTokens: reasoning}

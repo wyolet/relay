@@ -4,5 +4,6 @@
     "output": 16
   },
   "finish_reason": "length",
-  "service_tier": ""
+  "service_tier": "",
+  "response_id": "resp_cut"
 }

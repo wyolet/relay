@@ -24,7 +24,7 @@ func canonicalStream(t *testing.T) []byte {
 	}
 	var body []byte
 	for _, f := range []v1.SSEFrame{
-		{Event: v1.EventGenerationCreated, Data: []byte(`{}`)},
+		{Event: v1.EventGenerationCreated, Data: []byte(`{"id":"resp-2"}`)},
 		{Event: v1.EventItemDelta, Data: []byte(`{"delta":"hi"}`)},
 		{Event: v1.EventGenerationCompleted, Data: completed},
 	} {

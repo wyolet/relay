@@ -16,7 +16,7 @@ func (s *Sink) Summary(ctx context.Context, q usage.SummaryQuery) (usage.Summary
 	if groupBy == "" {
 		groupBy = "source"
 	}
-	g, err := querysql.Postgres.Group(q.EventQuery, groupBy, q.Distinct)
+	g, err := s.query().Group(q.EventQuery, groupBy, q.Distinct)
 	if err != nil {
 		return usage.SummaryResult{}, err
 	}
@@ -25,10 +25,10 @@ func (s *Sink) Summary(ctx context.Context, q usage.SummaryQuery) (usage.Summary
 	subGroup := ""
 	if g.Expr != "" {
 		// Match the other readers' bytewise tiebreak.
-		selGroup = "(" + g.Expr + `) COLLATE "C" AS grp,`
-		subGroup = "sub.grp, "
-		groupClause = "GROUP BY grp"
-		orderClause += ", grp"
+		selGroup = g.Select(`COLLATE "C"`) + ","
+		subGroup = g.Names("sub.") + ", "
+		groupClause = "GROUP BY " + g.Names("")
+		orderClause += ", " + g.Names("")
 	}
 	selLabel := ""
 	if g.Label != "" {

@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"log/slog"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -22,7 +23,6 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/wyolet/relay/pkg/usage"
-	"github.com/wyolet/relay/pkg/usage/internal/querysql"
 	sdkusage "github.com/wyolet/relay/sdk/usage"
 )
 
@@ -83,6 +83,7 @@ var expectedColumns = []string{
 	"relay_key",
 	"pool_id", "account_id",
 	"refusal", "lane_account_id", "via_account_id",
+	"session_id", "response_id", "last_message_id", "seq", "request_shape",
 }
 
 // createTableSQL creates the usage_events table. upstream_* are NULLABLE bigint
@@ -131,7 +132,12 @@ const createTableSQL = `CREATE TABLE IF NOT EXISTS %s (
     account_id               text         NOT NULL DEFAULT '',
     refusal                  text         NOT NULL DEFAULT '',
     lane_account_id          text         NOT NULL DEFAULT '',
-    via_account_id           text         NOT NULL DEFAULT ''
+    via_account_id           text         NOT NULL DEFAULT '',
+    session_id               text         NOT NULL DEFAULT '',
+    response_id              text         NOT NULL DEFAULT '',
+    last_message_id          text         NOT NULL DEFAULT '',
+    seq                      bigint,
+    request_shape            text         NOT NULL DEFAULT ''
 )`
 
 // alterTableSQL upgrades a pre-existing table in place — additive columns
@@ -162,56 +168,63 @@ var alterTableSQL = []string{
 	`ALTER TABLE %s ADD COLUMN IF NOT EXISTS refusal text NOT NULL DEFAULT ''`,
 	`ALTER TABLE %s ADD COLUMN IF NOT EXISTS lane_account_id text NOT NULL DEFAULT ''`,
 	`ALTER TABLE %s ADD COLUMN IF NOT EXISTS via_account_id text NOT NULL DEFAULT ''`,
+	`ALTER TABLE %s ADD COLUMN IF NOT EXISTS session_id text NOT NULL DEFAULT ''`,
+	`ALTER TABLE %s ADD COLUMN IF NOT EXISTS response_id text NOT NULL DEFAULT ''`,
+	`ALTER TABLE %s ADD COLUMN IF NOT EXISTS last_message_id text NOT NULL DEFAULT ''`,
+	// seq is nullable: NULL = not sent, distinct from a sent 0.
+	`ALTER TABLE %s ADD COLUMN IF NOT EXISTS seq bigint`,
+	`ALTER TABLE %s ADD COLUMN IF NOT EXISTS request_shape text NOT NULL DEFAULT ''`,
 }
 
-const createIndexSQL = `
-CREATE INDEX IF NOT EXISTS %s_ts_idx ON %s (ts DESC);
-CREATE INDEX IF NOT EXISTS %s_model_idx ON %s (model_id, ts DESC);
-CREATE INDEX IF NOT EXISTS %s_policy_idx ON %s (policy_id, ts DESC);
-CREATE INDEX IF NOT EXISTS %s_project_idx ON %s (project_id, ts DESC);
-`
+// createIndexSQL maps an index's name suffix to its columns.
+var createIndexSQL = []struct{ suffix, columns string }{
+	{"_ts_idx", "(ts DESC)"},
+	{"_model_idx", "(model_id, ts DESC)"},
+	{"_policy_idx", "(policy_id, ts DESC)"},
+	{"_project_idx", "(project_id, ts DESC)"},
+}
 
-// ensureSchema creates the table + indexes if absent, then validates columns.
+// ensureSchema creates or completes the schema, one pod at a time: a pod that looked for missing columns before another added them would run its ALTER against that pod's index build, and the two deadlock.
 func ensureSchema(ctx context.Context, pool *pgxpool.Pool, table string) error {
-	ddl := fmt.Sprintf(createTableSQL, table)
-	if _, err := pool.Exec(ctx, ddl); err != nil {
-		return fmt.Errorf("usage/postgres: create table: %w", err)
-	}
-
-	for _, stmt := range alterTableSQL {
-		if _, err := pool.Exec(ctx, fmt.Sprintf(stmt, table)); err != nil {
-			return fmt.Errorf("usage/postgres: alter table: %w", err)
-		}
-	}
-
-	idx := fmt.Sprintf(createIndexSQL, table, table, table, table, table, table, table, table)
-	if _, err := pool.Exec(ctx, idx); err != nil {
-		return fmt.Errorf("usage/postgres: create indexes: %w", err)
-	}
-
-	rows, err := pool.Query(ctx,
-		`SELECT column_name FROM information_schema.columns WHERE table_name = $1`, table)
+	conn, err := pool.Acquire(ctx)
 	if err != nil {
-		return fmt.Errorf("usage/postgres: describe %s: %w", table, err)
+		return fmt.Errorf("usage/postgres: ensure schema: %w", err)
 	}
-	defer rows.Close()
-
-	have := map[string]bool{}
-	for rows.Next() {
-		var name string
-		if err := rows.Scan(&name); err != nil {
-			return fmt.Errorf("usage/postgres: scan column: %w", err)
-		}
-		have[name] = true
+	defer conn.Release()
+	if _, err := conn.Exec(ctx, "SELECT pg_advisory_lock(hashtextextended($1, 0))", table+"_schema"); err != nil {
+		return fmt.Errorf("usage/postgres: lock schema: %w", err)
 	}
-	if err := rows.Err(); err != nil {
+	// The caller closes the pool on an error, which releases a lock left behind.
+	if err := createSchema(ctx, conn, table); err != nil {
 		return err
 	}
+	if _, err := conn.Exec(ctx, "SELECT pg_advisory_unlock(hashtextextended($1, 0))", table+"_schema"); err != nil {
+		return fmt.Errorf("usage/postgres: unlock schema: %w", err)
+	}
+	return nil
+}
 
-	var missing []string
-	for _, c := range expectedColumns {
-		if !have[c] {
-			missing = append(missing, c)
+// createSchema creates the tables and what they lack, then validates the columns. DDL on an existing table runs only when something is missing: even a no-op ALTER waits for a session index build another pod may be running.
+func createSchema(ctx context.Context, conn *pgxpool.Conn, table string) error {
+	if _, err := conn.Exec(ctx, fmt.Sprintf(createTableSQL, table)); err != nil {
+		return fmt.Errorf("usage/postgres: create table: %w", err)
+	}
+	if _, err := conn.Exec(ctx, fmt.Sprintf(createSessionsSQL, sessionsTable(table))); err != nil {
+		return fmt.Errorf("usage/postgres: create sessions table: %w", err)
+	}
+
+	missing, err := missingColumns(ctx, conn, table)
+	if err != nil {
+		return err
+	}
+	if len(missing) > 0 {
+		for _, stmt := range alterTableSQL {
+			if _, err := conn.Exec(ctx, fmt.Sprintf(stmt, table)); err != nil {
+				return fmt.Errorf("usage/postgres: alter table: %w", err)
+			}
+		}
+		if missing, err = missingColumns(ctx, conn, table); err != nil {
+			return err
 		}
 	}
 	if len(missing) > 0 {
@@ -219,7 +232,40 @@ func ensureSchema(ctx context.Context, pool *pgxpool.Pool, table string) error {
 			"usage/postgres: table %q exists with an incompatible schema (missing columns: %s) — drop or rename it so relay can create the current schema",
 			table, strings.Join(missing, ", "))
 	}
+
+	for _, idx := range createIndexSQL {
+		var exists bool
+		if err := conn.QueryRow(ctx, "SELECT to_regclass($1) IS NOT NULL", table+idx.suffix).Scan(&exists); err != nil {
+			return fmt.Errorf("usage/postgres: describe index: %w", err)
+		}
+		if exists {
+			continue
+		}
+		if _, err := conn.Exec(ctx, fmt.Sprintf("CREATE INDEX IF NOT EXISTS %s ON %s %s", table+idx.suffix, table, idx.columns)); err != nil {
+			return fmt.Errorf("usage/postgres: create index: %w", err)
+		}
+	}
 	return nil
+}
+
+// missingColumns returns the expectedColumns table does not have.
+func missingColumns(ctx context.Context, conn *pgxpool.Conn, table string) ([]string, error) {
+	rows, err := conn.Query(ctx,
+		`SELECT attname::text FROM pg_attribute WHERE attrelid = to_regclass($1) AND attnum > 0 AND NOT attisdropped`, table)
+	if err != nil {
+		return nil, fmt.Errorf("usage/postgres: describe %s: %w", table, err)
+	}
+	have, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, fmt.Errorf("usage/postgres: describe %s: %w", table, err)
+	}
+	var missing []string
+	for _, c := range expectedColumns {
+		if !slices.Contains(have, c) {
+			missing = append(missing, c)
+		}
+	}
+	return missing, nil
 }
 
 // Sink is the PostgreSQL-backed implementation of usage.Sink, usage.Reader,
@@ -234,6 +280,9 @@ type Sink struct {
 	buf    []usage.Event
 	stopCh chan struct{}
 	doneCh chan struct{}
+
+	stopIndexing context.CancelFunc
+	indexingDone chan struct{}
 }
 
 // New opens a pgxpool connection, validates the table name, ensures the
@@ -276,8 +325,13 @@ func New(ctx context.Context, cfg Config) (*Sink, error) {
 		buf:    make([]usage.Event, 0, cfg.BatchSize),
 		stopCh: make(chan struct{}),
 		doneCh: make(chan struct{}),
+
+		indexingDone: make(chan struct{}),
 	}
 
+	indexCtx, stopIndexing := context.WithCancel(context.Background())
+	s.stopIndexing = stopIndexing
+	go s.keepIndexing(indexCtx)
 	go s.flushLoop()
 	return s, nil
 }
@@ -309,6 +363,8 @@ func (s *Sink) Write(ev usage.Event) error {
 func (s *Sink) Close() error {
 	close(s.stopCh)
 	<-s.doneCh
+	s.stopIndexing()
+	<-s.indexingDone
 	pool := s.pool
 	pool.Close()
 	return nil
@@ -368,8 +424,13 @@ func (s *Sink) prune() {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	cutoff := time.Now().UTC().AddDate(0, 0, -s.cfg.RetentionDays)
-	_, err := s.pool.Exec(ctx,
-		fmt.Sprintf("DELETE FROM %s WHERE ts < $1", s.cfg.Table), cutoff)
+	// One transaction, so a session loses its entry together with its last record.
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, fmt.Sprintf("DELETE FROM %s WHERE ts < $1", s.cfg.Table), cutoff); err != nil {
+			return err
+		}
+		return pruneSessions(ctx, tx, s.cfg.Table, cutoff)
+	})
 	if err != nil {
 		s.log.Warn("usage/postgres: prune", "err", err)
 	}
@@ -471,19 +532,20 @@ func (s *Sink) insertBatch(events []usage.Event) error {
 			ev.Refusal,
 			ev.LaneAccountID,
 			ev.ViaAccountID,
+			ev.SessionID,
+			ev.ResponseID,
+			ev.LastMessageID,
+			ev.Seq,
+			ev.RequestShape,
 		})
 	}
 
-	_, err := s.pool.CopyFrom(
-		ctx,
-		pgx.Identifier{s.cfg.Table},
-		expectedColumns,
-		pgx.CopyFromRows(rows),
-	)
-	if err != nil {
-		return fmt.Errorf("copy from: %w", err)
-	}
-	return nil
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if _, err := tx.CopyFrom(ctx, pgx.Identifier{s.cfg.Table}, expectedColumns, pgx.CopyFromRows(rows)); err != nil {
+			return fmt.Errorf("copy from: %w", err)
+		}
+		return upsertSessions(ctx, tx, s.cfg.Table, usage.SessionEntries(events))
+	})
 }
 
 // Events returns raw usage events matching q, newest-first.
@@ -496,7 +558,7 @@ func (s *Sink) Events(ctx context.Context, q usage.EventQuery) ([]usage.Event, e
 		limit = usage.MaxEventLimit
 	}
 
-	where, args := querysql.Postgres.Events(q)
+	where, args := s.query().Events(q)
 	sql := fmt.Sprintf(
 		`SELECT request_id, source, ts, status, duration_ms, streamed,
 		        finish_reason, attempts, error_kind, error_message,
@@ -508,9 +570,10 @@ func (s *Sink) Events(ctx context.Context, q usage.EventQuery) ([]usage.Event, e
 		        project_id, project, team_id, team,
 		        principal_kind, principal_id, principal,
 		        credential_kind, credential_id, relay_key,
-		        pool_id, account_id, refusal, lane_account_id, via_account_id
-		 FROM %s%s ORDER BY ts DESC, request_id DESC LIMIT %d`,
-		s.cfg.Table, where, limit,
+		        pool_id, account_id, refusal, lane_account_id, via_account_id,
+		        session_id, response_id, last_message_id, seq, request_shape
+		 FROM %s%s ORDER BY %s LIMIT %d`,
+		s.cfg.Table, where, s.query().EventOrder(q), limit,
 	)
 
 	rows, err := s.pool.Query(ctx, sql, args...)
@@ -579,6 +642,11 @@ func (s *Sink) Events(ctx context.Context, q usage.EventQuery) ([]usage.Event, e
 			&ev.Refusal,
 			&ev.LaneAccountID,
 			&ev.ViaAccountID,
+			&ev.SessionID,
+			&ev.ResponseID,
+			&ev.LastMessageID,
+			&ev.Seq,
+			&ev.RequestShape,
 		); err != nil {
 			return nil, fmt.Errorf("usage/postgres: scan event: %w", err)
 		}

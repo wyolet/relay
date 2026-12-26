@@ -105,16 +105,18 @@ References take the forms `gpt-4o`, `openai/gpt-4o` and `gpt-4o@<host>`. `Cost()
 
 ### Upstreams that read the shape differently
 
-Some upstreams read the Chat Completions or Anthropic Messages shape differently from its definition. The SDK adapts the request in three ways, and package `sdk/polyfill` holds a separate list for each, so an entry in one never affects another:
+Some upstreams read the Chat Completions, Responses or Anthropic Messages shape differently from its definition. The SDK adapts the request in five ways, and package `sdk/polyfill` holds a separate list for each, so an entry in one never affects another:
 
 - **Prior reasoning** (`polyfill.ReasoningField`): DeepSeek, Moonshot AI and Ollama take a model's prior reasoning back on the assistant messages of a Chat Completions request, each under its own field; DeepSeek rejects a thinking-mode request with tools without it. Any other upstream is sent no reasoning.
 - **Later system messages** (`polyfill.SystemMessage`): some upstreams reject or ignore a system message after the start of the conversation; those get it as a user turn wrapped in `<system>` markers. On the Anthropic Messages shape it is the other way round: only the Claude models Anthropic lists get a mid-conversation system message as a `role: "system"` message in place, with no check of where it stands, so placing it where Anthropic accepts it is up to you (see [System messages](/reference/inference-api#system-messages)).
 - **Added user turn** (`polyfill.UserTurn`): Ollama answers a Chat Completions request made of system messages only with no text, so such a request gets a user turn at the end.
+- **Cache lifetime** (`polyfill.CacheLifetime`): OpenAI's models take `cache_config.ttl` in different settings, on Chat Completions and on Responses. The list names the older models; any other on OpenAI's host gets the newest setting (see [Prompt caching](/reference/inference-api#prompt-caching)).
+- **System prompt** (`polyfill.SystemPrompt`): on Responses, the system prompt goes out as top-level `instructions` for every model. The rule `InstructionsAsMessage` sends it as a `developer` message at the start of the input instead; no entry in the list sets it, because that form has not been tried on OpenAI's API.
 
 An entry is a model reference, such as `@deepseek` for every model on a host, or `alibaba/qwen*@ollama-cloud` for the models of one provider whose name starts with `qwen` on a host. For each request's model, every list is searched in two ways, and a match in either is enough:
 
 - By the catalog's names for the provider, model and host. A client built by `client.For` knows them.
-- By the model name sent upstream and the host. The name is compared in slug form, so `qwen3.6:27b` is read as `qwen3-6-27b`, and the provider of an entry that names a model is ignored. This is how a client built by `client.OpenAI`, `client.Anthropic` or `client.New` matches.
+- By the model name sent upstream and the host. The name is compared in slug form, so `qwen3.6:27b` is read as `qwen3-6-27b`, and the provider of an entry that names a model is ignored. This is how a client built by `client.OpenAI`, `client.OpenAIResponses`, `client.Anthropic` or `client.New` matches.
 
 In both, a host is recognized by its catalog name, or else by the host in its base URL: `https://api.deepseek.com/v1` is `deepseek`.
 
@@ -127,7 +129,7 @@ ollama := client.OpenAI("http://gpu-box:11434", key, client.WithWireRules(v1.Wir
 claude := client.Anthropic("https://claude-gateway.example", key, client.WithWireRules(v1.WireRules{SystemInPlace: true}))
 ```
 
-`client.WithWireRules` replaces the answers of all three lists, for every model the client calls. A rule left out is off, so set each one the upstream needs: an Ollama serving Qwen models also needs `SystemAsUser: true`. `v1.WireRules{}` turns all of them off.
+`client.WithWireRules` replaces the answers of all five lists, for every model the client calls. A rule left out is off, so set each one the upstream needs: an Ollama serving Qwen models also needs `SystemAsUser: true`. `v1.WireRules{}` turns all of them off.
 
 On a client built by `client.For`, pass it as `client.WithClient(client.WithWireRules(...))`. Rules on a client whose wire shape can't apply them fail every call.
 
@@ -216,6 +218,38 @@ ic, err := catalogsource.Latest().Catalog(ctx)
 c, err := client.ForFrom(ic, "gpt-4o", os.Getenv("OPENAI_API_KEY"))
 ```
 
+## Sessions
+
+`SessionConfig` names the [session](/reference/inference-api#sessions) a request belongs to, so Relay can tell what a conversation cost and return its turns. Make the id once per session with `client.NewSessionID`, store it with the conversation, and send it with every request:
+
+```go
+sessionID := client.NewSessionID() // once per session; store it with the conversation
+
+req := &v1.Request{
+	Model: v1.ModelRefs{"claude-sonnet-4-6"},
+	Input: []v1.Item{&v1.Message{Role: v1.RoleUser, Content: []v1.Part{&v1.TextPart{Text: "Hello"}}}},
+	SessionConfig: &v1.SessionConfig{
+		ID:    sessionID,
+		Title: new("Greetings"), // nil leaves the stored title as it is
+	},
+}
+resp, err := c.Generate(ctx, req)
+if err != nil {
+	log.Fatal(err)
+}
+
+req.Input = append(req.Input, resp.Output...)
+req.Input = append(req.Input, &v1.Message{Role: v1.RoleUser, Content: []v1.Part{&v1.TextPart{Text: "And in French?"}}})
+req.SessionConfig = &v1.SessionConfig{ID: sessionID, LastMessageID: resp.ID}
+resp, err = c.Generate(ctx, req)
+```
+
+- The client never sets an id by itself: a request without `SessionConfig` is in no session. An id used before continues the old session.
+- The same id in another account is another session. A relay key and an inference token of one user can run in different accounts, so a program that moves from one to the other gets two sessions.
+- Send `LastMessageID`. Without it, Relay looks for the turn a request continues from among the 20 turns before it, and returns the whole history again when it lies further back.
+- `SessionConfig` is stored with payload logging off too, so put nothing sensitive in it. See [What is stored with capture off](/concepts/payload-logging#what-is-stored-with-capture-off) and [how to erase it](/concepts/payload-logging#erasing-captured-bodies).
+- Nothing of it reaches the provider. In `telemetry` mode the id is reported to Relay as the conversation id, and nothing else of it is.
+
 ## Telemetry mode
 
 Each call becomes one OpenTelemetry span in the [GenAI semantic conventions](https://github.com/open-telemetry/semantic-conventions-genai), exported as OTLP/HTTP JSON with gzip. Token counts come from the SDK's own translators, the same counts Relay stores for a call routed through it, including cache reads and writes, reasoning and audio, and streams. A call made through `client.For` or `ForMode` also carries `wyolet.relay.host`, the catalog host it was resolved to, so Relay [prices it at that host](/concepts/otlp-receiver#pricing-and-provider-names).
@@ -270,3 +304,5 @@ ctx = telemetry.ContextWithConversation(ctx, sessionID)                // gen_ai
 ```
 
 Without a traceparent, each call starts a trace of its own.
+
+A request's [`SessionConfig.ID`](#sessions) is reported as the conversation id and wins over the one in the context, so set the context's only for requests without one. Relay records a reported conversation id as the call's session.

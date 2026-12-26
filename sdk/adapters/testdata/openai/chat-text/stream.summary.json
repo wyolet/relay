@@ -4,5 +4,6 @@
     "output": 2
   },
   "finish_reason": "stop",
-  "service_tier": ""
+  "service_tier": "",
+  "response_id": "chatcmpl-B9MBs8CjcvOU2jLn4n570S5qMJKcT"
 }

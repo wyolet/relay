@@ -11,6 +11,11 @@ func ChatCompletionsWireRules(t polyfill.Target) relayv1.WireRules {
 	return wirerules.For(polyfill.ChatCompletions, t)
 }
 
+// ResponsesWireRules is ChatCompletionsWireRules for the Responses shape.
+func ResponsesWireRules(t polyfill.Target) relayv1.WireRules {
+	return wirerules.For(polyfill.Responses, t)
+}
+
 // MessagesWireRules is ChatCompletionsWireRules for the Anthropic Messages shape.
 func MessagesWireRules(t polyfill.Target) relayv1.WireRules {
 	return wirerules.For(polyfill.Messages, t)

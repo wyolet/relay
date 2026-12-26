@@ -143,6 +143,8 @@ func TestSerializeRequestWithRules_Rules(t *testing.T) {
 		{ReasoningField: "reasoning_content"},
 		{EmptyReasoning: true},
 		{UserTurnRequired: true},
+		{CacheLifetime: v1.CacheLifetimeOptions},
+		{InstructionsAsMessage: true},
 		{SystemInPlace: true, SystemAsUser: true},
 	} {
 		if _, err := (AnthropicTranslator{}).SerializeRequestWithRules(req, rules); err == nil {

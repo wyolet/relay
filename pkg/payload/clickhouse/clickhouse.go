@@ -80,6 +80,7 @@ type Reader struct {
 }
 
 var _ payload.Reader = (*Reader)(nil)
+var _ payload.BatchReader = (*Reader)(nil)
 var _ payload.Closer = (*Reader)(nil)
 
 // Sink is the write half: Reader + a WAL-backed insert path. Implements

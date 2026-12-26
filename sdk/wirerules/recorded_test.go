@@ -230,7 +230,7 @@ func rulesOf(t polyfill.Target) answer {
 	return answer{chatRules: chatRules(t), messagesRules: messagesRules(t)}
 }
 
-// chatRules writes what the three lists say for t in Chat Completions, in the order the recording has; a version that is how the shape is defined is left out.
+// chatRules writes what the lists say for t in Chat Completions, in the order the recording has; a version that is how the shape is defined is left out.
 func chatRules(t polyfill.Target) string {
 	var out []string
 	switch v := polyfill.ReasoningField.Version(polyfill.ChatCompletions, t); v {
@@ -246,7 +246,33 @@ func chatRules(t polyfill.Target) string {
 	if polyfill.UserTurn.Version(polyfill.ChatCompletions, t) == polyfill.UserTurnAdded {
 		out = append(out, "user_turn")
 	}
+	if rule := cacheRule(polyfill.ChatCompletions, t); rule != noRules {
+		out = append(out, rule)
+	}
 	return cmp.Or(strings.Join(out, "+"), noRules)
+}
+
+// responsesRules is chatRules for Responses.
+func responsesRules(t polyfill.Target) string {
+	var out []string
+	if rule := cacheRule(polyfill.Responses, t); rule != noRules {
+		out = append(out, rule)
+	}
+	if polyfill.SystemPrompt.Version(polyfill.Responses, t) == polyfill.SystemPromptFirstMessage {
+		out = append(out, "instructions_as_message")
+	}
+	return cmp.Or(strings.Join(out, "+"), noRules)
+}
+
+// cacheRule names the setting a cache lifetime goes to t in.
+func cacheRule(shape polyfill.Shape, t polyfill.Target) string {
+	switch polyfill.CacheLifetime.Version(shape, t) {
+	case polyfill.CacheRetention24h:
+		return "cache_24h"
+	case polyfill.CacheOptions:
+		return "cache_options"
+	}
+	return noRules
 }
 
 // messagesRules is chatRules for Messages, where only a system message in place differs from how the shape is defined.
@@ -403,11 +429,13 @@ func writeRecordings(t *testing.T, histories []history, recordings map[string]re
 		text string
 	}
 	uses := map[string][]use{}
-	add := func(shape string, into *answer, got answer, s *sender, upstream string) {
-		rules := noRules
+	add := func(shape string, into *answer, target polyfill.Target, s *sender, upstream string) {
+		got, rules := rulesOf(target), noRules
 		switch shape {
 		case "openai":
 			rules = got.chatRules
+		case "openai_responses":
+			rules = responsesRules(target)
 		case "anthropic":
 			rules = got.messagesRules
 		}
@@ -426,8 +454,8 @@ func writeRecordings(t *testing.T, histories []history, recordings map[string]re
 	for _, rec := range recordings {
 		for i := range rec.records {
 			r := &rec.records[i]
-			add(r.shape, &r.byName, rulesOf(nameTarget(r.binding)), nameClient(t, r.binding), r.upstream)
-			add(r.shape, &r.byURL, rulesOf(urlTarget(r.binding)), urlClient(t, r.binding), r.upstream)
+			add(r.shape, &r.byName, nameTarget(r.binding), nameClient(t, r.binding), r.upstream)
+			add(r.shape, &r.byURL, urlTarget(r.binding), urlClient(t, r.binding), r.upstream)
 		}
 	}
 

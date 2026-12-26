@@ -42,6 +42,7 @@ import (
 	"github.com/wyolet/relay/app/settle"
 	"github.com/wyolet/relay/pkg/catalogkind/pricing"
 	"github.com/wyolet/relay/pkg/contentcoding"
+	"github.com/wyolet/relay/pkg/httpheader"
 	"github.com/wyolet/relay/pkg/lifecycle"
 	"github.com/wyolet/relay/pkg/metrics"
 	pkgratelimit "github.com/wyolet/relay/pkg/ratelimit"
@@ -344,7 +345,7 @@ func (p *Pipeline) runPostFlight(req *Request, res limits.Reservation, body []by
 	if res == nil {
 		return
 	}
-	u := limits.Usage{Tokens: tokens, CostNanos: costNanos(req.Pricing, req.Lifecycle, tokens)}
+	u := limits.Usage{Tokens: lifecycle.LimitTokens(req.Extractor, tokens), CostNanos: costNanos(req.Pricing, req.Lifecycle, tokens)}
 	if bs, ok := res.(limits.BatchSettler); ok && p.Settles != nil {
 		b := p.Settles.NewBatch()
 		p.Settles.Settle(ctx, b, bs.PrepareSettle(b, u))
@@ -379,7 +380,7 @@ func (p *Pipeline) fireFailure(req *Request, runErr error) {
 		return
 	}
 	kind, status := classifyFailure(runErr)
-	ev := &lifecycle.PostFlightEvent{Status: status, ErrorKind: kind, ErrorMessage: runErr.Error()}
+	ev := &lifecycle.PostFlightEvent{Status: status, ErrorKind: kind, ErrorMessage: httpheader.UnquotedError(runErr)}
 	var refused *limits.Refused
 	if errors.As(runErr, &refused) {
 		// Recorded as the caller was answered; the internal error names counter keys.

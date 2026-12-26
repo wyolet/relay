@@ -10,7 +10,6 @@ import (
 	"github.com/ClickHouse/clickhouse-go/v2"
 	"github.com/wyolet/relay/pkg/chttl"
 	"github.com/wyolet/relay/pkg/usage"
-	"github.com/wyolet/relay/pkg/usage/internal/querysql"
 	"github.com/wyolet/relay/pkg/wal"
 	sdkusage "github.com/wyolet/relay/sdk/usage"
 )
@@ -104,7 +103,12 @@ var createTableSQL = `CREATE TABLE IF NOT EXISTS usage_events (
     account_id               String,
     refusal                  LowCardinality(String),
     lane_account_id          String,
-    via_account_id           String
+    via_account_id           String,
+    session_id               String,
+    response_id              String,
+    last_message_id          String,
+    seq                      Int64 DEFAULT -1,
+    request_shape            LowCardinality(String)
 ) ENGINE = MergeTree
 PARTITION BY toYYYYMMDD(ts)
 ORDER BY (ts, model_id, policy_id)`
@@ -127,6 +131,7 @@ var insertColumns = []string{
 	"relay_key",
 	"pool_id", "account_id",
 	"refusal", "lane_account_id", "via_account_id",
+	"session_id", "response_id", "last_message_id", "seq", "request_shape",
 }
 
 var insertSQL = "INSERT INTO " + chTable + " (" + strings.Join(insertColumns, ", ") + ")"
@@ -159,6 +164,12 @@ var alterTableSQL = []string{
 	`ALTER TABLE usage_events ADD COLUMN IF NOT EXISTS refusal LowCardinality(String)`,
 	`ALTER TABLE usage_events ADD COLUMN IF NOT EXISTS lane_account_id String`,
 	`ALTER TABLE usage_events ADD COLUMN IF NOT EXISTS via_account_id String`,
+	`ALTER TABLE usage_events ADD COLUMN IF NOT EXISTS session_id String`,
+	`ALTER TABLE usage_events ADD COLUMN IF NOT EXISTS response_id String`,
+	`ALTER TABLE usage_events ADD COLUMN IF NOT EXISTS last_message_id String`,
+	// Sentinel -1 = not sent, as for cost_nanos: a sent 0 stays 0.
+	`ALTER TABLE usage_events ADD COLUMN IF NOT EXISTS seq Int64 DEFAULT -1`,
+	`ALTER TABLE usage_events ADD COLUMN IF NOT EXISTS request_shape LowCardinality(String)`,
 	// Scoped reads (one project's events, one team's, one key's) filter on
 	// columns the ORDER BY does not lead with, so without a skip index every
 	// partition in the window is read.
@@ -166,6 +177,8 @@ var alterTableSQL = []string{
 	`ALTER TABLE usage_events ADD INDEX IF NOT EXISTS idx_team_id team_id TYPE bloom_filter GRANULARITY 4`,
 	`ALTER TABLE usage_events ADD INDEX IF NOT EXISTS idx_relay_key_hash relay_key_hash TYPE bloom_filter GRANULARITY 4`,
 	`ALTER TABLE usage_events ADD INDEX IF NOT EXISTS idx_lane_account_id lane_account_id TYPE bloom_filter GRANULARITY 4`,
+	`ALTER TABLE usage_events ADD INDEX IF NOT EXISTS idx_session_id session_id TYPE bloom_filter GRANULARITY 4`,
+	`ALTER TABLE usage_events ADD INDEX IF NOT EXISTS idx_response_id response_id TYPE bloom_filter GRANULARITY 4`,
 }
 
 // ensureSchema creates the table if absent, then verifies its columns match
@@ -176,6 +189,10 @@ var alterTableSQL = []string{
 func ensureSchema(ctx context.Context, conn clickhouse.Conn, retentionDays int) error {
 	if err := conn.Exec(ctx, createTableSQL); err != nil {
 		return fmt.Errorf("usage/clickhouse: create table: %w", err)
+	}
+
+	if err := conn.Exec(ctx, createSessionsTableSQL); err != nil {
+		return fmt.Errorf("usage/clickhouse: create sessions table: %w", err)
 	}
 
 	for _, stmt := range alterTableSQL {
@@ -227,6 +244,10 @@ type Sink struct {
 	native chan *nativeInserter
 	wal    *wal.Writer[usage.Event]
 	log    *slog.Logger
+
+	retentionDays int
+	stopPrune     context.CancelFunc
+	pruneDone     chan struct{}
 }
 
 // New opens a ClickHouse connection, ensures the schema exists, constructs
@@ -277,8 +298,10 @@ func (b *Builder) Build(cfg Config) (*Sink, error) {
 	}
 
 	s := &Sink{
-		conn: conn,
-		log:  slog.Default(),
+		conn:          conn,
+		log:           slog.Default(),
+		retentionDays: cfg.RetentionDays,
+		pruneDone:     make(chan struct{}),
 	}
 	if opts.Protocol == clickhouse.Native {
 		var database string
@@ -298,6 +321,9 @@ func (b *Builder) Build(cfg Config) (*Sink, error) {
 		return nil, err
 	}
 
+	pruneCtx, stopPrune := context.WithCancel(context.Background())
+	s.stopPrune = stopPrune
+	go s.pruneLoop(pruneCtx)
 	return s, nil
 }
 
@@ -314,6 +340,8 @@ func (s *Sink) WriteBatch(evs []usage.Event) error {
 
 // Close flushes the WAL and closes the ClickHouse connection.
 func (s *Sink) Close() error {
+	s.stopPrune()
+	<-s.pruneDone
 	if err := s.wal.Close(); err != nil {
 		s.log.Warn("usage/clickhouse: wal close", "err", err)
 	}
@@ -339,6 +367,10 @@ func (s *Sink) insertBatch(events []usage.Event) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
+	// Sessions first: a failure on either side has the whole segment sent again, and only the entries can be written twice without a trace.
+	if err := s.insertSessions(ctx, usage.SessionEntries(events)); err != nil {
+		return err
+	}
 	if s.native != nil {
 		n := <-s.native
 		defer func() { s.native <- n }()
@@ -396,6 +428,10 @@ func insertValues(ev usage.Event) []any {
 	if costBreakdown == nil {
 		costBreakdown = map[string]int64{}
 	}
+	seq := int64(-1)
+	if ev.Seq != nil {
+		seq = *ev.Seq
+	}
 
 	return []any{
 		ev.RequestID,
@@ -442,6 +478,11 @@ func insertValues(ev usage.Event) []any {
 		ev.Refusal,
 		ev.LaneAccountID,
 		ev.ViaAccountID,
+		ev.SessionID,
+		ev.ResponseID,
+		ev.LastMessageID,
+		seq,
+		ev.RequestShape,
 	}
 }
 
@@ -455,11 +496,11 @@ func (s *Sink) Events(ctx context.Context, q usage.EventQuery) ([]usage.Event, e
 		limit = usage.MaxEventLimit
 	}
 
-	where, args := querysql.ClickHouse.Events(q)
+	where, args := chQuery.Events(q)
 
 	sql := fmt.Sprintf(
-		"SELECT request_id, source, ts, status, duration_ms, streamed, finish_reason, attempts, error_kind, error_message, upstream_start, upstream_response_start, upstream_response_end, relay_key_hash, policy_id, model_id, requested_model, host_id, host_key_id, tokens, extras, tags, model, host, policy, provider, cost_nanos, cost_breakdown, pricing, project_id, project, team_id, team, principal_kind, principal_id, principal, credential_kind, credential_id, relay_key, pool_id, account_id, refusal, lane_account_id, via_account_id FROM %s%s ORDER BY ts DESC, request_id DESC LIMIT %d",
-		chTable, where, limit,
+		"SELECT request_id, source, ts, status, duration_ms, streamed, finish_reason, attempts, error_kind, error_message, upstream_start, upstream_response_start, upstream_response_end, relay_key_hash, policy_id, model_id, requested_model, host_id, host_key_id, tokens, extras, tags, model, host, policy, provider, cost_nanos, cost_breakdown, pricing, project_id, project, team_id, team, principal_kind, principal_id, principal, credential_kind, credential_id, relay_key, pool_id, account_id, refusal, lane_account_id, via_account_id, session_id, response_id, last_message_id, seq, request_shape FROM %s%s ORDER BY %s LIMIT %d",
+		chTable, where, chQuery.EventOrder(q), limit,
 	)
 
 	rows, err := s.conn.Query(ctx, sql, args...)
@@ -483,6 +524,7 @@ func (s *Sink) Events(ctx context.Context, q usage.EventQuery) ([]usage.Event, e
 			tags        map[string]string
 			costNanos   int64
 			costBkdn    map[string]int64
+			seq         int64
 		)
 		if err := rows.Scan(
 			&ev.RequestID,
@@ -529,6 +571,11 @@ func (s *Sink) Events(ctx context.Context, q usage.EventQuery) ([]usage.Event, e
 			&ev.Refusal,
 			&ev.LaneAccountID,
 			&ev.ViaAccountID,
+			&ev.SessionID,
+			&ev.ResponseID,
+			&ev.LastMessageID,
+			&seq,
+			&ev.RequestShape,
 		); err != nil {
 			return nil, fmt.Errorf("usage/clickhouse: scan event: %w", err)
 		}
@@ -552,6 +599,9 @@ func (s *Sink) Events(ctx context.Context, q usage.EventQuery) ([]usage.Event, e
 			if len(costBkdn) > 0 {
 				ev.CostBreakdown = costBkdn
 			}
+		}
+		if seq >= 0 {
+			ev.Seq = &seq
 		}
 		events = append(events, ev)
 	}

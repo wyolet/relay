@@ -149,6 +149,10 @@ func TestCodex_SessionKey(t *testing.T) {
 	if got := keyer.SessionKey(h); got != "01a0c1d8-3348-7993-ad4c-a8d342ba89c8" {
 		t.Errorf("SessionKey = %q", got)
 	}
+	h.Set("Thread-Id", "01a0c1d8-0000-7993-ad4c-a8d342ba89c8")
+	if got := keyer.SessionKey(h); got != "01a0c1d8-3348-7993-ad4c-a8d342ba89c8" {
+		t.Errorf("a subagent's SessionKey = %q, want the session's", got)
+	}
 }
 
 // TestCodex_AgainstRecordedRequests pins the profile to what the real client

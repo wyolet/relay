@@ -1,12 +1,14 @@
 package proxy
 
 import (
+	"bufio"
 	"bytes"
 	"compress/gzip"
 	"context"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -121,6 +123,41 @@ func TestRun_NoUpstreamAuth(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("no failure event")
+	}
+}
+
+// net/http quotes an answer it cannot parse in its error; the recorded message leaves the quote out.
+func TestRun_UnparsableAnswerIsNotQuotedInTheRecord(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	go func() {
+		conn, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		_, _ = http.ReadRequest(bufio.NewReader(conn))
+		_, _ = io.WriteString(conn, "{\"error\":\"MARKER-7f3a\"}\r\n\r\n")
+	}()
+
+	messages := make(chan string, 1)
+	reg := lifecycle.New()
+	reg.RegisterHook(lifecycle.HookFunc{HookName: "test", Fn: func(_ *lifecycle.Context, ev *lifecycle.PostFlightEvent) (any, error) {
+		messages <- ev.ErrorMessage
+		return nil, nil
+	}})
+	_, err = New(nil, reg, nil).Run(t.Context(), &Request{
+		Method: http.MethodPost, Path: "/v1/x", Body: strings.NewReader(`{}`), ContentLength: 2, HostBaseURL: "http://" + ln.Addr().String(), UpstreamAuth: "Bearer k",
+		Lifecycle: lifecycle.NewContext("req", "proxy", time.Now()),
+	})
+	if err == nil || !strings.Contains(err.Error(), "MARKER-7f3a") {
+		t.Fatalf("Run = %v, want net/http's error quoting the answer", err)
+	}
+	if msg := <-messages; strings.Contains(msg, "MARKER-7f3a") || !strings.HasSuffix(msg, "malformed HTTP response") {
+		t.Errorf("recorded message %q, want the cause without the answer", msg)
 	}
 }
 

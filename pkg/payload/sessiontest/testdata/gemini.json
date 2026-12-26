@@ -1,0 +1,244 @@
+{
+ "shape": "gemini",
+ "turns": [
+  {
+   "request": {
+    "systemInstruction": {
+     "parts": [
+      {
+       "text": "You are a coding agent."
+      }
+     ]
+    },
+    "tools": [
+     {
+      "functionDeclarations": [
+       {
+        "name": "read",
+        "description": "Read a file.",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "path": {
+           "type": "string"
+          }
+         }
+        }
+       }
+      ]
+     }
+    ],
+    "generationConfig": {
+     "thinkingConfig": {
+      "includeThoughts": true
+     }
+    },
+    "contents": [
+     {
+      "role": "user",
+      "parts": [
+       {
+        "text": "Fix the login redirect."
+       }
+      ]
+     }
+    ]
+   },
+   "stream": "data: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"The handler decides.\",\"thought\":true}]},\"index\":0}],\"usageMetadata\":{\"promptTokenCount\":900,\"candidatesTokenCount\":30,\"totalTokenCount\":930},\"modelVersion\":\"test-model\",\"responseId\":\"g1\"}\r\n\r\ndata: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"Let me look\"}]},\"index\":0}],\"usageMetadata\":{\"promptTokenCount\":900,\"candidatesTokenCount\":30,\"totalTokenCount\":930},\"modelVersion\":\"test-model\",\"responseId\":\"g1\"}\r\n\r\ndata: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\" at it.\"}]},\"index\":0}],\"usageMetadata\":{\"promptTokenCount\":900,\"candidatesTokenCount\":30,\"totalTokenCount\":930},\"modelVersion\":\"test-model\",\"responseId\":\"g1\"}\r\n\r\ndata: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{\"functionCall\":{\"name\":\"read\",\"args\":{\"path\":\"login.go\"}},\"thoughtSignature\":\"c2lnbmVk\"}]},\"finishReason\":\"STOP\",\"index\":0}],\"usageMetadata\":{\"promptTokenCount\":900,\"candidatesTokenCount\":30,\"totalTokenCount\":930},\"modelVersion\":\"test-model\",\"responseId\":\"g1\"}\r\n\r\n",
+   "new": [
+    0
+   ],
+   "new_after_gap": [
+    0
+   ]
+  },
+  {
+   "request": {
+    "systemInstruction": {
+     "parts": [
+      {
+       "text": "You are a coding agent."
+      }
+     ]
+    },
+    "tools": [
+     {
+      "functionDeclarations": [
+       {
+        "name": "read",
+        "description": "Read a file.",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "path": {
+           "type": "string"
+          }
+         }
+        }
+       }
+      ]
+     }
+    ],
+    "generationConfig": {
+     "thinkingConfig": {
+      "includeThoughts": true
+     }
+    },
+    "contents": [
+     {
+      "role": "user",
+      "parts": [
+       {
+        "text": "Fix the login redirect."
+       }
+      ]
+     },
+     {
+      "role": "model",
+      "parts": [
+       {
+        "text": "The handler decides.",
+        "thought": true
+       },
+       {
+        "text": "Let me look at it."
+       },
+       {
+        "functionCall": {
+         "name": "read",
+         "args": {
+          "path": "login.go"
+         }
+        },
+        "thoughtSignature": "c2lnbmVk"
+       }
+      ]
+     },
+     {
+      "role": "user",
+      "parts": [
+       {
+        "functionResponse": {
+         "name": "read",
+         "response": {
+          "output": "func login() {}"
+         }
+        }
+       }
+      ]
+     }
+    ]
+   },
+   "stream": "data: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"It sent people to /home. \"}]},\"index\":0}],\"usageMetadata\":{\"promptTokenCount\":900,\"candidatesTokenCount\":30,\"totalTokenCount\":930},\"modelVersion\":\"test-model\",\"responseId\":\"g2\"}\r\n\r\ndata: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"Shall I keep the query?\"}]},\"finishReason\":\"STOP\",\"index\":0}],\"usageMetadata\":{\"promptTokenCount\":900,\"candidatesTokenCount\":30,\"totalTokenCount\":930},\"modelVersion\":\"test-model\",\"responseId\":\"g2\"}\r\n\r\n",
+   "new": [
+    2
+   ],
+   "new_after_gap": [
+    2
+   ]
+  },
+  {
+   "request": {
+    "systemInstruction": {
+     "parts": [
+      {
+       "text": "You are a coding agent."
+      }
+     ]
+    },
+    "tools": [
+     {
+      "functionDeclarations": [
+       {
+        "name": "read",
+        "description": "Read a file.",
+        "parameters": {
+         "type": "object",
+         "properties": {
+          "path": {
+           "type": "string"
+          }
+         }
+        }
+       }
+      ]
+     }
+    ],
+    "generationConfig": {
+     "thinkingConfig": {
+      "includeThoughts": true
+     }
+    },
+    "contents": [
+     {
+      "role": "user",
+      "parts": [
+       {
+        "text": "Fix the login redirect."
+       }
+      ]
+     },
+     {
+      "role": "model",
+      "parts": [
+       {
+        "text": "The handler decides.",
+        "thought": true
+       },
+       {
+        "text": "Let me look at it."
+       },
+       {
+        "functionCall": {
+         "name": "read",
+         "args": {
+          "path": "login.go"
+         }
+        },
+        "thoughtSignature": "c2lnbmVk"
+       }
+      ]
+     },
+     {
+      "role": "user",
+      "parts": [
+       {
+        "functionResponse": {
+         "name": "read",
+         "response": {
+          "output": "func login() {}"
+         }
+        }
+       }
+      ]
+     },
+     {
+      "role": "model",
+      "parts": [
+       {
+        "text": "It sent people to /home. Shall I keep the query?"
+       }
+      ]
+     },
+     {
+      "role": "user",
+      "parts": [
+       {
+        "text": "yes"
+       }
+      ]
+     }
+    ]
+   },
+   "stream": "data: {\"candidates\":[{\"content\":{\"role\":\"model\",\"parts\":[{\"text\":\"Kept.\"}]},\"finishReason\":\"STOP\",\"index\":0}],\"usageMetadata\":{\"promptTokenCount\":900,\"candidatesTokenCount\":30,\"totalTokenCount\":930},\"modelVersion\":\"test-model\",\"responseId\":\"g3\"}\r\n\r\n",
+   "new": [
+    4
+   ],
+   "new_after_gap": [
+    2,
+    3,
+    4
+   ]
+  }
+ ]
+}

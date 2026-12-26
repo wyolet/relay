@@ -1,0 +1,16 @@
+{
+  "id": "chatcmpl-write",
+  "object": "chat.completion",
+  "created": 1783670400,
+  "model": "gpt-5.6-sol",
+  "choices": [
+    {"index": 0, "message": {"role": "assistant", "content": "Twenty days a year."}, "finish_reason": "stop"}
+  ],
+  "usage": {
+    "prompt_tokens": 12000,
+    "completion_tokens": 100,
+    "total_tokens": 12100,
+    "prompt_tokens_details": {"cached_tokens": 4000, "cache_write_tokens": 7000, "audio_tokens": 0},
+    "completion_tokens_details": {"reasoning_tokens": 0}
+  }
+}

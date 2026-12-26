@@ -3,10 +3,12 @@ package adapterspecs
 import (
 	"os"
 	"testing"
+	"time"
 
 	"github.com/wyolet/relay/app/adapter"
 	"github.com/wyolet/relay/pkg/adapters"
 	"github.com/wyolet/relay/pkg/catalogkind/pricing"
+	"github.com/wyolet/relay/pkg/lifecycle"
 	sdkcatalog "github.com/wyolet/relay/sdk/catalog"
 )
 
@@ -70,6 +72,36 @@ func TestCostNanos_AnthropicCacheWrite1hBody(t *testing.T) {
 			usd, ok := sdkcatalog.Binding{Pricing: catalogRates(sheet)}.Cost(tokens)
 			if diff := usd*1e9 - float64(tc.want); !ok || diff > 1e-3 || diff < -1e-3 {
 				t.Fatalf("SDK Cost = %.9f USD ok = %v, want %d nanos", usd, ok, tc.want)
+			}
+		})
+	}
+}
+
+// OpenAI counts the tokens written to the cache inside its prompt total, so a limit on input keeps counting them; Anthropic reports them beside its input.
+func TestLimitTokens_CacheWrites(t *testing.T) {
+	const recorded = "../../sdk/adapters/testdata/openai/"
+	registry := adapter.NewRegistry(Specs()...)
+	for _, tc := range []struct {
+		shape     adapters.Name
+		file      string
+		wantInput int64
+	}{
+		// 12,000 prompt tokens less the 4,000 read from the cache.
+		{adapters.OpenAI, recorded + "chat-cache-write/response.json", 8000},
+		{adapters.OpenAI, recorded + "chat-cache-write/stream.sse", 8000},
+		{adapters.OpenAIResponses, recorded + "responses-cache-write/response.json", 8000},
+		{adapters.OpenAIResponses, recorded + "responses-cache-write/stream.sse", 8000},
+		{adapters.Anthropic, "testdata/anthropic-cache-write-1h.json", 1000},
+	} {
+		t.Run(string(tc.shape)+" "+tc.file, func(t *testing.T) {
+			body, err := os.ReadFile(tc.file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			a := registry.Spec(tc.shape).PipelineAdapter()
+			tokens := lifecycle.ChargedTokens(lifecycle.NewContext("req", "pipeline", time.Now()), a, body)
+			if got := lifecycle.LimitTokens(a, tokens)["input"]; got != tc.wantInput {
+				t.Fatalf("input charged to limits = %d, want %d (tokens %v)", got, tc.wantInput, tokens)
 			}
 		})
 	}

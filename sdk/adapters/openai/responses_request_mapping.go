@@ -226,6 +226,7 @@ func canonicalToResponsesRequest(req *v1.Request) (*ResponsesRequest, error) {
 		}
 	}
 
+	// canonical: SessionConfig dropped — it names the session in relay's records and never reaches a provider.
 	rreq := &ResponsesRequest{
 		Model:        model,
 		Instructions: instructions,
@@ -235,7 +236,6 @@ func canonicalToResponsesRequest(req *v1.Request) (*ResponsesRequest, error) {
 
 	if req.CacheConfig != nil {
 		rreq.PromptCacheKey = req.CacheConfig.Key
-		rreq.PromptCacheRetention = openaiCacheRetention(req.CacheConfig)
 		// canonical: CacheConfig.Instructions/Tools/History dropped — OpenAI
 		// caches prefixes automatically; the breakpoint flags have no wire form.
 	}
