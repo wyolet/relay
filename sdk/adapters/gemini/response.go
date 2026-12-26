@@ -248,7 +248,7 @@ func canonicalFinishReasonToGemini(status v1.Status, reason v1.FinishReason, inc
 		return "OTHER"
 	}
 	switch reason {
-	case v1.FinishReasonStop:
+	case v1.FinishReasonStop, v1.FinishReasonWaiting:
 		return "STOP"
 	case v1.FinishReasonLength:
 		return "MAX_TOKENS"

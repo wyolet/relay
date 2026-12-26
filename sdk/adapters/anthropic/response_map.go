@@ -99,7 +99,7 @@ func canonicalFinishReasonToAnthropic(status v1.Status, reason v1.FinishReason, 
 
 func canonicalFinishReasonToAnthropicStr(reason v1.FinishReason) string {
 	switch reason {
-	case v1.FinishReasonStop:
+	case v1.FinishReasonStop, v1.FinishReasonWaiting:
 		return "end_turn"
 	case v1.FinishReasonLength:
 		return "max_tokens"

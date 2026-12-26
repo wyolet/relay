@@ -194,6 +194,7 @@ func TestInjectRelayUsage(t *testing.T) {
 	for name, tc := range map[string]struct{ frame, want string }{
 		"terminal event":        {"event: generation.completed\ndata: {\"id\":\"g1\"}", "event: generation.completed\ndata: {\"id\":\"g1\"," + usage + "}"},
 		"lines after the data":  {"data: {\"id\":\"g1\"}\nid: 7", "data: {\"id\":\"g1\"," + usage + "}\nid: 7"},
+		"after another event":   {"event: item.completed\ndata: {\"index\":0}\n\nevent: generation.completed\ndata: {\"id\":\"g1\"}", "event: item.completed\ndata: {\"index\":0}\n\nevent: generation.completed\ndata: {\"id\":\"g1\"," + usage + "}"},
 		"no data line":          {": keepalive", ": keepalive"},
 		"data is not an object": {"data: [DONE]", "data: [DONE]"},
 	} {

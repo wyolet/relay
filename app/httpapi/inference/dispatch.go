@@ -396,6 +396,7 @@ func prepareCanonical(ctx context.Context, d Deps, w http.ResponseWriter, in Dis
 	}
 
 	req.Body = wireBody
+	req.Canonical = canonReq
 	req.HopBody = bodies.forHops(req.HopBody, req.Hops, rules)
 	return canonReq
 }
@@ -722,24 +723,24 @@ func setRelayUsage(d Deps, r *http.Request, status int, raw []byte, canResp *v1.
 	}
 }
 
-// injectRelayUsageSSE splices relay_usage into the JSON of an SSE frame's
-// `data:` line (the canonical generation.completed terminal event). No-op
-// when the frame has no JSON-object data line.
-func injectRelayUsageSSE(frame []byte, ru *v1.RelayUsage) []byte {
+// injectRelayUsageSSE splices relay_usage into the last event of frames, the
+// canonical generation.completed: one upstream frame can end an item and the
+// generation at once. No-op when that event has no JSON-object data line.
+func injectRelayUsageSSE(frames []byte, ru *v1.RelayUsage) []byte {
 	const marker = "data: "
-	idx := bytes.Index(frame, []byte(marker))
-	if idx < 0 {
-		return frame
+	idx := bytes.LastIndex(frames, []byte("\n"+marker)) + 1
+	if idx == 0 && !bytes.HasPrefix(frames, []byte(marker)) {
+		return frames
 	}
 	start := idx + len(marker)
-	dataJSON := frame[start:]
+	dataJSON := frames[start:]
 	var tail []byte
 	if nl := bytes.IndexByte(dataJSON, '\n'); nl >= 0 {
 		dataJSON, tail = dataJSON[:nl], dataJSON[nl:]
 	}
 	spliced := injectRelayUsage(dataJSON, ru)
 	out := make([]byte, 0, start+len(spliced)+len(tail))
-	out = append(out, frame[:start]...)
+	out = append(out, frames[:start]...)
 	out = append(out, spliced...)
 	out = append(out, tail...)
 	return out

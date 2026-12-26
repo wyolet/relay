@@ -36,7 +36,7 @@ func (c *Client) Generate(ctx context.Context, req *v1.Request) (*Response, erro
 		rep.failed(resp.status, nil)
 		return nil, c.refusal(resp, body)
 	}
-	wire, err := c.translator.ParseResponse(body)
+	wire, err := v1.TranslatorFor(c.translator, req).ParseResponse(body)
 	if err != nil {
 		rep.failed(resp.status, err)
 		return nil, err
@@ -71,7 +71,7 @@ func (c *Client) GenerateStream(ctx context.Context, req *v1.Request) (*Stream, 
 	return c.wrapStream(&Stream{
 		body:     resp.body,
 		sc:       sc,
-		toCanon:  c.translator.NewToCanonicalStream(),
+		toCanon:  v1.TranslatorFor(c.translator, req).NewToCanonicalStream(),
 		start:    start,
 		report:   rep,
 		warnings: parseWarnings(resp.warnings),
