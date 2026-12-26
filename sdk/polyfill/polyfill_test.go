@@ -256,6 +256,7 @@ func TestChoose(t *testing.T) {
 		{"not offered, a version it does not have", ReasoningField, ChatCompletions, "deepseek", "maybe", ReasoningContentAlways, "cannot choose"},
 		{"not offered, no value", ReasoningField, ChatCompletions, "deepseek", "", ReasoningContentAlways, ""},
 		{"not offered, auto", ReasoningField, ChatCompletions, "deepseek", "auto", ReasoningContentAlways, ""},
+		{"system_message is not offered", SystemMessage, ChatCompletions, "mistral", SystemInPlace, SystemAsUser, "cannot choose"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got, err := tc.p.Choose(tc.shape, Target{Host: tc.host, UpstreamModel: "m"}, tc.asked)
