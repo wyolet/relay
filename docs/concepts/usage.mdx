@@ -16,7 +16,7 @@ Events wait in a bounded in-memory queue for the store (`RELAY_USAGE_QUEUE_SIZE`
 | `ts`, `duration_ms` | Request start, and total time until the response body closed. |
 | `status`, `error_kind`, `error_message` | The HTTP status the caller received: the provider's, or Relay's own when Relay refused the request. `0` when Relay failed it before any provider answered for another reason. See [Failed requests](#failed-requests). |
 | `refusal` | Set when Relay refused the request itself: `model_not_allowed`, `host_not_reachable` or `no_capacity`. See [Failed requests](#failed-requests). |
-| `streamed`, `finish_reason`, `attempts` | Whether the response streamed, why generation stopped (`stop`, `length`, `tool_calls`, `content_filter`, `refusal`, `other`), and how many upstream tries the request took. |
+| `streamed`, `finish_reason`, `attempts` | Whether the response streamed, why generation stopped (`stop`, `waiting`, `length`, `tool_calls`, `content_filter`, `refusal`, `other`), and how many upstream tries the request took. |
 | `upstream` | `start`, `response_start`, `response_end`: microseconds from request start to the upstream handoff, the first response byte, and the end of the upstream response. Absent when the request never reached a provider. |
 | `reasoning` | `start`, `end`: microseconds from request start to the first and last reasoning frame, on streams that carried reasoning. |
 | `model`, `model_id`, `requested_model`, `provider` | The catalog model the request resolved to, its provider, and the model string as the caller sent it. |

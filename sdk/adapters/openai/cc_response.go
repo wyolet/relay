@@ -103,7 +103,7 @@ func (CCTranslator) SerializeResponse(resp *v1.Response, _ *v1.Request) ([]byte,
 	var finishReason string
 
 	switch resp.FinishReason {
-	case v1.FinishReasonStop:
+	case v1.FinishReasonStop, v1.FinishReasonWaiting:
 		finishReason = "stop"
 	case v1.FinishReasonLength:
 		finishReason = "length"

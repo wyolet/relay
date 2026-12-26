@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -74,5 +75,51 @@ func TestDirectClient_RefusesABrokenHistoryThatUsesStatuses(t *testing.T) {
 	_, _ = c.Generate(context.Background(), req)
 	if len(sent.bodies) != 1 {
 		t.Errorf("without a status %d requests were sent, want 1", len(sent.bodies))
+	}
+}
+
+// A direct client has no relay to tell it that a call runs, so it works the finish reason out itself, and reports the one it returned.
+func TestDirectClient_FinishReasonTellsThatACallRuns(t *testing.T) {
+	stillRuns, finished := runningCallRequest(), runningCallRequest()
+	stillRuns.Input = stillRuns.Input[:2]
+	for _, tc := range []struct {
+		name string
+		req  *v1.Request
+		want string
+	}{{"call runs", stillRuns, "waiting"}, {"call finished", finished, "stop"}} {
+		for _, stream := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, stream %t", tc.name, stream), func(t *testing.T) {
+				sink := newExportSink(t)
+				e := sink.emitter(t, false)
+				c := reportingClient(t, fakeProvider(t, http.StatusOK).URL, WithTelemetry(e))
+				got := ""
+				if stream {
+					s, err := c.GenerateStream(context.Background(), tc.req)
+					if err != nil {
+						t.Fatal(err)
+					}
+					defer s.Close()
+					events := recvAll(t, s)
+					var last v1.GenerationCompletedEvent
+					if err := json.Unmarshal(events[len(events)-1].Data, &last); err != nil {
+						t.Fatal(err)
+					}
+					got = string(last.FinishReason)
+				} else {
+					resp, err := c.Generate(context.Background(), tc.req)
+					if err != nil {
+						t.Fatal(err)
+					}
+					got = string(resp.FinishReason)
+				}
+				if got != tc.want {
+					t.Errorf("finish_reason = %q, want %q", got, tc.want)
+				}
+				reported := sink.one(t, e)["gen_ai.response.finish_reasons"]
+				if want := `{"values":[{"stringValue":"` + tc.want + `"}]}`; reported != want {
+					t.Errorf("reported finish reasons %s, want %s", reported, want)
+				}
+			})
+		}
 	}
 }

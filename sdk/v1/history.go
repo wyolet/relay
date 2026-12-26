@@ -17,6 +17,9 @@ type RunningCall struct {
 
 // RunningCalls returns the calls of history that are running, in the order they were made. A call without an output is not one of them; CheckHistory reports it. When two calls share an id, the later one replaces the earlier.
 func RunningCalls(history []Item) []RunningCall {
+	if !slices.ContainsFunc(history, reportsRunning) {
+		return nil
+	}
 	var made []*RunningCall
 	byID := map[string]*RunningCall{}
 	for _, it := range history {
@@ -41,6 +44,11 @@ func RunningCalls(history []Item) []RunningCall {
 		}
 	}
 	return running
+}
+
+func reportsRunning(it Item) bool {
+	out, ok := it.(*FunctionCallOutput)
+	return ok && out.Status == StatusInProgress
 }
 
 // HistoryRule is a rule a history of calls and outputs must follow, named after the way it is broken.
