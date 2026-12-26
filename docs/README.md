@@ -15,3 +15,4 @@ Opens at `http://localhost:3000`.
 ## Deployment
 
 Hosted by Mintlify. Point the Mintlify project at this repo with the content directory set to `docs/`. Edits merged to the default branch publish automatically.
+
