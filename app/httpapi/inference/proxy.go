@@ -216,7 +216,7 @@ func handleProxy(d Deps, w http.ResponseWriter, r *http.Request, adapterKind ada
 		"inbound_path", r.URL.Path,
 		"upstream_path", upstreamPath,
 	)
-	fwdCtx, cancelFwd := context.WithCancel(ctx)
+	fwdCtx, cancelFwd := forwardContext(ctx, reqBody)
 	defer cancelFwd()
 	watch := watchForward(reqBody, d.ProxyBodyIdle, cancelFwd)
 	defer watch.stop()

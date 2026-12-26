@@ -1,0 +1,85 @@
+=== POST /claude-code/v1/messages?beta=true
+Accept: application/json
+Authorization: Bearer dummy
+Content-Type: application/json
+User-Agent: claude-cli/2.1.358 (external, sdk-cli)
+X-Claude-Code-Session-Id: 3fa98182-02ae-4845-bf99-819a75123141
+X-Stainless-Arch: <redacted>
+X-Stainless-Lang: js
+X-Stainless-OS: <redacted>
+X-Stainless-Package-Version: 0.128.0
+X-Stainless-Retry-Count: 0
+X-Stainless-Runtime: node
+X-Stainless-Runtime-Version: v26.12.1
+X-Stainless-Timeout: 600
+anthropic-beta: claude-code-20250219,interleaved-thinking-2025-05-14,context-management-2025-06-27,per-turn-control-2026-07-01,mid-conversation-tool-changes-2026-07-01,thinking-token-count-2026-05-13,advanced-tool-use-2025-11-20,effort-2025-11-24
+anthropic-dangerous-direct-browser-access: true
+anthropic-version: 2023-06-01
+x-app: cli
+x-claude-1p-request-class: main
+x-claude-code-prompt-id: 84c2118f-d681-4c65-a79b-335278a6a199
+x-claude-code-request-class: main
+Connection: keep-alive
+Host: <redacted>
+Accept-Encoding: gzip, deflate, br, zstd
+Content-Length: 48555
+--- body (48555 bytes)  [omitted]
+
+=== POST /claude-code/v1/messages?beta=true
+Accept: application/json
+Authorization: Bearer dummy
+Content-Type: application/json
+User-Agent: claude-cli/2.1.358 (external, sdk-cli)
+X-Claude-Code-Session-Id: 3fa98182-02ae-4845-bf99-819a75123141
+X-Stainless-Arch: <redacted>
+X-Stainless-Lang: js
+X-Stainless-OS: <redacted>
+X-Stainless-Package-Version: 0.128.0
+X-Stainless-Retry-Count: 0
+X-Stainless-Runtime: node
+X-Stainless-Runtime-Version: v26.12.1
+X-Stainless-Timeout: 600
+anthropic-beta: claude-code-20250219,interleaved-thinking-2025-05-14,context-management-2025-06-27,per-turn-control-2026-07-01,mid-conversation-tool-changes-2026-07-01,thinking-token-count-2026-05-13,advanced-tool-use-2025-11-20,effort-2025-11-24
+anthropic-dangerous-direct-browser-access: true
+anthropic-version: 2023-06-01
+x-app: cli
+x-claude-1p-request-class: blocking-subagent
+x-claude-code-agent-id: aed17870413aa3b7d
+x-claude-code-agent-type: general-purpose
+x-claude-code-prompt-id: 84c2118f-d681-4c65-a79b-335278a6a199
+x-claude-code-request-class: subagent
+Connection: keep-alive
+Host: <redacted>
+Accept-Encoding: gzip, deflate, br, zstd
+Content-Length: 28755
+--- body (28755 bytes)  [omitted]
+
+=== POST /claude-code/v1/messages?beta=true
+Accept: application/json
+Authorization: Bearer dummy
+Content-Type: application/json
+User-Agent: claude-cli/2.1.358 (external, sdk-cli)
+X-Claude-Code-Session-Id: 3fa98182-02ae-4845-bf99-819a75123141
+X-Stainless-Arch: <redacted>
+X-Stainless-Lang: js
+X-Stainless-OS: <redacted>
+X-Stainless-Package-Version: 0.128.0
+X-Stainless-Retry-Count: 0
+X-Stainless-Runtime: node
+X-Stainless-Runtime-Version: v26.12.1
+X-Stainless-Timeout: 600
+anthropic-beta: claude-code-20250219,interleaved-thinking-2025-05-14,context-management-2025-06-27,per-turn-control-2026-07-01,mid-conversation-tool-changes-2026-07-01,thinking-token-count-2026-05-13,advanced-tool-use-2025-11-20,effort-2025-11-24
+anthropic-dangerous-direct-browser-access: true
+anthropic-version: 2023-06-01
+x-app: cli
+x-claude-1p-request-class: blocking-subagent
+x-claude-code-agent-id: ad9e43aea2d92e95d
+x-claude-code-agent-type: general-purpose
+x-claude-code-parent-agent-id: aed17870413aa3b7d
+x-claude-code-prompt-id: 84c2118f-d681-4c65-a79b-335278a6a199
+x-claude-code-request-class: subagent
+Connection: keep-alive
+Host: <redacted>
+Accept-Encoding: gzip, deflate, br, zstd
+Content-Length: 33269
+--- body (33269 bytes)  [omitted]

@@ -22,6 +22,28 @@ func TestContractRedis(t *testing.T) {
 	})
 }
 
+func TestRedisExpireExtendsDeadline(t *testing.T) {
+	cfg := kvtest.Config(t)
+	s := kvtest.Connect(t, cfg)
+	ctx := context.Background()
+
+	if err := s.Set(ctx, "k", []byte("v"), time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Expire(ctx, "k", 24*time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	rawClient := redis.NewClient(&redis.Options{Addr: cfg.Addr, DB: cfg.DB})
+	t.Cleanup(func() { _ = rawClient.Close() })
+	left, err := rawClient.PTTL(ctx, "k").Result()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if left <= 23*time.Hour || left > 24*time.Hour {
+		t.Fatalf("time left after Expire(24h) = %s", left)
+	}
+}
+
 // ---- RunScript tests ----
 
 func TestRunScriptCacheHit(t *testing.T) {

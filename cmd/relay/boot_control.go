@@ -139,8 +139,10 @@ func startControl(cfg *config.Config, st *storagemod.Storage, cat *appcatalog.Ca
 		// admin CRUD, but shares the process with the data plane's SSE
 		// constraint and gains nothing from a response-duration cap here.
 	}
-	slog.Info("relay control listening", "addr", ctrlSrv.Addr, "users", len(idStore.Users()))
-	_, ch := serve(ctrlSrv, nil)
+	bound, ch := serve(ctrlSrv, nil)
+	if bound != nil {
+		slog.Info("relay control listening", "addr", bound.String(), "users", len(idStore.Users()))
+	}
 	return ctrlSrv, ch
 }
 

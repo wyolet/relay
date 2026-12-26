@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+set -euo pipefail
+for arg; do
+  case $arg in
+    repos/example/repo/pulls/7) answer=pull.json ;;
+    repos/example/repo/pulls/7/reviews) answer=reviews.json ;;
+  esac
+done
+jq -r "${@: -1}" "$ANSWERS/$answer"

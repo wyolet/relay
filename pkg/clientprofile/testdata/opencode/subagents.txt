@@ -1,0 +1,26 @@
+=== POST /opencode/v1/chat/completions
+Authorization: Bearer dummy
+Content-Type: application/json
+User-Agent: opencode/1.17.11 ai-sdk/provider-utils/4.0.23 runtime/bun/1.3.14
+x-session-affinity: ses_d4ccda83cffeyiR2FcyZzAoq5T
+x-session-id: ses_d4ccda83cffeyiR2FcyZzAoq5T
+Connection: keep-alive
+Accept: */*
+Host: <redacted>
+Accept-Encoding: gzip, deflate, br, zstd
+Content-Length: 2459
+--- body (2459 bytes)  [omitted]
+
+=== POST /opencode/v1/chat/completions
+Authorization: Bearer dummy
+Content-Type: application/json
+User-Agent: opencode/1.17.11 ai-sdk/provider-utils/4.0.23 runtime/bun/1.3.14
+x-parent-session-id: ses_d4ccda83cffeyiR2FcyZzAoq5T
+x-session-affinity: ses_d4ccda2bcffesZqqD2hxhJdoCy
+x-session-id: ses_d4ccda2bcffesZqqD2hxhJdoCy
+Connection: keep-alive
+Accept: */*
+Host: <redacted>
+Accept-Encoding: gzip, deflate, br, zstd
+Content-Length: 24146
+--- body (24146 bytes)  [omitted]

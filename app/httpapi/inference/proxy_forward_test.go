@@ -1,13 +1,16 @@
 package inference
 
 import (
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 )
 
-// idleBody is a proxy body none of which has been read from the client.
-func idleBody() *scannedBody { return newScannedBody(&modelScanner{}, nil, -1, nil) }
+// idleBody is a proxy body none of which has been read from the client, who has sent more.
+func idleBody() *scannedBody {
+	return newScannedBody(&modelScanner{}, nil, -1, strings.NewReader("more"))
+}
 
 func awaitWatchExit(t *testing.T, fw *forwardWatch) {
 	t.Helper()

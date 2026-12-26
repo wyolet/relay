@@ -341,7 +341,7 @@ func TestMapProxyErr(t *testing.T) {
 		{"refused body", fmt.Errorf("forward: %w", errTrailingBytes), 400,
 			httpapi.APIErrorBody{Type: "invalid_request_error", Code: "parse_error", Message: "invalid JSON: more than 1024 bytes after the top-level value"}, nil},
 		{"stalled forward", errForwardStalled, 502,
-			httpapi.APIErrorBody{Type: "upstream_error", Code: "upstream_stalled", Message: "the request body stopped moving: the upstream stopped reading it, or the client stopped sending"}, nil},
+			httpapi.APIErrorBody{Type: "upstream_error", Code: "upstream_stalled", Message: "the request body stopped moving: the upstream stopped reading it"}, nil},
 		{"no upstream credential", proxy.ErrNoUpstreamAuth, 400,
 			httpapi.APIErrorBody{Type: "invalid_request_error", Code: "missing_upstream_auth", Message: "proxy mode requires Authorization: Bearer <upstream-key>"}, nil},
 		{"no limiter", proxy.ErrLimiterMissing, 500,

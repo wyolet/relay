@@ -1,0 +1,79 @@
+=== POST /opencode/v1/chat/completions
+Authorization: Bearer dummy
+Content-Type: application/json
+User-Agent: opencode/latest/2.6.7/cli
+b3: 012cb405fcca8adbfe7868838d54eb8d-4f9891dd791d1762-1-3b75a64b923259ea
+traceparent: 00-012cb405fcca8adbfe7868838d54eb8d-4f9891dd791d1762-01
+x-opencode-client: cli
+x-opencode-project: <redacted>
+x-opencode-session: ses_d4cd04e79ffeUzpRrFH7VWL9yv
+x-opencode-session-id: ses_d4cd04e79ffeUzpRrFH7VWL9yv
+x-session-affinity: ses_d4cd04e79ffeUzpRrFH7VWL9yv
+x-session-id: ses_d4cd04e79ffeUzpRrFH7VWL9yv
+Connection: keep-alive
+Accept: */*
+Host: <redacted>
+Accept-Encoding: gzip, deflate, br, zstd
+Content-Length: 2120
+--- body (2120 bytes)  [omitted]
+
+=== POST /opencode/v1/chat/completions
+Authorization: Bearer dummy
+Content-Type: application/json
+User-Agent: opencode/latest/2.6.7/cli
+b3: f2208c0eb5eec91f194922a473665830-ec5377e4606487a8-1-769c1297ef38ddb5
+traceparent: 00-f2208c0eb5eec91f194922a473665830-ec5377e4606487a8-01
+x-opencode-client: cli
+x-opencode-parent-session-id: ses_d4cd04e79ffeUzpRrFH7VWL9yv
+x-opencode-project: <redacted>
+x-opencode-session: ses_d4cd04e79ffeUzpRrFH7VWL9yv
+x-opencode-session-id: ses_d4cd04d19ffeX7K5AifVH1EUsV
+x-parent-session-id: ses_d4cd04e79ffeUzpRrFH7VWL9yv
+x-session-affinity: ses_d4cd04e79ffeUzpRrFH7VWL9yv
+x-session-id: ses_d4cd04e79ffeUzpRrFH7VWL9yv
+Connection: keep-alive
+Accept: */*
+Host: <redacted>
+Accept-Encoding: gzip, deflate, br, zstd
+Content-Length: 24471
+--- body (24471 bytes)  [omitted]
+
+=== POST /opencode/v1/chat/completions
+Authorization: Bearer dummy
+Content-Type: application/json
+User-Agent: opencode/latest/2.6.7/cli
+b3: 07c990564c775a0e81ec5c802bfe7e28-eb66a0b075ad07e2-1-f3bc77d56f579ec7
+traceparent: 00-07c990564c775a0e81ec5c802bfe7e28-eb66a0b075ad07e2-01
+x-opencode-client: cli
+x-opencode-parent-session-id: ses_d4cd04d19ffeX7K5AifVH1EUsV
+x-opencode-project: <redacted>
+x-opencode-session: ses_d4cd04d19ffeX7K5AifVH1EUsV
+x-opencode-session-id: ses_d4cd04cd8ffeXyD8C5B1d5Ps1P
+x-parent-session-id: ses_d4cd04d19ffeX7K5AifVH1EUsV
+x-session-affinity: ses_d4cd04d19ffeX7K5AifVH1EUsV
+x-session-id: ses_d4cd04d19ffeX7K5AifVH1EUsV
+Connection: keep-alive
+Accept: */*
+Host: <redacted>
+Accept-Encoding: gzip, deflate, br, zstd
+Content-Length: 22050
+--- body (22050 bytes)  [omitted]
+
+=== POST /opencode/v1/chat/completions
+Authorization: Bearer dummy
+Content-Type: application/json
+User-Agent: opencode/latest/2.6.7/cli
+b3: 5ea988a34c7d1a21807b1053208a60b7-75003f92b10be259-1-95c3f429d1642d62
+traceparent: 00-5ea988a34c7d1a21807b1053208a60b7-75003f92b10be259-01
+x-opencode-client: cli
+x-opencode-project: <redacted>
+x-opencode-session: ses_d4cd04e79ffeUzpRrFH7VWL9yv
+x-opencode-session-id: ses_d4cd04b30ffeVqfFNgMaBNF6Nz
+x-session-affinity: ses_d4cd04e79ffeUzpRrFH7VWL9yv
+x-session-id: ses_d4cd04e79ffeUzpRrFH7VWL9yv
+Connection: keep-alive
+Accept: */*
+Host: <redacted>
+Accept-Encoding: gzip, deflate, br, zstd
+Content-Length: 28414
+--- body (28414 bytes)  [omitted]

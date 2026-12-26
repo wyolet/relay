@@ -1,6 +1,7 @@
 package inference
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -12,14 +13,14 @@ import (
 	"github.com/wyolet/relay/app/usagelog"
 	"github.com/wyolet/relay/pkg/adapters"
 	"github.com/wyolet/relay/pkg/clientprofile"
+	"github.com/wyolet/relay/pkg/clientprofile/clientprofiletest"
 	"github.com/wyolet/relay/pkg/usage"
 )
 
 const (
-	agentUA     = "claude-cli/2.1.278 (external, sdk-cli)"
-	threadUA    = "codex_exec/0.153.4 (Mac OS 27.0.0; arm64)"
-	terminalUA  = "opencode/1.17.11 ai-sdk/provider-utils/4.0.23"
-	terminal2UA = "opencode/latest/2.6.7/opencode"
+	agentUA    = "claude-cli/2.1.278 (external, sdk-cli)"
+	threadUA   = "codex_exec/0.153.4 (Mac OS 27.0.0; arm64)"
+	terminalUA = "opencode/1.17.11 ai-sdk/provider-utils/4.0.23"
 )
 
 // headerSession is what a usage record says about a session named by headers: extra is extras.session_id.
@@ -37,23 +38,64 @@ func headersOf(pairs ...string) http.Header {
 	return h
 }
 
-// clientRequests are the headers of one conversation of each client with its subagents, and a second one with a teammate of the same agent id.
-var clientRequests = []struct {
+// clientRequest is one request of a client and the session its record must name.
+type clientRequest struct {
 	name    string
 	headers http.Header
 	want    headerSession
-}{
-	{"main", headersOf("User-Agent", agentUA, "X-Claude-Code-Session-Id", "s1"), headerSession{"s1", "", "s1"}},
-	{"subagent", headersOf("User-Agent", agentUA, "X-Claude-Code-Session-Id", "s1", "X-Claude-Code-Agent-Id", "reviewer"), headerSession{"s1/reviewer", "s1", "s1"}},
-	{"nested subagent", headersOf("User-Agent", agentUA, "X-Claude-Code-Session-Id", "s1", "X-Claude-Code-Agent-Id", "a2", "X-Claude-Code-Parent-Agent-Id", "reviewer"), headerSession{"s1/a2", "s1/reviewer", "s1"}},
-	{"same teammate, other session", headersOf("User-Agent", agentUA, "X-Claude-Code-Session-Id", "s2", "X-Claude-Code-Agent-Id", "reviewer"), headerSession{"s2/reviewer", "s2", "s2"}},
-	{"thread", headersOf("User-Agent", threadUA, "Session-Id", "c1", "Thread-Id", "c1"), headerSession{"c1", "", "c1"}},
-	{"thread's subagent", headersOf("User-Agent", threadUA, "Session-Id", "c1", "Thread-Id", "c2", "X-Codex-Parent-Thread-Id", "c1"), headerSession{"c2", "c1", "c1"}},
-	{"terminal", headersOf("User-Agent", terminalUA, "X-Session-Id", "ses_1", "X-Session-Affinity", "ses_1"), headerSession{"ses_1", "", "ses_1"}},
-	{"terminal's subagent", headersOf("User-Agent", terminalUA, "X-Session-Id", "ses_2", "X-Session-Affinity", "ses_2", "X-Parent-Session-Id", "ses_1"), headerSession{"ses_2", "ses_1", "ses_2"}},
-	{"terminal 2", headersOf("User-Agent", terminal2UA, "X-Opencode-Session-Id", "ses_3", "X-Session-Id", "ses_3", "X-Session-Affinity", "ses_3", "X-Opencode-Session", "ses_3"), headerSession{"ses_3", "", "ses_3"}},
-	{"terminal 2's subagent", headersOf("User-Agent", terminal2UA, "X-Opencode-Session-Id", "ses_4", "X-Opencode-Parent-Session-Id", "ses_3", "X-Session-Id", "ses_3", "X-Session-Affinity", "ses_3", "X-Parent-Session-Id", "ses_3", "X-Opencode-Session", "ses_3"), headerSession{"ses_4", "ses_3", "ses_3"}},
-	{"terminal 2's fork", headersOf("User-Agent", terminal2UA, "X-Opencode-Session-Id", "ses_5", "X-Session-Id", "ses_3", "X-Session-Affinity", "ses_3", "X-Opencode-Session", "ses_3"), headerSession{"ses_5", "", "ses_3"}},
+}
+
+// clientRequests are the first request of each conversation the clients were recorded with, and two sessions with a teammate of the same agent id, written by hand.
+func clientRequests(t *testing.T) []clientRequest {
+	t.Helper()
+	const (
+		agentMain    = "3fa98182-02ae-4845-bf99-819a75123141"
+		threadMain   = "01a2b330-f6cf-7dd3-a40d-80c059697b91"
+		threadSub    = "01a2b330-f6fd-7a92-9ef5-cd54c246052b"
+		terminalMain = "ses_d4ccda83cffeyiR2FcyZzAoq5T"
+		terminalSub  = "ses_d4ccda2bcffesZqqD2hxhJdoCy"
+		terminal2    = "ses_d4cd04e79ffeUzpRrFH7VWL9yv"
+		terminal2Sub = "ses_d4cd04d19ffeX7K5AifVH1EUsV"
+	)
+	var requests []clientRequest
+	for _, recording := range []struct {
+		file string
+		want []headerSession
+	}{
+		{"claude-code/subagents.txt", []headerSession{
+			{agentMain, "", agentMain},
+			{agentMain + "/aed17870413aa3b7d", agentMain, agentMain},
+			{agentMain + "/ad9e43aea2d92e95d", agentMain + "/aed17870413aa3b7d", agentMain},
+		}},
+		{"codex/subagents.txt", []headerSession{
+			{threadMain, "", threadMain},
+			{threadSub, threadMain, threadMain},
+			{"01a2b330-f70f-7061-95dc-4a5bd47ef31f", threadSub, threadMain},
+		}},
+		{"opencode/subagents.txt", []headerSession{
+			{terminalMain, "", terminalMain},
+			{terminalSub, terminalMain, terminalSub},
+		}},
+		{"opencode/subagents-2.txt", []headerSession{
+			{terminal2, "", terminal2},
+			{terminal2Sub, terminal2, terminal2},
+			{"ses_d4cd04cd8ffeXyD8C5B1d5Ps1P", terminal2Sub, terminal2Sub},
+			{"ses_d4cd04b30ffeVqfFNgMaBNF6Nz", "", terminal2},
+		}},
+	} {
+		posts := clientprofiletest.Posts(t, "../../../pkg/clientprofile/testdata/"+recording.file)
+		if len(posts) != len(recording.want) {
+			t.Fatalf("%s: %d requests, want %d", recording.file, len(posts), len(recording.want))
+		}
+		for i, headers := range posts {
+			requests = append(requests, clientRequest{fmt.Sprintf("%s #%d", recording.file, i), headers, recording.want[i]})
+		}
+	}
+	for _, session := range []string{"s1", "s2"} {
+		headers := headersOf("User-Agent", agentUA, "X-Claude-Code-Session-Id", session, "X-Claude-Code-Agent-Id", "reviewer")
+		requests = append(requests, clientRequest{"teammate in " + session, headers, headerSession{session + "/reviewer", session, session}})
+	}
+	return requests
 }
 
 func productionProfiles() *clientprofile.Registry {
@@ -76,6 +118,7 @@ func asProxied(r *http.Request) *http.Request {
 }
 
 func TestClientSession_KnownFromHeadersOnEveryShape(t *testing.T) {
+	requests := clientRequests(t)
 	for shape, body := range inboundBodies {
 		for _, mode := range []string{"normal", "proxy"} {
 			t.Run(string(shape)+" "+mode, func(t *testing.T) {
@@ -85,7 +128,7 @@ func TestClientSession_KnownFromHeadersOnEveryShape(t *testing.T) {
 					classify = func(r *http.Request) *http.Request { return withNormalContext(r, pr) }
 				}
 				var records []usagelog.Event
-				for _, req := range clientRequests {
+				for _, req := range requests {
 					if w := sendAs(d, shape, req.headers, body, classify); w.Code != http.StatusOK {
 						t.Fatalf("%s: status %d: %s", req.name, w.Code, w.Body)
 					}
@@ -104,7 +147,16 @@ func TestClientSession_KnownFromHeadersOnEveryShape(t *testing.T) {
 				for _, row := range summary.Rows {
 					got[row.Group["extras.session_id"]] = row.Requests
 				}
-				if diff := cmp.Diff(map[string]int64{"s1": 3, "s2": 1, "c1": 2, "ses_1": 1, "ses_2": 1, "ses_3": 3}, got); diff != "" {
+				if diff := cmp.Diff(map[string]int64{
+					"3fa98182-02ae-4845-bf99-819a75123141": 3,
+					"01a2b330-f6cf-7dd3-a40d-80c059697b91": 3,
+					"ses_d4ccda83cffeyiR2FcyZzAoq5T":       1,
+					"ses_d4ccda2bcffesZqqD2hxhJdoCy":       1,
+					"ses_d4cd04e79ffeUzpRrFH7VWL9yv":       3,
+					"ses_d4cd04d19ffeX7K5AifVH1EUsV":       1,
+					"s1":                                   1,
+					"s2":                                   1,
+				}, got); diff != "" {
 					t.Errorf("requests by extras.session_id (-want +got):\n%s", diff)
 				}
 			})
@@ -114,20 +166,20 @@ func TestClientSession_KnownFromHeadersOnEveryShape(t *testing.T) {
 
 func TestClientSession_BodyWinsOverHeaders(t *testing.T) {
 	d, pr, events, _ := sessionDeps(t, adapters.OpenAI, http.StatusOK, sessionReply[adapters.OpenAI])
-	subagent := clientRequests[1].headers
+	subagent := clientRequests(t)[1]
 	normal := func(r *http.Request) *http.Request { return withNormalContext(r, pr) }
 	for _, tc := range []struct {
 		name, session string
 		status        int
 		want          headerSession
 	}{
-		{"id and parent", `{"id":"mine","parent_id":"root"}`, http.StatusOK, headerSession{"mine", "root", "s1"}},
-		{"id without a parent", `{"id":"mine"}`, http.StatusOK, headerSession{"mine", "", "s1"}},
-		{"null", `null`, http.StatusOK, headerSession{"s1/reviewer", "s1", "s1"}},
-		{"unusable", `{"id":7}`, http.StatusBadRequest, headerSession{extra: "s1"}},
+		{"id and parent", `{"id":"mine","parent_id":"root"}`, http.StatusOK, headerSession{"mine", "root", subagent.want.extra}},
+		{"id without a parent", `{"id":"mine"}`, http.StatusOK, headerSession{"mine", "", subagent.want.extra}},
+		{"null", `null`, http.StatusOK, subagent.want},
+		{"unusable", `{"id":7}`, http.StatusBadRequest, headerSession{extra: subagent.want.extra}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if w := sendAs(d, adapters.Canonical, subagent, canonicalBody(tc.session, "sync"), normal); w.Code != tc.status {
+			if w := sendAs(d, adapters.Canonical, subagent.headers, canonicalBody(tc.session, "sync"), normal); w.Code != tc.status {
 				t.Fatalf("status %d, want %d: %s", w.Code, tc.status, w.Body)
 			}
 			if got := headerSessionOf(events.next(t)); got != tc.want {
@@ -140,6 +192,7 @@ func TestClientSession_BodyWinsOverHeaders(t *testing.T) {
 func TestClientSession_OverWebSocket(t *testing.T) {
 	d, pr, events, received := sessionDeps(t, adapters.OpenAI, http.StatusOK, sessionReply[adapters.OpenAI])
 	snap := d.Catalog.Current()
+	subagent := clientRequests(t)[1]
 	srv := httptest.NewServer(clientprofile.Middleware(productionProfiles())(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		wsHandler(d)(w, r.WithContext(WithSnapshot(withNormalContext(r, pr).Context(), snap)))
 	})))
@@ -151,7 +204,7 @@ func TestClientSession_OverWebSocket(t *testing.T) {
 		want          headerSession
 		wantUnderBody headerSession
 	}{
-		{"known client", clientRequests[1].headers, clientRequests[1].want, headerSession{"mine", "", "s1"}},
+		{"known client", subagent.headers, subagent.want, headerSession{"mine", "", subagent.want.extra}},
 		{"any other client", withNamedSession(http.Header{}, namedSession, namedParent), headerSession{namedSession, namedParent, ""}, headerSession{id: "mine"}},
 	} {
 		t.Run(upgrade.name, func(t *testing.T) {
@@ -211,13 +264,14 @@ func TestClientSession_UnusableHeaderIDs(t *testing.T) {
 
 func TestClientSession_KeptWhenTheModelIsRefused(t *testing.T) {
 	d, pr, events, _ := sessionDeps(t, adapters.OpenAI, http.StatusOK, sessionReply[adapters.OpenAI])
+	subagent := clientRequests(t)[1]
 	body := strings.Replace(inboundBodies[adapters.OpenAI], "test-model", "missing", 1)
-	w := sendAs(d, adapters.OpenAI, clientRequests[1].headers, body, func(r *http.Request) *http.Request { return withNormalContext(r, pr) })
+	w := sendAs(d, adapters.OpenAI, subagent.headers, body, func(r *http.Request) *http.Request { return withNormalContext(r, pr) })
 	if w.Code < 400 {
 		t.Fatalf("status %d", w.Code)
 	}
-	if got := headerSessionOf(events.next(t)); got != clientRequests[1].want {
-		t.Errorf("session = %+v, want %+v", got, clientRequests[1].want)
+	if got := headerSessionOf(events.next(t)); got != subagent.want {
+		t.Errorf("session = %+v, want %+v", got, subagent.want)
 	}
 }
 
@@ -273,9 +327,9 @@ func TestNamedSession_OnEveryShape(t *testing.T) {
 
 func TestNamedSession_FirstPresentPlaceCounts(t *testing.T) {
 	d, pr, events, _ := sessionDeps(t, adapters.OpenAI, http.StatusOK, sessionReply[adapters.OpenAI])
-	unknown, subagent := headersOf("User-Agent", "my-agent/1.0"), clientRequests[1].headers
+	unknown, subagent := headersOf("User-Agent", "my-agent/1.0"), clientRequests(t)[1]
 	long, longer := strings.Repeat("x", 256), strings.Repeat("x", 257)
-	emptyHeaders := subagent.Clone()
+	emptyHeaders := subagent.headers.Clone()
 	emptyHeaders.Set("X-WR-Session", "")
 	emptyHeaders.Set("X-WR-Parent-Session", "")
 	for _, tc := range []struct {
@@ -291,11 +345,11 @@ func TestNamedSession_FirstPresentPlaceCounts(t *testing.T) {
 		{"not UTF-8", withNamedSession(unknown, "a\xffb", namedParent), "", headerSession{}},
 		{"parent too long", withNamedSession(unknown, namedSession, longer), "", headerSession{id: namedSession}},
 		{"parent not UTF-8", withNamedSession(unknown, namedSession, "a\xffb"), "", headerSession{id: namedSession}},
-		{"known client", withNamedSession(subagent, namedSession, namedParent), "", headerSession{namedSession, namedParent, "s1"}},
-		{"known client's parent is not taken", withNamedSession(subagent, namedSession, ""), "", headerSession{namedSession, "", "s1"}},
-		{"known client, 257 bytes", withNamedSession(subagent, longer, ""), "", headerSession{extra: "s1"}},
-		{"known client, parent alone", withNamedSession(subagent, "", namedParent), "", headerSession{"s1/reviewer", "s1", "s1"}},
-		{"known client, empty headers", emptyHeaders, "", headerSession{"s1/reviewer", "s1", "s1"}},
+		{"known client", withNamedSession(subagent.headers, namedSession, namedParent), "", headerSession{namedSession, namedParent, subagent.want.extra}},
+		{"known client's parent is not taken", withNamedSession(subagent.headers, namedSession, ""), "", headerSession{namedSession, "", subagent.want.extra}},
+		{"known client, 257 bytes", withNamedSession(subagent.headers, longer, ""), "", headerSession{extra: subagent.want.extra}},
+		{"known client, parent alone", withNamedSession(subagent.headers, "", namedParent), "", subagent.want},
+		{"known client, empty headers", emptyHeaders, "", subagent.want},
 		{"body", withNamedSession(unknown, namedSession, namedParent), `{"id":"mine"}`, headerSession{id: "mine"}},
 		{"body over an unusable header", withNamedSession(unknown, longer, namedParent), `{"id":"mine","parent_id":"root"}`, headerSession{id: "mine", parent: "root"}},
 		{"null body", withNamedSession(unknown, namedSession, namedParent), `null`, headerSession{id: namedSession, parent: namedParent}},
