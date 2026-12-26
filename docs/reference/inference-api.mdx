@@ -289,7 +289,7 @@ The wrapped form is used:
 
 Ollama Cloud answers a request made of system messages only with no text. A Chat Completions request to Ollama with no other turn gets its last system message repeated as a wrapped user turn at the end; the system messages themselves keep their form, so the prefix still matches once the conversation has a turn of its own.
 
-The upstream is matched by its catalog host name, else by the host in its base URL. These forms apply when Relay translates the request; a request sent in the upstream's own shape is passed through as sent.
+The form of a later system message and the added user turn are chosen independently, each from its own list of model references such as `@mistral` or `alibaba/qwen*@ollama-cloud`. An entry matches by the catalog's names for the provider, model and host, or by the model name sent upstream and the host; a host is recognized by its catalog name, else by the host in its base URL. The most specific matching entry wins. The Go SDK reads the same lists; see [how an entry matches](/go-sdk#upstreams-that-read-the-shape-differently). These forms apply when Relay translates the request; a request sent in the upstream's own shape is passed through as sent.
 
 The marker round-trips on Anthropic and Gemini: a user turn that is exactly this form is restored to a system message when Relay parses the conversation back. A `<system>` tag inside longer user text is never promoted. Inbound Anthropic requests may also carry `role: "system"` messages; Relay accepts them and keeps them positional. Translated to another shape, they take that shape's form above.
 

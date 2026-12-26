@@ -4,7 +4,7 @@
         check test-changed chart-lint sqlc-generate test test-race test-fuzz test-equivalence test-cover test-race-cover cover-check \
         bench-gate bench-baseline test-integration test-integration-run smoke-mock breakers-reset \
         control-rebuild control-logs control-login control-whoami control-openapi \
-        ui-fetch ui-pin catalog-pin build clean schemas catalog-validate catalog-embed lint-rules lint vulncheck
+        ui-fetch ui-pin catalog-pin build clean schemas catalog-validate catalog-embed wire-bodies lint-rules lint vulncheck
 
 # Load .env if present.
 -include .env
@@ -120,6 +120,7 @@ help: ## Show this help
 	@echo '  make ui-fetch          fetch relay-ui $(UI_VERSION) into $(UI_DIST_DIR)'
 	@echo '  make ui-pin UI_VERSION=vX.Y.Z  pin a relay-ui release + its sha256 in versions.env'
 	@echo '  make catalog-pin CATALOG_VERSION=vX.Y.Z  pin a relay-catalog release + its data tarball sha256 in versions.env'
+	@echo '  make wire-bodies       record the request bodies of every catalog binding (sdk/wirerules/testdata)'
 	@echo '  make build             ui-fetch + go build → ./relay'
 	@echo '  make clean             drop UI dist + binary'
 	@echo ''
@@ -353,6 +354,7 @@ ui-pin: ## pin a relay-ui release in versions.env: make ui-pin UI_VERSION=vX.Y.Z
 
 catalog-pin: ## pin a relay-catalog release in versions.env: make catalog-pin CATALOG_VERSION=vX.Y.Z
 	scripts/pin-catalog.sh "$(CATALOG_VERSION)"
+	scripts/record-wire-bodies.sh
 
 SHA256_WRONG := 0000000000000000000000000000000000000000000000000000000000000000
 ASSETS_BUILD := docker buildx build --progress=plain --target assets --output type=cacheonly --no-cache-filter assets
@@ -396,10 +398,11 @@ test-race: ## unit tests under -race (all modules)
 
 # One target at a time: `go test -fuzz` fuzzes a single function per run. Only
 # the parsers of untrusted bearers, of request bodies' model and of stored
-# ciphertext, and the stream summary filters run on upstream bytes, are fuzzed;
+# ciphertext, the model reference grammar that grants are written in, and the
+# stream summary filters run on upstream bytes, are fuzzed;
 # every fuzz target's seeds and testdata/fuzz corpus also run as ordinary tests.
 FUZZ_TIME ?= 10s
-test-fuzz: ## fuzz the token parser, the bearer-to-principal resolver, the request model scanner, the sealed-value opener, the stream summary filters and the narrow summary decoders ($(FUZZ_TIME) each)
+test-fuzz: ## fuzz the token parser, the bearer-to-principal resolver, the request model scanner, the sealed-value opener, the stream summary filters, the narrow summary decoders and the model reference grammar ($(FUZZ_TIME) each)
 	cd auth && $(GO_TEST) -run '^$$' -fuzz '^FuzzParse$$' -fuzztime $(FUZZ_TIME) ./token
 	$(GO_TEST) -run '^$$' -fuzz '^FuzzTokenPrincipal$$' -fuzztime $(FUZZ_TIME) ./app/httpapi/inference
 	$(GO_TEST) -run '^$$' -fuzz '^FuzzModelScanner$$' -fuzztime $(FUZZ_TIME) ./app/httpapi/inference
@@ -407,6 +410,10 @@ test-fuzz: ## fuzz the token parser, the bearer-to-principal resolver, the reque
 	cd secret && $(GO_TEST) -run '^$$' -fuzz '^FuzzOpen$$' -fuzztime $(FUZZ_TIME) ./aead
 	cd sdk && $(GO_TEST) -run '^$$' -fuzz '^FuzzSummaryFilter$$' -fuzztime $(FUZZ_TIME) ./adapters
 	cd sdk && $(GO_TEST) -run '^$$' -fuzz '^FuzzSummaryDecode$$' -fuzztime $(FUZZ_TIME) ./adapters
+	cd sdk && $(GO_TEST) -run '^$$' -fuzz '^FuzzParse$$' -fuzztime $(FUZZ_TIME) ./modelref
+	cd sdk && $(GO_TEST) -run '^$$' -fuzz '^FuzzFormatRoundTrip$$' -fuzztime $(FUZZ_TIME) ./modelref
+	cd sdk && $(GO_TEST) -run '^$$' -fuzz '^FuzzStrictRefusesStar$$' -fuzztime $(FUZZ_TIME) ./modelref
+	cd sdk && $(GO_TEST) -run '^$$' -fuzz '^FuzzPrefixOptionKeepsStrictMeaning$$' -fuzztime $(FUZZ_TIME) ./modelref
 
 test-equivalence: ## exhaustive authz equivalence checks (skipped under -race)
 	$(GO_TEST) -count=1 -run 'TestEquivalence(WithLegacyEvaluator|OverGeneratedWorlds)$$' ./app/authz
@@ -501,6 +508,10 @@ catalog-validate: ## graph-lint and seed-check the public catalog ($$RELAY_CATAL
 
 catalog-embed: ## generate sdk/catalog/catalog.json.gz from the public catalog, checked out at CATALOG_VERSION
 	go run ./cmd/catalog-embed -o sdk/catalog/catalog.json.gz -version $(CATALOG_VERSION) $${RELAY_CATALOG_DIR:-../relay-catalog/data}
+	scripts/record-wire-bodies.sh
+
+wire-bodies: ## record the wire rules and request bodies of every catalog binding in sdk/wirerules/testdata
+	scripts/record-wire-bodies.sh
 
 COMPOSE_TEST    := deploy/compose/docker-compose.test.yml
 TEST_PG_DSN     := postgres://relay:relay@127.0.0.1:5499/relay_test?sslmode=disable

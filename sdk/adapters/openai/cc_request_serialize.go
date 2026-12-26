@@ -22,6 +22,7 @@ func (CCTranslator) SerializeRequestWithRules(req *v1.Request, rules v1.WireRule
 	if rules.SystemInPlace && rules.SystemAsUser {
 		return nil, fmt.Errorf("cc serialize_request: wire rules SystemInPlace and SystemAsUser contradict")
 	}
+	req, rules = v1.ApplyCanonicalRules(req, rules)
 	if len(req.Model) == 0 {
 		return nil, fmt.Errorf("cc serialize_request: model is required")
 	}
@@ -125,8 +126,7 @@ func (CCTranslator) SerializeRequestWithRules(req *v1.Request, rules v1.WireRule
 
 	// Messages: instructions (+ hoist-flagged system items) → leading system
 	// message; other items → messages. Non-hoisted system items stay
-	// positional — CC supports the system role anywhere natively, and
-	// rules.SystemAsUser wraps them for an upstream that does not.
+	// positional — CC supports the system role anywhere natively.
 	input, hoistedSys := v1.SplitHoistedSystem(req.Input)
 	instructions := req.Instructions
 	if hoistedSys != "" {
@@ -169,14 +169,6 @@ func canonicalItemsToCC(instructions string, items []v1.Item, rules v1.WireRules
 	for _, item := range items {
 		switch v := item.(type) {
 		case *v1.Message:
-			if rules.SystemAsUser && len(msgs) > 0 && (v.Role == v1.RoleSystem || v.Role == v1.RoleDeveloper) {
-				// canonical: Message.ID/Status/ProviderData and ItemCacheConfig.Anchor dropped — as for any CC message (canonicalMessageToCC).
-				reasoning = reasoning[:0]
-				if text := ccSystemText(v); text != "" {
-					msgs = append(msgs, ccWrappedSystem(text))
-				}
-				continue
-			}
 			msg, err := canonicalMessageToCC(v)
 			if err != nil {
 				return nil, err
@@ -241,42 +233,7 @@ func canonicalItemsToCC(instructions string, items []v1.Item, rules v1.WireRules
 		}
 	}
 
-	if rules.UserTurnRequired && ccOnlySystem(msgs) {
-		msgs = append(msgs, ccWrappedSystem(ccContentToText(msgs[len(msgs)-1].Content)))
-	}
-
 	return msgs, nil
-}
-
-// ccSystemText is a system message's text parts concatenated.
-func ccSystemText(m *v1.Message) string {
-	// canonical: non-text parts of a system message sent as a user turn dropped — the WrapSystemMarker form holds text only.
-	var text string
-	for _, p := range m.Content {
-		switch tp := p.(type) {
-		case *v1.TextPart:
-			text += tp.Text
-		case *v1.OutputTextPart:
-			text += tp.Text
-		}
-	}
-	return text
-}
-
-// ccWrappedSystem is the user turn carrying system text in the WrapSystemMarker form.
-func ccWrappedSystem(text string) ChatMessage {
-	content, _ := json.Marshal(v1.WrapSystemMarker(text))
-	return ChatMessage{Role: "user", Content: content}
-}
-
-// ccOnlySystem reports whether msgs holds messages and every one is a system message.
-func ccOnlySystem(msgs []ChatMessage) bool {
-	for _, m := range msgs {
-		if m.Role != "system" {
-			return false
-		}
-	}
-	return len(msgs) > 0
 }
 
 // ccAttachReasoning adds the reasoning texts to msg under field, after any it already carries, joined in order by newlines. A text-less reasoning item still sets the field, to "". No-op when field is empty or there is no reasoning.

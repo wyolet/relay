@@ -5,8 +5,7 @@ import (
 
 	"github.com/wyolet/relay/app/adapter"
 	"github.com/wyolet/relay/pkg/adapters"
-	"github.com/wyolet/relay/pkg/catalogkind/host"
-	"github.com/wyolet/relay/pkg/meta"
+	"github.com/wyolet/relay/sdk/polyfill"
 	relayv1 "github.com/wyolet/relay/sdk/v1"
 )
 
@@ -28,13 +27,9 @@ func TestChatCompletionsWireRules(t *testing.T) {
 		{"my-deepseek", "https://api.deepseek.com/v1", "m", deepseek},
 		{"deepseek", "https://proxy.example", "m", deepseek},
 	} {
-		h := &host.Host{Meta: meta.Metadata{Name: tc.name}, Spec: host.Spec{BaseURL: tc.baseURL}}
-		if got := ChatCompletionsWireRules(h, tc.model); got != tc.want {
+		if got := ChatCompletionsWireRules(polyfill.Target{Host: tc.name, BaseURL: tc.baseURL, UpstreamModel: tc.model}); got != tc.want {
 			t.Errorf("%s at %q for %q: rules = %+v, want %+v", tc.name, tc.baseURL, tc.model, got, tc.want)
 		}
-	}
-	if got := ChatCompletionsWireRules(nil, "m"); got != (relayv1.WireRules{}) {
-		t.Errorf("nil host: rules = %+v, want none", got)
 	}
 }
 
@@ -53,13 +48,21 @@ func TestMessagesWireRules(t *testing.T) {
 		{"deepseek", "https://api.deepseek.com/anthropic", "deepseek-flash", relayv1.WireRules{}},
 		{"google-vertex", "https://aiplatform.googleapis.com", "claude-opus-4-8", relayv1.WireRules{}},
 	} {
-		h := &host.Host{Meta: meta.Metadata{Name: tc.name}, Spec: host.Spec{BaseURL: tc.baseURL}}
-		if got := MessagesWireRules(h, tc.model); got != tc.want {
+		if got := MessagesWireRules(polyfill.Target{Host: tc.name, BaseURL: tc.baseURL, UpstreamModel: tc.model}); got != tc.want {
 			t.Errorf("%s at %q for %q: rules = %+v, want %+v", tc.name, tc.baseURL, tc.model, got, tc.want)
 		}
 	}
-	if got := MessagesWireRules(nil, "claude-opus-5"); got != (relayv1.WireRules{}) {
-		t.Errorf("nil host: rules = %+v, want none", got)
+}
+
+// The catalog's names decide where the address or the upstream name says otherwise: an operator's own Qwen model sent under another name, and a host named after one upstream at the address of another.
+func TestWireRules_CatalogNames(t *testing.T) {
+	qwen := polyfill.Target{Providers: []string{"alibaba"}, Model: "qwen3-8b", UpstreamModel: "hf.co/Qwen/Qwen3-8B-GGUF", Host: "ollama-self", BaseURL: "http://localhost:11434"}
+	if got, want := ChatCompletionsWireRules(qwen), (relayv1.WireRules{ReasoningField: "reasoning", SystemAsUser: true, UserTurnRequired: true}); got != want {
+		t.Errorf("qwen3-8b sent as %q: rules = %+v, want %+v", qwen.UpstreamModel, got, want)
+	}
+	named := polyfill.Target{Host: "anthropic", BaseURL: "https://api.deepseek.com", UpstreamModel: "deepseek-flash"}
+	if got := ChatCompletionsWireRules(named); got != (relayv1.WireRules{}) {
+		t.Errorf("host anthropic at %s: rules = %+v, want none", named.BaseURL, got)
 	}
 }
 
@@ -78,7 +81,7 @@ func TestMessagesWireRulesSerialize(t *testing.T) {
 		&relayv1.Message{Role: relayv1.RoleUser, Content: []relayv1.Part{&relayv1.TextPart{Text: "hi"}}},
 	}}
 	for _, model := range []string{"claude-opus-5", "claude-opus-4-7"} {
-		if _, err := rs.SerializeRequestWithRules(req, s.WireRules(&host.Host{Meta: meta.Metadata{Name: "anthropic"}}, model)); err != nil {
+		if _, err := rs.SerializeRequestWithRules(req, s.WireRules(polyfill.Target{Host: "anthropic", UpstreamModel: model})); err != nil {
 			t.Errorf("%s: %v", model, err)
 		}
 	}
@@ -101,7 +104,7 @@ func TestChatCompletionsWireRulesSerialize(t *testing.T) {
 		&relayv1.Message{Role: relayv1.RoleUser, Content: []relayv1.Part{&relayv1.TextPart{Text: "hi"}}},
 	}}
 	for _, name := range []string{"deepseek", "moonshotai", "ollama-cloud", "ollama-self", "alibaba", "mistral", "xiaomi", "minimax", "google"} {
-		if _, err := rs.SerializeRequestWithRules(req, s.WireRules(&host.Host{Meta: meta.Metadata{Name: name}}, "m")); err != nil {
+		if _, err := rs.SerializeRequestWithRules(req, s.WireRules(polyfill.Target{Host: name, UpstreamModel: "m"})); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
 	}

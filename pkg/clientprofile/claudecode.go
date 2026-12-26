@@ -47,7 +47,7 @@ type anthropicModelList struct {
 	LastID  string           `json:"last_id,omitempty"`
 }
 
-// pickerPrefix is the shape the client's own filter forces: Claude Code keeps a discovered model only when its id contains "claude" or "anthropic" (case-insensitive), so every other id is listed as claude/<id>. The "/" reads as provider/model in the picker the way "vertex_ai/claude-…" does, and it fails closed if a minted id ever reaches routing unstripped — the catalog reference grammar (app/modelref) reads "claude/gemma4-e4b" as provider "claude", which no catalog defines, so the request ends in model-not-found rather than mis-routed.
+// pickerPrefix is the shape the client's own filter forces: Claude Code keeps a discovered model only when its id contains "claude" or "anthropic" (case-insensitive), so every other id is listed as claude/<id>. The "/" reads as provider/model in the picker the way "vertex_ai/claude-…" does, and it fails closed if a minted id ever reaches routing unstripped — the catalog reference grammar (sdk/modelref) reads "claude/gemma4-e4b" as provider "claude", which no catalog defines, so the request ends in model-not-found rather than mis-routed.
 const pickerPrefix = "claude/"
 
 // pickerID mints the id the client's picker will keep. Ids already carrying the substring go out exactly as the catalog names them, so nothing is listed twice.

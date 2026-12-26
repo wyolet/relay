@@ -10,6 +10,8 @@ import (
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
+
+	"github.com/wyolet/relay/sdk/slug"
 )
 
 // The embedded catalog must index and resolve its own bindings: every pinned ref lands on the binding it names.
@@ -24,7 +26,7 @@ func TestLoad_EmbeddedResolvesItsOwnPins(t *testing.T) {
 	for _, h := range ic.Catalog.Hosts {
 		for _, b := range h.Models {
 			ref := b.MetadataName + "@" + h.Name
-			if len(normRef(ref)) == maxRefLen {
+			if len(slug.From(ref)) == slug.MaxLen {
 				continue // a pin cut at the length limit can collide with another
 			}
 			got, host, err := ic.Resolve(ref)

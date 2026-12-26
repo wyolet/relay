@@ -1,0 +1,823 @@
+# catalog v0.2.1 bindings 821
+host	base_url	provider	model	upstream	shape	name:chat_rules	name:messages_rules	name:bodies	url:chat_rules	url:messages_rules	url:bodies
+alibaba	https://dashscope-intl.aliyuncs.com/compatible-mode	alibaba	qvq-max	qvq-max	openai	system_as_user	-	openai.system_as_user	system_as_user	-	openai.system_as_user
+alibaba	https://dashscope-intl.aliyuncs.com/compatible-mode	alibaba	qwen-flash	qwen-flash	openai	system_as_user	-	openai.system_as_user	system_as_user	-	openai.system_as_user
+alibaba	https://dashscope-intl.aliyuncs.com/compatible-mode	alibaba	qwen-max	qwen-max	openai	system_as_user	-	openai.system_as_user	system_as_user	-	openai.system_as_user
+alibaba	https://dashscope-intl.aliyuncs.com/compatible-mode	alibaba	qwen-mt-plus	qwen-mt-plus	openai	system_as_user	-	openai.system_as_user	system_as_user	-	openai.system_as_user
+alibaba	https://dashscope-intl.aliyuncs.com/compatible-mode	alibaba	qwen-mt-turbo	qwen-mt-turbo	openai	system_as_user	-	openai.system_as_user	system_as_user	-	openai.system_as_user
+alibaba	https://dashscope-intl.aliyuncs.com/compatible-mode	alibaba	qwen-omni-turbo	qwen-omni-turbo	openai	system_as_user	-	openai.system_as_user	system_as_user	-	openai.system_as_user
+alibaba	https://dashscope-intl.aliyuncs.com/compatible-mode	alibaba	qwen-omni-turbo-realtime	qwen-omni-turbo-realtime	openai	system_as_user	-	openai.system_as_user	system_as_user	-	openai.system_as_user
+alibaba	https://dashscope-intl.aliyuncs.com/compatible-mode	alibaba	qwen-plus	qwen-plus	openai	system_as_user	-	openai.system_as_user	system_as_user	-	openai.system_as_user
+alibaba	https://dashscope-intl.aliyuncs.com/compatible-mode	alibaba	qwen-plus-character-ja	qwen-plus-character-ja	openai	system_as_user	-	openai.system_as_user	system_as_user	-	openai.system_as_user
+alibaba	https://dashscope-intl.aliyuncs.com/compatible-mode	alibaba	qwen-turbo	qwen-turbo	openai	system_as_user	-	openai.system_as_user	system_as_user	-	openai.system_as_user
+alibaba	https://dashscope-intl.aliyuncs.com/compatible-mode	alibaba	qwen-vl-max	qwen-vl-max	openai	system_as_user	-	openai.system_as_user	system_as_user	-	openai.system_as_user
+alibaba	https://dashscope-intl.aliyuncs.com/compatible-mode	alibaba	qwen-vl-ocr	qwen-vl-ocr	openai	system_as_user	-	openai.system_as_user	system_as_user	-	openai.system_as_user
+alibaba	https://dashscope-intl.aliyuncs.com/compatible-mode	alibaba	qwen-vl-plus	qwen-vl-plus	openai	system_as_user	-	openai.system_as_user	system_as_user	-	openai.system_as_user
+alibaba	https://dashscope-intl.aliyuncs.com/compatible-mode	alibaba	qwen2-5-14b-instruct	qwen2.5-14b-instruct	openai	system_as_user	-	openai.system_as_user	system_as_user	-	openai.system_as_user
+alibaba	https://dashscope-intl.aliyuncs.com/compatible-mode	alibaba	qwen2-5-32b-instruct	qwen2.5-32b-instruct	openai	system_as_user	-	openai.system_as_user	system_as_user	-	openai.system_as_user
+alibaba	https://dashscope-intl.aliyuncs.com/compatible-mode	alibaba	qwen2-5-72b-instruct	qwen2.5-72b-instruct	openai	system_as_user	-	openai.system_as_user	system_as_user	-	openai.system_as_user
+alibaba	https://dashscope-intl.aliyuncs.com/compatible-mode	alibaba	qwen2-5-7b-instruct	qwen2.5-7b-instruct	openai	system_as_user	-	openai.system_as_user	system_as_user	-	openai.system_as_user
+alibaba	https://dashscope-intl.aliyuncs.com/compatible-mode	alibaba	qwen2-5-omni-7b	qwen2.5-omni-7b	openai	system_as_user	-	openai.system_as_user	system_as_user	-	openai.system_as_user
+alibaba	https://dashscope-intl.aliyuncs.com/compatible-mode	alibaba	qwen2-5-vl-72b-instruct	qwen2.5-vl-72b-instruct	openai	system_as_user	-	openai.system_as_user	system_as_user	-	openai.system_as_user
+alibaba	https://dashscope-intl.aliyuncs.com/compatible-mode	alibaba	qwen2-5-vl-7b-instruct	qwen2.5-vl-7b-instruct	openai	system_as_user	-	openai.system_as_user	system_as_user	-	openai.system_as_user
+alibaba	https://dashscope-intl.aliyuncs.com/compatible-mode	alibaba	qwen3-235b-a22b	qwen3-235b-a22b	openai	system_as_user	-	openai.system_as_user	system_as_user	-	openai.system_as_user
+alibaba	https://dashscope-intl.aliyuncs.com/compatible-mode	alibaba	qwen3-5-122b-a10b	qwen3.5-122b-a10b	openai	system_as_user	-	openai.system_as_user	system_as_user	-	openai.system_as_user
+alibaba	https://dashscope-intl.aliyuncs.com/compatible-mode	alibaba	qwen3-5-35b-a3b	qwen3.5-35b-a3b	openai	system_as_user	-	openai.system_as_user	system_as_user	-	openai.system_as_user
+alibaba	https://dashscope-intl.aliyuncs.com/compatible-mode	alibaba	qwen3-5-397b-a17b	qwen3.5-397b-a17b	openai	system_as_user	-	openai.system_as_user	system_as_user	-	openai.system_as_user
+alibaba	https://dashscope-intl.aliyuncs.com/compatible-mode	alibaba	qwen3-5-plus	qwen3.5-plus	openai	system_as_user	-	openai.system_as_user	system_as_user	-	openai.system_as_user
+alibaba	https://dashscope-intl.aliyuncs.com/compatible-mode	alibaba	qwen3-6-35b-a3b	qwen3.6-35b-a3b	openai	system_as_user	-	openai.system_as_user	system_as_user	-	openai.system_as_user
+alibaba	https://dashscope-intl.aliyuncs.com/compatible-mode	alibaba	qwen3-6-flash	qwen3.6-flash	openai	system_as_user	-	openai.system_as_user	system_as_user	-	openai.system_as_user
+alibaba	https://dashscope-intl.aliyuncs.com/compatible-mode	alibaba	qwen3-6-max-preview	qwen3.6-max-preview	openai	system_as_user	-	openai.system_as_user	system_as_user	-	openai.system_as_user
+alibaba	https://dashscope-intl.aliyuncs.com/compatible-mode	alibaba	qwen3-6-plus	qwen3.6-plus	openai	system_as_user	-	openai.system_as_user	system_as_user	-	openai.system_as_user
+alibaba	https://dashscope-intl.aliyuncs.com/compatible-mode	alibaba	qwen3-7-max	qwen3.7-max	openai	system_as_user	-	openai.system_as_user	system_as_user	-	openai.system_as_user
+alibaba	https://dashscope-intl.aliyuncs.com/compatible-mode	alibaba	qwen3-7-plus	qwen3.7-plus	openai	system_as_user	-	openai.system_as_user	system_as_user	-	openai.system_as_user
+alibaba	https://dashscope-intl.aliyuncs.com/compatible-mode	alibaba	qwen3-8-flash	qwen3.8-flash	openai	system_as_user	-	openai.system_as_user	system_as_user	-	openai.system_as_user
+alibaba	https://dashscope-intl.aliyuncs.com/compatible-mode	alibaba	qwen3-8-max	qwen3.8-max	openai	system_as_user	-	openai.system_as_user	system_as_user	-	openai.system_as_user
+alibaba	https://dashscope-intl.aliyuncs.com/compatible-mode	alibaba	qwen3-8-omni-flash	qwen3.8-omni-flash	openai	system_as_user	-	openai.system_as_user	system_as_user	-	openai.system_as_user
+alibaba	https://dashscope-intl.aliyuncs.com/compatible-mode	alibaba	qwen3-asr-flash	qwen3-asr-flash	openai	system_as_user	-	openai.system_as_user	system_as_user	-	openai.system_as_user
+alibaba	https://dashscope-intl.aliyuncs.com/compatible-mode	alibaba	qwen3-coder-30b-a3b-instruct	qwen3-coder-30b-a3b-instruct	openai	system_as_user	-	openai.system_as_user	system_as_user	-	openai.system_as_user
+alibaba	https://dashscope-intl.aliyuncs.com/compatible-mode	alibaba	qwen3-coder-480b-a35b-instruct	qwen3-coder-480b-a35b-instruct	openai	system_as_user	-	openai.system_as_user	system_as_user	-	openai.system_as_user
+alibaba	https://dashscope-intl.aliyuncs.com/compatible-mode	alibaba	qwen3-coder-flash	qwen3-coder-flash	openai	system_as_user	-	openai.system_as_user	system_as_user	-	openai.system_as_user
+alibaba	https://dashscope-intl.aliyuncs.com/compatible-mode	alibaba	qwen3-coder-plus	qwen3-coder-plus	openai	system_as_user	-	openai.system_as_user	system_as_user	-	openai.system_as_user
+alibaba	https://dashscope-intl.aliyuncs.com/compatible-mode	alibaba	qwen3-max	qwen3-max	openai	system_as_user	-	openai.system_as_user	system_as_user	-	openai.system_as_user
+alibaba	https://dashscope-intl.aliyuncs.com/compatible-mode	alibaba	qwen3-next-80b-a3b-instruct	qwen3-next-80b-a3b-instruct	openai	system_as_user	-	openai.system_as_user	system_as_user	-	openai.system_as_user
+alibaba	https://dashscope-intl.aliyuncs.com/compatible-mode	alibaba	qwen3-next-80b-a3b-thinking	qwen3-next-80b-a3b-thinking	openai	system_as_user	-	openai.system_as_user	system_as_user	-	openai.system_as_user
+alibaba	https://dashscope-intl.aliyuncs.com/compatible-mode	alibaba	qwen3-omni-flash	qwen3-omni-flash	openai	system_as_user	-	openai.system_as_user	system_as_user	-	openai.system_as_user
+alibaba	https://dashscope-intl.aliyuncs.com/compatible-mode	alibaba	qwen3-omni-flash-realtime	qwen3-omni-flash-realtime	openai	system_as_user	-	openai.system_as_user	system_as_user	-	openai.system_as_user
+alibaba	https://dashscope-intl.aliyuncs.com/compatible-mode	alibaba	qwen3-vl-plus	qwen3-vl-plus	openai	system_as_user	-	openai.system_as_user	system_as_user	-	openai.system_as_user
+alibaba	https://dashscope-intl.aliyuncs.com/compatible-mode	alibaba	qwq-plus	qwq-plus	openai	system_as_user	-	openai.system_as_user	system_as_user	-	openai.system_as_user
+anthropic	https://api.anthropic.com	anthropic	claude-fable-5	claude-fable-5	anthropic	-	system_in_place	anthropic.system_in_place	-	system_in_place	anthropic.system_in_place
+anthropic	https://api.anthropic.com	anthropic	claude-fable-5	claude-fable-5[1m]	anthropic	-	system_in_place	anthropic.system_in_place	-	system_in_place	anthropic.system_in_place
+anthropic	https://api.anthropic.com	anthropic	claude-fable-5-1	claude-fable-5-1	anthropic	-	system_in_place	anthropic.system_in_place	-	system_in_place	anthropic.system_in_place
+anthropic	https://api.anthropic.com	anthropic	claude-fable-5-1	claude-fable-5-1[1m]	anthropic	-	system_in_place	anthropic.system_in_place	-	system_in_place	anthropic.system_in_place
+anthropic	https://api.anthropic.com	anthropic	claude-haiku-4-5	claude-haiku-4-5	anthropic	-	-	anthropic	-	-	anthropic
+anthropic	https://api.anthropic.com	anthropic	claude-haiku-4-5-20251001	claude-haiku-4-5-20251001	anthropic	-	-	anthropic	-	-	anthropic
+anthropic	https://api.anthropic.com	anthropic	claude-haiku-5-5	claude-haiku-5-5	anthropic	-	system_in_place	anthropic.system_in_place	-	system_in_place	anthropic.system_in_place
+anthropic	https://api.anthropic.com	anthropic	claude-haiku-5-5	claude-haiku-5-5[1m]	anthropic	-	system_in_place	anthropic.system_in_place	-	system_in_place	anthropic.system_in_place
+anthropic	https://api.anthropic.com	anthropic	claude-mythos-5	claude-mythos-5	anthropic	-	system_in_place	anthropic.system_in_place	-	system_in_place	anthropic.system_in_place
+anthropic	https://api.anthropic.com	anthropic	claude-mythos-5	claude-mythos-5[1m]	anthropic	-	system_in_place	anthropic.system_in_place	-	system_in_place	anthropic.system_in_place
+anthropic	https://api.anthropic.com	anthropic	claude-opus-4-5	claude-opus-4-5	anthropic	-	-	anthropic	-	-	anthropic
+anthropic	https://api.anthropic.com	anthropic	claude-opus-4-5-20251101	claude-opus-4-5-20251101	anthropic	-	-	anthropic	-	-	anthropic
+anthropic	https://api.anthropic.com	anthropic	claude-opus-4-6	claude-opus-4-6	anthropic	-	-	anthropic	-	-	anthropic
+anthropic	https://api.anthropic.com	anthropic	claude-opus-4-6	claude-opus-4-6[1m]	anthropic	-	-	anthropic	-	-	anthropic
+anthropic	https://api.anthropic.com	anthropic	claude-opus-4-6-20260205	claude-opus-4-6-20260205	anthropic	-	-	anthropic	-	-	anthropic
+anthropic	https://api.anthropic.com	anthropic	claude-opus-4-7	claude-opus-4-7	anthropic	-	-	anthropic	-	-	anthropic
+anthropic	https://api.anthropic.com	anthropic	claude-opus-4-7	claude-opus-4-7[1m]	anthropic	-	-	anthropic	-	-	anthropic
+anthropic	https://api.anthropic.com	anthropic	claude-opus-4-7-20260416	claude-opus-4-7-20260416	anthropic	-	-	anthropic	-	-	anthropic
+anthropic	https://api.anthropic.com	anthropic	claude-opus-4-8	claude-opus-4-8	anthropic	-	system_in_place	anthropic.system_in_place	-	system_in_place	anthropic.system_in_place
+anthropic	https://api.anthropic.com	anthropic	claude-opus-4-8	claude-opus-4-8[1m]	anthropic	-	system_in_place	anthropic.system_in_place	-	system_in_place	anthropic.system_in_place
+anthropic	https://api.anthropic.com	anthropic	claude-opus-4-8-20260528	claude-opus-4-8-20260528	anthropic	-	system_in_place	anthropic.system_in_place	-	system_in_place	anthropic.system_in_place
+anthropic	https://api.anthropic.com	anthropic	claude-opus-5	claude-opus-5	anthropic	-	system_in_place	anthropic.system_in_place	-	system_in_place	anthropic.system_in_place
+anthropic	https://api.anthropic.com	anthropic	claude-opus-5	claude-opus-5[1m]	anthropic	-	system_in_place	anthropic.system_in_place	-	system_in_place	anthropic.system_in_place
+anthropic	https://api.anthropic.com	anthropic	claude-opus-5-5	claude-opus-5-5	anthropic	-	system_in_place	anthropic.system_in_place	-	system_in_place	anthropic.system_in_place
+anthropic	https://api.anthropic.com	anthropic	claude-opus-5-5	claude-opus-5-5[1m]	anthropic	-	system_in_place	anthropic.system_in_place	-	system_in_place	anthropic.system_in_place
+anthropic	https://api.anthropic.com	anthropic	claude-sonnet-4-5	claude-sonnet-4-5	anthropic	-	-	anthropic	-	-	anthropic
+anthropic	https://api.anthropic.com	anthropic	claude-sonnet-4-5-20250929	claude-sonnet-4-5-20250929	anthropic	-	-	anthropic	-	-	anthropic
+anthropic	https://api.anthropic.com	anthropic	claude-sonnet-4-6	claude-sonnet-4-6	anthropic	-	-	anthropic	-	-	anthropic
+anthropic	https://api.anthropic.com	anthropic	claude-sonnet-4-6	claude-sonnet-4-6[1m]	anthropic	-	-	anthropic	-	-	anthropic
+anthropic	https://api.anthropic.com	anthropic	claude-sonnet-5	claude-sonnet-5	anthropic	-	-	anthropic	-	-	anthropic
+anthropic	https://api.anthropic.com	anthropic	claude-sonnet-5	claude-sonnet-5[1m]	anthropic	-	-	anthropic	-	-	anthropic
+anthropic	https://api.anthropic.com	anthropic	claude-sonnet-5-5	claude-sonnet-5-5	anthropic	-	system_in_place	anthropic.system_in_place	-	system_in_place	anthropic.system_in_place
+anthropic	https://api.anthropic.com	anthropic	claude-sonnet-5-5	claude-sonnet-5-5[1m]	anthropic	-	system_in_place	anthropic.system_in_place	-	system_in_place	anthropic.system_in_place
+google	https://generativelanguage.googleapis.com	google	gemini-2-5-flash-image	gemini-2.5-flash-image	gemini	system_as_user	-	gemini	system_as_user	-	gemini
+google	https://generativelanguage.googleapis.com	google	gemini-2-5-flash-preview-tts	gemini-2.5-flash-preview-tts	gemini	system_as_user	-	gemini	system_as_user	-	gemini
+google	https://generativelanguage.googleapis.com	google	gemini-2-5-pro-preview-tts	gemini-2.5-pro-preview-tts	gemini	system_as_user	-	gemini	system_as_user	-	gemini
+google	https://generativelanguage.googleapis.com	google	gemini-3-1-flash-image-preview	gemini-3.1-flash-image-preview	gemini	system_as_user	-	gemini	system_as_user	-	gemini
+google	https://generativelanguage.googleapis.com	google	gemini-3-1-pro-preview-customtools	gemini-3.1-pro-preview-customtools	gemini	system_as_user	-	gemini	system_as_user	-	gemini
+google	https://generativelanguage.googleapis.com	google	gemini-3-pro-image-preview	gemini-3-pro-image-preview	gemini	system_as_user	-	gemini	system_as_user	-	gemini
+google	https://generativelanguage.googleapis.com	google	gemma-4-26b-a4b-it	gemma-4-26b-a4b-it	gemini	system_as_user	-	gemini	system_as_user	-	gemini
+google	https://generativelanguage.googleapis.com	google	gemma-4-31b-it	gemma-4-31b-it	gemini	system_as_user	-	gemini	system_as_user	-	gemini
+google-ai-studio	https://generativelanguage.googleapis.com/v1beta/openai	google	gemini-2-5-flash	gemini-2.5-flash	openai	system_as_user	-	openai.system_as_user	system_as_user	-	openai.system_as_user
+google-ai-studio	https://generativelanguage.googleapis.com/v1beta/openai	google	gemini-2-5-flash-001	gemini-2.5-flash-001	openai	system_as_user	-	openai.system_as_user	system_as_user	-	openai.system_as_user
+google-ai-studio	https://generativelanguage.googleapis.com/v1beta/openai	google	gemini-2-5-flash-lite	gemini-2.5-flash-lite	openai	system_as_user	-	openai.system_as_user	system_as_user	-	openai.system_as_user
+google-ai-studio	https://generativelanguage.googleapis.com/v1beta/openai	google	gemini-2-5-pro	gemini-2.5-pro	openai	system_as_user	-	openai.system_as_user	system_as_user	-	openai.system_as_user
+google-ai-studio	https://generativelanguage.googleapis.com/v1beta/openai	google	gemini-2-5-pro-001	gemini-2.5-pro-001	openai	system_as_user	-	openai.system_as_user	system_as_user	-	openai.system_as_user
+google-ai-studio	https://generativelanguage.googleapis.com/v1beta/openai	google	gemini-3-1-flash-lite	gemini-3.1-flash-lite	openai	system_as_user	-	openai.system_as_user	system_as_user	-	openai.system_as_user
+google-ai-studio	https://generativelanguage.googleapis.com/v1beta/openai	google	gemini-3-1-flash-lite-preview	gemini-3.1-flash-lite-preview	openai	system_as_user	-	openai.system_as_user	system_as_user	-	openai.system_as_user
+google-ai-studio	https://generativelanguage.googleapis.com/v1beta/openai	google	gemini-3-1-pro-preview	gemini-3.1-pro-preview	openai	system_as_user	-	openai.system_as_user	system_as_user	-	openai.system_as_user
+google-ai-studio	https://generativelanguage.googleapis.com/v1beta/openai	google	gemini-3-5-flash	gemini-3.5-flash	openai	system_as_user	-	openai.system_as_user	system_as_user	-	openai.system_as_user
+google-ai-studio	https://generativelanguage.googleapis.com/v1beta/openai	google	gemini-3-5-flash-lite	gemini-3.5-flash-lite	openai	system_as_user	-	openai.system_as_user	system_as_user	-	openai.system_as_user
+google-ai-studio	https://generativelanguage.googleapis.com/v1beta/openai	google	gemini-3-5-flash-lite	gemini-flash-lite-latest	openai	system_as_user	-	openai.system_as_user	system_as_user	-	openai.system_as_user
+google-ai-studio	https://generativelanguage.googleapis.com/v1beta/openai	google	gemini-3-6-flash	gemini-3.6-flash	openai	system_as_user	-	openai.system_as_user	system_as_user	-	openai.system_as_user
+google-ai-studio	https://generativelanguage.googleapis.com/v1beta/openai	google	gemini-3-7-flash	gemini-3.7-flash	openai	system_as_user	-	openai.system_as_user	system_as_user	-	openai.system_as_user
+google-ai-studio	https://generativelanguage.googleapis.com/v1beta/openai	google	gemini-3-8-flash	gemini-3.8-flash	openai	system_as_user	-	openai.system_as_user	system_as_user	-	openai.system_as_user
+google-ai-studio	https://generativelanguage.googleapis.com/v1beta/openai	google	gemini-3-8-flash	gemini-flash-latest	openai	system_as_user	-	openai.system_as_user	system_as_user	-	openai.system_as_user
+google-ai-studio	https://generativelanguage.googleapis.com/v1beta/openai	google	gemini-3-flash-preview	gemini-3-flash-preview	openai	system_as_user	-	openai.system_as_user	system_as_user	-	openai.system_as_user
+google-ai-studio	https://generativelanguage.googleapis.com/v1beta/openai	google	gemini-4-argon	gemini-4-argon	openai	system_as_user	-	openai.system_as_user	system_as_user	-	openai.system_as_user
+meta	https://api.meta.ai	meta	muse-spark-1-1	muse-spark-1.1	openai	-	-	openai	-	-	openai
+meta	https://api.meta.ai	meta	muse-spark-1-2	muse-spark-1.2	openai	-	-	openai	-	-	openai
+meta	https://api.meta.ai	meta	muse-spark-1-3	muse-spark-1.3	openai	-	-	openai	-	-	openai
+meta	https://api.meta.ai	meta	muse-wonder-1-0	muse-wonder-1.0	openai	-	-	openai	-	-	openai
+minimax	https://api.minimax.io/anthropic	minimax	minimax-m2-5-highspeed	MiniMax-M2.5-highspeed	anthropic	system_as_user	-	anthropic	system_as_user	-	anthropic
+minimax	https://api.minimax.io/anthropic	minimax	minimax-m2-7-highspeed	MiniMax-M2.7-highspeed	anthropic	system_as_user	-	anthropic	system_as_user	-	anthropic
+minimax	https://api.minimax.io/anthropic	minimax	minimax-m3	MiniMax-M3	anthropic	system_as_user	-	anthropic	system_as_user	-	anthropic
+minimax	https://api.minimax.io/anthropic	minimax	minimax-m3-1-flash	MiniMax-M3.1-Flash	anthropic	system_as_user	-	anthropic	system_as_user	-	anthropic
+mistral	https://api.mistral.ai	mistral	devstral-medium-latest	devstral-medium-latest	openai	system_as_user	-	openai.system_as_user	system_as_user	-	openai.system_as_user
+mistral	https://api.mistral.ai	mistral	devstral-small-latest	devstral-small-latest	openai	system_as_user	-	openai.system_as_user	system_as_user	-	openai.system_as_user
+mistral	https://api.mistral.ai	mistral	magistral-medium-latest	magistral-medium-latest	openai	system_as_user	-	openai.system_as_user	system_as_user	-	openai.system_as_user
+mistral	https://api.mistral.ai	mistral	magistral-small-latest	magistral-small-latest	openai	system_as_user	-	openai.system_as_user	system_as_user	-	openai.system_as_user
+mistral	https://api.mistral.ai	mistral	ministral-3b-latest	ministral-3b-latest	openai	system_as_user	-	openai.system_as_user	system_as_user	-	openai.system_as_user
+mistral	https://api.mistral.ai	mistral	ministral-8b-latest	ministral-8b-latest	openai	system_as_user	-	openai.system_as_user	system_as_user	-	openai.system_as_user
+mistral	https://api.mistral.ai	mistral	mistral-embed	mistral-embed	openai	system_as_user	-	openai.system_as_user	system_as_user	-	openai.system_as_user
+mistral	https://api.mistral.ai	mistral	mistral-large-4	mistral-large-4	openai	system_as_user	-	openai.system_as_user	system_as_user	-	openai.system_as_user
+mistral	https://api.mistral.ai	mistral	mistral-medium-latest	mistral-medium-latest	openai	system_as_user	-	openai.system_as_user	system_as_user	-	openai.system_as_user
+mistral	https://api.mistral.ai	mistral	open-mistral-nemo	open-mistral-nemo	openai	system_as_user	-	openai.system_as_user	system_as_user	-	openai.system_as_user
+moonshotai	https://api.moonshot.ai	moonshot	kimi-k2-7-code	kimi-k2.7-code	openai	reasoning_content	-	openai.reasoning_content	reasoning_content	-	openai.reasoning_content
+moonshotai	https://api.moonshot.ai	moonshot	kimi-k2-7-code-highspeed	kimi-k2.7-code-highspeed	openai	reasoning_content	-	openai.reasoning_content	reasoning_content	-	openai.reasoning_content
+moonshotai	https://api.moonshot.ai	moonshot	kimi-k3	kimi-k3	openai	reasoning_content	-	openai.reasoning_content	reasoning_content	-	openai.reasoning_content
+moonshotai	https://api.moonshot.ai	moonshot	kimi-k3-1-pro	kimi-k3.1-pro	openai	reasoning_content	-	openai.reasoning_content	reasoning_content	-	openai.reasoning_content
+moonshotai	https://api.moonshot.ai	moonshot	kimi-k3-1-pro-highspeed	kimi-k3.1-pro-highspeed	openai	reasoning_content	-	openai.reasoning_content	reasoning_content	-	openai.reasoning_content
+ollama-cloud	https://ollama.com	cogito	cogito-2-1-671b-cloud	cogito-2.1:671b-cloud	openai	reasoning+user_turn	-	openai.reasoning+user_turn	reasoning+user_turn	-	openai.reasoning+user_turn
+ollama-cloud	https://ollama.com	deepseek	deepseek-ocr-cloud	deepseek-ocr:cloud	openai	reasoning+user_turn	-	openai.reasoning+user_turn	reasoning+user_turn	-	openai.reasoning+user_turn
+ollama-cloud	https://ollama.com	deepseek	deepseek-v3-1-671b-cloud	deepseek-v3.1:671b-cloud	openai	reasoning+user_turn	-	openai.reasoning+user_turn	reasoning+user_turn	-	openai.reasoning+user_turn
+ollama-cloud	https://ollama.com	deepseek	deepseek-v3-2-cloud	deepseek-v3.2:cloud	openai	reasoning+user_turn	-	openai.reasoning+user_turn	reasoning+user_turn	-	openai.reasoning+user_turn
+ollama-cloud	https://ollama.com	deepseek	deepseek-v4-1-flash-cloud	deepseek-v4.1-flash:cloud	openai	reasoning+user_turn	-	openai.reasoning+user_turn	reasoning+user_turn	-	openai.reasoning+user_turn
+ollama-cloud	https://ollama.com	deepseek	deepseek-v4-flash-0731	deepseek-v4-flash:0731	openai	reasoning+user_turn	-	openai.reasoning+user_turn	reasoning+user_turn	-	openai.reasoning+user_turn
+ollama-cloud	https://ollama.com	deepseek	deepseek-v4-flash-cloud	deepseek-v4-flash:cloud	openai	reasoning+user_turn	-	openai.reasoning+user_turn	reasoning+user_turn	-	openai.reasoning+user_turn
+ollama-cloud	https://ollama.com	deepseek	deepseek-v4-pro	deepseek-v4-pro	openai	reasoning+user_turn	-	openai.reasoning+user_turn	reasoning+user_turn	-	openai.reasoning+user_turn
+ollama-cloud	https://ollama.com	deepseek	deepseek-v4-pro-cloud	deepseek-v4-pro:cloud	openai	reasoning+user_turn	-	openai.reasoning+user_turn	reasoning+user_turn	-	openai.reasoning+user_turn
+ollama-cloud	https://ollama.com	google	gemini-3-flash-preview-cloud	gemini-3-flash-preview:cloud	openai	reasoning+user_turn	-	openai.reasoning+user_turn	reasoning+user_turn	-	openai.reasoning+user_turn
+ollama-cloud	https://ollama.com	google	gemma3-12b-cloud	gemma3:12b-cloud	openai	reasoning+user_turn	-	openai.reasoning+user_turn	reasoning+user_turn	-	openai.reasoning+user_turn
+ollama-cloud	https://ollama.com	google	gemma3-1b	gemma3:1b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	reasoning+user_turn	-	openai.reasoning+user_turn
+ollama-cloud	https://ollama.com	google	gemma3-270m	gemma3:270m	openai	reasoning+user_turn	-	openai.reasoning+user_turn	reasoning+user_turn	-	openai.reasoning+user_turn
+ollama-cloud	https://ollama.com	google	gemma3-27b-cloud	gemma3:27b-cloud	openai	reasoning+user_turn	-	openai.reasoning+user_turn	reasoning+user_turn	-	openai.reasoning+user_turn
+ollama-cloud	https://ollama.com	google	gemma3-4b-cloud	gemma3:4b-cloud	openai	reasoning+user_turn	-	openai.reasoning+user_turn	reasoning+user_turn	-	openai.reasoning+user_turn
+ollama-cloud	https://ollama.com	google	gemma4	gemma4	openai	reasoning+user_turn	-	openai.reasoning+user_turn	reasoning+user_turn	-	openai.reasoning+user_turn
+ollama-cloud	https://ollama.com	google	gemma4-26b	gemma4:26b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	reasoning+user_turn	-	openai.reasoning+user_turn
+ollama-cloud	https://ollama.com	google	gemma4-31b-cloud	gemma4:31b-cloud	openai	reasoning+user_turn	-	openai.reasoning+user_turn	reasoning+user_turn	-	openai.reasoning+user_turn
+ollama-cloud	https://ollama.com	google	gemma4-e2b	gemma4:e2b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	reasoning+user_turn	-	openai.reasoning+user_turn
+ollama-cloud	https://ollama.com	google	gemma4-e4b	gemma4:e4b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	reasoning+user_turn	-	openai.reasoning+user_turn
+ollama-cloud	https://ollama.com	google	gemma4-e4b-it-q4	gemma4:e4b-it-q4_K_M	openai	reasoning+user_turn	-	openai.reasoning+user_turn	reasoning+user_turn	-	openai.reasoning+user_turn
+ollama-cloud	https://ollama.com	google	gemma4-latest	gemma4:latest	openai	reasoning+user_turn	-	openai.reasoning+user_turn	reasoning+user_turn	-	openai.reasoning+user_turn
+ollama-cloud	https://ollama.com	zhipuai	glm-4-6-cloud	glm-4.6:cloud	openai	reasoning+user_turn	-	openai.reasoning+user_turn	reasoning+user_turn	-	openai.reasoning+user_turn
+ollama-cloud	https://ollama.com	zhipuai	glm-4-7-cloud	glm-4.7:cloud	openai	reasoning+user_turn	-	openai.reasoning+user_turn	reasoning+user_turn	-	openai.reasoning+user_turn
+ollama-cloud	https://ollama.com	zhipuai	glm-4-7-flash-cloud	glm-4.7-flash:cloud	openai	reasoning+user_turn	-	openai.reasoning+user_turn	reasoning+user_turn	-	openai.reasoning+user_turn
+ollama-cloud	https://ollama.com	zhipuai	glm-5-1-cloud	glm-5.1:cloud	openai	reasoning+user_turn	-	openai.reasoning+user_turn	reasoning+user_turn	-	openai.reasoning+user_turn
+ollama-cloud	https://ollama.com	zhipuai	glm-5-cloud	glm-5:cloud	openai	reasoning+user_turn	-	openai.reasoning+user_turn	reasoning+user_turn	-	openai.reasoning+user_turn
+ollama-cloud	https://ollama.com	zhipuai	glm-ocr-cloud	glm-ocr:cloud	openai	reasoning+user_turn	-	openai.reasoning+user_turn	reasoning+user_turn	-	openai.reasoning+user_turn
+ollama-cloud	https://ollama.com	openai	gpt-oss-120b-cloud	gpt-oss:120b-cloud	openai	reasoning+user_turn	-	openai.reasoning+user_turn	reasoning+user_turn	-	openai.reasoning+user_turn
+ollama-cloud	https://ollama.com	openai	gpt-oss-20b-cloud	gpt-oss:20b-cloud	openai	reasoning+user_turn	-	openai.reasoning+user_turn	reasoning+user_turn	-	openai.reasoning+user_turn
+ollama-cloud	https://ollama.com	moonshot	kimi-k2-1t-cloud	kimi-k2:1t-cloud	openai	reasoning+user_turn	-	openai.reasoning+user_turn	reasoning+user_turn	-	openai.reasoning+user_turn
+ollama-cloud	https://ollama.com	moonshot	kimi-k2-5-cloud	kimi-k2.5:cloud	openai	reasoning+user_turn	-	openai.reasoning+user_turn	reasoning+user_turn	-	openai.reasoning+user_turn
+ollama-cloud	https://ollama.com	moonshot	kimi-k2-6-cloud	kimi-k2.6:cloud	openai	reasoning+user_turn	-	openai.reasoning+user_turn	reasoning+user_turn	-	openai.reasoning+user_turn
+ollama-cloud	https://ollama.com	moonshot	kimi-k2-thinking-cloud	kimi-k2-thinking:cloud	openai	reasoning+user_turn	-	openai.reasoning+user_turn	reasoning+user_turn	-	openai.reasoning+user_turn
+ollama-cloud	https://ollama.com	moonshot	kimi-k3-1-pro-cloud	kimi-k3.1-pro:cloud	openai	reasoning+user_turn	-	openai.reasoning+user_turn	reasoning+user_turn	-	openai.reasoning+user_turn
+ollama-cloud	https://ollama.com	moonshot	kimi-k3-cloud	kimi-k3:cloud	openai	reasoning+user_turn	-	openai.reasoning+user_turn	reasoning+user_turn	-	openai.reasoning+user_turn
+ollama-cloud	https://ollama.com	minimax	minimax-m2-1-cloud	minimax-m2.1:cloud	openai	reasoning+user_turn	-	openai.reasoning+user_turn	reasoning+user_turn	-	openai.reasoning+user_turn
+ollama-cloud	https://ollama.com	minimax	minimax-m2-5-cloud	minimax-m2.5:cloud	openai	reasoning+user_turn	-	openai.reasoning+user_turn	reasoning+user_turn	-	openai.reasoning+user_turn
+ollama-cloud	https://ollama.com	minimax	minimax-m2-7-cloud	minimax-m2.7:cloud	openai	reasoning+user_turn	-	openai.reasoning+user_turn	reasoning+user_turn	-	openai.reasoning+user_turn
+ollama-cloud	https://ollama.com	minimax	minimax-m2-cloud	minimax-m2:cloud	openai	reasoning+user_turn	-	openai.reasoning+user_turn	reasoning+user_turn	-	openai.reasoning+user_turn
+ollama-cloud	https://ollama.com	minimax	minimax-m3-1-flash-cloud	minimax-m3.1-flash:cloud	openai	reasoning+user_turn	-	openai.reasoning+user_turn	reasoning+user_turn	-	openai.reasoning+user_turn
+ollama-cloud	https://ollama.com	minimax	minimax-m3-cloud	minimax-m3:cloud	openai	reasoning+user_turn	-	openai.reasoning+user_turn	reasoning+user_turn	-	openai.reasoning+user_turn
+ollama-cloud	https://ollama.com	mistral	ministral-3-14b-cloud	ministral-3:14b-cloud	openai	reasoning+user_turn	-	openai.reasoning+user_turn	reasoning+user_turn	-	openai.reasoning+user_turn
+ollama-cloud	https://ollama.com	mistral	ministral-3-3b-cloud	ministral-3:3b-cloud	openai	reasoning+user_turn	-	openai.reasoning+user_turn	reasoning+user_turn	-	openai.reasoning+user_turn
+ollama-cloud	https://ollama.com	mistral	ministral-3-8b-cloud	ministral-3:8b-cloud	openai	reasoning+user_turn	-	openai.reasoning+user_turn	reasoning+user_turn	-	openai.reasoning+user_turn
+ollama-cloud	https://ollama.com	mistral	mistral-large-3-675b-cloud	mistral-large-3:675b-cloud	openai	reasoning+user_turn	-	openai.reasoning+user_turn	reasoning+user_turn	-	openai.reasoning+user_turn
+ollama-cloud	https://ollama.com	mistral	mistral-large-4-cloud	mistral-large-4:cloud	openai	reasoning+user_turn	-	openai.reasoning+user_turn	reasoning+user_turn	-	openai.reasoning+user_turn
+ollama-cloud	https://ollama.com	meta	muse-spark-open-cloud	muse-spark-open:cloud	openai	reasoning+user_turn	-	openai.reasoning+user_turn	reasoning+user_turn	-	openai.reasoning+user_turn
+ollama-cloud	https://ollama.com	nvidia	nemotron-3-nano-30b-cloud	nemotron-3-nano:30b-cloud	openai	reasoning+user_turn	-	openai.reasoning+user_turn	reasoning+user_turn	-	openai.reasoning+user_turn
+ollama-cloud	https://ollama.com	nvidia	nemotron-3-nano-4b	nemotron-3-nano:4b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	reasoning+user_turn	-	openai.reasoning+user_turn
+ollama-cloud	https://ollama.com	nvidia	nemotron-3-super-cloud	nemotron-3-super:cloud	openai	reasoning+user_turn	-	openai.reasoning+user_turn	reasoning+user_turn	-	openai.reasoning+user_turn
+ollama-cloud	https://ollama.com	alibaba	qwen3-5-0-8b	qwen3.5:0.8b	openai	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn
+ollama-cloud	https://ollama.com	alibaba	qwen3-5-122b	qwen3.5:122b	openai	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn
+ollama-cloud	https://ollama.com	alibaba	qwen3-5-27b	qwen3.5:27b	openai	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn
+ollama-cloud	https://ollama.com	alibaba	qwen3-5-2b	qwen3.5:2b	openai	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn
+ollama-cloud	https://ollama.com	alibaba	qwen3-5-35b	qwen3.5:35b	openai	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn
+ollama-cloud	https://ollama.com	alibaba	qwen3-5-397b-cloud	qwen3.5:397b-cloud	openai	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn
+ollama-cloud	https://ollama.com	alibaba	qwen3-5-4b	qwen3.5:4b	openai	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn
+ollama-cloud	https://ollama.com	alibaba	qwen3-5-9b	qwen3.5:9b	openai	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn
+ollama-cloud	https://ollama.com	alibaba	qwen3-coder-30b	qwen3-coder:30b	openai	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn
+ollama-cloud	https://ollama.com	alibaba	qwen3-coder-480b-cloud	qwen3-coder:480b-cloud	openai	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn
+ollama-cloud	https://ollama.com	alibaba	qwen3-coder-next-cloud	qwen3-coder-next:cloud	openai	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn
+ollama-cloud	https://ollama.com	alibaba	qwen3-next-80b-cloud	qwen3-next:80b-cloud	openai	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn
+ollama-cloud	https://ollama.com	alibaba	qwen3-vl-235b-cloud	qwen3-vl:235b-cloud	openai	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn
+ollama-cloud	https://ollama.com	alibaba	qwen3-vl-235b-instruct-cloud	qwen3-vl:235b-instruct-cloud	openai	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn
+ollama-cloud	https://ollama.com	alibaba	qwen3-vl-2b	qwen3-vl:2b	openai	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn
+ollama-cloud	https://ollama.com	alibaba	qwen3-vl-30b	qwen3-vl:30b	openai	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn
+ollama-cloud	https://ollama.com	alibaba	qwen3-vl-32b	qwen3-vl:32b	openai	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn
+ollama-cloud	https://ollama.com	alibaba	qwen3-vl-4b	qwen3-vl:4b	openai	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn
+ollama-cloud	https://ollama.com	alibaba	qwen3-vl-8b	qwen3-vl:8b	openai	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn
+ollama-self		baai	all-minilm-22m	all-minilm:22m	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		baai	all-minilm-33m	all-minilm:33m	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		nexusflow	athene-v2-72b	athene-v2:72b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		nexusflow	athene-v2-latest	athene-v2:latest	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		cohere	aya-35b	aya:35b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		cohere	aya-8b	aya:8b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		cohere	aya-expanse-32b	aya-expanse:32b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		cohere	aya-expanse-8b	aya-expanse:8b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		meta	bakllava-7b	bakllava:7b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		meta	bakllava-latest	bakllava:latest	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		baai	bge-large-335m	bge-large:335m	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		baai	bge-large-latest	bge-large:latest	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		baai	bge-m3-567m	bge-m3:567m	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		baai	bge-m3-latest	bge-m3:latest	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		zhipuai	codegeex4	codegeex4	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		google	codegemma-2b	codegemma:2b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		google	codegemma-7b	codegemma:7b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		meta	codellama-13b	codellama:13b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		meta	codellama-34b	codellama:34b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		meta	codellama-70b	codellama:70b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		meta	codellama-7b	codellama:7b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		alibaba	codeqwen-7b	codeqwen:7b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		alibaba	codeqwen-latest	codeqwen:latest	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		mistral	codestral-22b	codestral:22b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		mistral	codestral-latest	codestral:latest	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		cogito	cogito-14b	cogito:14b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		cogito	cogito-2-1-671b	cogito-2.1:671b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		cogito	cogito-2-1-671b-cloud	cogito-2.1:671b-cloud	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		cogito	cogito-2-1-latest	cogito-2.1:latest	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		cogito	cogito-32b	cogito:32b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		cogito	cogito-3b	cogito:3b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		cogito	cogito-70b	cogito:70b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		cogito	cogito-8b	cogito:8b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		cohere	command-a-111b	command-a:111b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		cohere	command-a-latest	command-a:latest	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		cohere	command-r-35b	command-r:35b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		cohere	command-r-latest	command-r:latest	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		cohere	command-r-plus-104b	command-r-plus:104b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		cohere	command-r-plus-latest	command-r-plus:latest	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		cohere	command-r7b-7b	command-r7b:7b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		cohere	command-r7b-arabic-7b	command-r7b-arabic:7b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		cohere	command-r7b-arabic-latest	command-r7b-arabic:latest	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		cohere	command-r7b-latest	command-r7b:latest	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		databricks	dbrx-132b	dbrx:132b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		databricks	dbrx-latest	dbrx:latest	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		deepseek	deepcoder-1-5b	deepcoder:1.5b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		deepseek	deepcoder-14b	deepcoder:14b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		deepseek	deepscaler-1-5b	deepscaler:1.5b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		deepseek	deepscaler-latest	deepscaler:latest	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		deepseek	deepseek-coder-1-3b	deepseek-coder:1.3b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		deepseek	deepseek-coder-33b	deepseek-coder:33b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		deepseek	deepseek-coder-6-7b	deepseek-coder:6.7b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		deepseek	deepseek-coder-v2-16b	deepseek-coder-v2:16b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		deepseek	deepseek-coder-v2-236b	deepseek-coder-v2:236b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		deepseek	deepseek-coder-v2-instruct	deepseek-coder-v2-instruct	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		deepseek	deepseek-coder-v2-lite-instruct	deepseek-coder-v2-lite-instruct	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		deepseek	deepseek-llm-67b	deepseek-llm:67b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		deepseek	deepseek-llm-7b	deepseek-llm:7b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		deepseek	deepseek-ocr-cloud	deepseek-ocr:cloud	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		deepseek	deepseek-ocr-latest	deepseek-ocr:latest	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		deepseek	deepseek-r1-1-5b	deepseek-r1:1.5b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		deepseek	deepseek-r1-14b	deepseek-r1:14b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		deepseek	deepseek-r1-32b	deepseek-r1:32b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		deepseek	deepseek-r1-671b	deepseek-r1:671b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		deepseek	deepseek-r1-70b	deepseek-r1:70b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		deepseek	deepseek-r1-7b	deepseek-r1:7b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		deepseek	deepseek-r1-8b	deepseek-r1:8b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		deepseek	deepseek-v2-16b	deepseek-v2:16b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		deepseek	deepseek-v2-236b	deepseek-v2:236b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		deepseek	deepseek-v2-5-236b	deepseek-v2.5:236b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		deepseek	deepseek-v2-5-latest	deepseek-v2.5:latest	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		deepseek	deepseek-v3-1-671b	deepseek-v3.1:671b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		deepseek	deepseek-v3-1-671b-cloud	deepseek-v3.1:671b-cloud	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		deepseek	deepseek-v3-1-latest	deepseek-v3.1:latest	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		deepseek	deepseek-v3-2-cloud	deepseek-v3.2:cloud	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		deepseek	deepseek-v3-671b	deepseek-v3:671b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		deepseek	deepseek-v3-latest	deepseek-v3:latest	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		deepseek	deepseek-v4-1-flash-cloud	deepseek-v4.1-flash:cloud	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		deepseek	deepseek-v4-flash-0731	deepseek-v4-flash:0731	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		deepseek	deepseek-v4-flash-cloud	deepseek-v4-flash:cloud	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		deepseek	deepseek-v4-pro	deepseek-v4-pro	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		deepseek	deepseek-v4-pro-cloud	deepseek-v4-pro:cloud	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		mistral	devstral-2-123b	devstral-2:123b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		mistral	devstral-2-latest	devstral-2:latest	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		mistral	devstral-24b	devstral:24b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		mistral	devstral-latest	devstral:latest	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		mistral	devstral-small-2-latest	devstral-small-2:latest	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		cognitivecomputations	dolphin-llama3-70b	dolphin-llama3:70b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		cognitivecomputations	dolphin-llama3-8b	dolphin-llama3:8b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		cognitivecomputations	dolphin-mistral-7b	dolphin-mistral:7b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		cognitivecomputations	dolphin-mistral-latest	dolphin-mistral:latest	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		cognitivecomputations	dolphin-mixtral-8x22b	dolphin-mixtral:8x22b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		cognitivecomputations	dolphin-mixtral-8x7b	dolphin-mixtral:8x7b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		cognitivecomputations	dolphin-phi-2-7b	dolphin-phi:2.7b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		cognitivecomputations	dolphin-phi-latest	dolphin-phi:latest	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		cognitivecomputations	dolphin3-8b	dolphin3:8b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		cognitivecomputations	dolphin3-latest	dolphin3:latest	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		cognitivecomputations	dolphincoder-15b	dolphincoder:15b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		cognitivecomputations	dolphincoder-7b	dolphincoder:7b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		google	embeddinggemma-300m	embeddinggemma:300m	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		google	embeddinggemma-latest	embeddinggemma:latest	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		lgai	exaone-deep-2-4b	exaone-deep:2.4b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		lgai	exaone-deep-32b	exaone-deep:32b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		lgai	exaone-deep-7-8b	exaone-deep:7.8b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		lgai	exaone3-5-2-4b	exaone3.5:2.4b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		lgai	exaone3-5-32b	exaone3.5:32b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		lgai	exaone3-5-7-8b	exaone3.5:7.8b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		tii	falcon-180b	falcon:180b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		tii	falcon-40b	falcon:40b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		tii	falcon-7b	falcon:7b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		tii	falcon2-11b	falcon2:11b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		tii	falcon2-latest	falcon2:latest	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		tii	falcon3-10b	falcon3:10b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		tii	falcon3-1b	falcon3:1b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		tii	falcon3-3b	falcon3:3b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		tii	falcon3-7b	falcon3:7b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		google	functiongemma-latest	functiongemma:latest	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		google	gemini-3-flash-preview-cloud	gemini-3-flash-preview:cloud	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		google	gemini-3-flash-preview-latest	gemini-3-flash-preview:latest	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		google	gemma-2b	gemma:2b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		google	gemma-7b	gemma:7b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		google	gemma2-27b	gemma2:27b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		google	gemma2-2b	gemma2:2b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		google	gemma2-9b	gemma2:9b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		google	gemma3-12b	gemma3:12b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		google	gemma3-12b-cloud	gemma3:12b-cloud	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		google	gemma3-1b	gemma3:1b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		google	gemma3-270m	gemma3:270m	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		google	gemma3-27b	gemma3:27b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		google	gemma3-27b-cloud	gemma3:27b-cloud	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		google	gemma3-4b	gemma3:4b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		google	gemma3-4b-cloud	gemma3:4b-cloud	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		google	gemma3n-e2b	gemma3n:e2b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		google	gemma3n-e4b	gemma3n:e4b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		google	gemma4	gemma4	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		google	gemma4-26b	gemma4:26b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		google	gemma4-31b	gemma4:31b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		google	gemma4-31b-cloud	gemma4:31b-cloud	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		google	gemma4-e2b	gemma4:e2b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		google	gemma4-e4b	gemma4:e4b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		google	gemma4-e4b-it-q4	gemma4:e4b-it-q4_K_M	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		google	gemma4-latest	gemma4:latest	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		zhipuai	glm-4-6-cloud	glm-4.6:cloud	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		zhipuai	glm-4-7-cloud	glm-4.7:cloud	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		zhipuai	glm-4-7-flash-cloud	glm-4.7-flash:cloud	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		zhipuai	glm-5-1-cloud	glm-5.1:cloud	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		zhipuai	glm-5-cloud	glm-5:cloud	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		zhipuai	glm-ocr-cloud	glm-ocr:cloud	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		zhipuai	glm-ocr-latest	glm-ocr:latest	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		zhipuai	glm4-9b	glm4:9b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		zhipuai	glm4-latest	glm4:latest	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		openai	gpt-oss-120b	gpt-oss:120b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		openai	gpt-oss-120b-cloud	gpt-oss:120b-cloud	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		openai	gpt-oss-20b	gpt-oss:20b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		openai	gpt-oss-20b-cloud	gpt-oss:20b-cloud	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		openai	gpt-oss-safeguard-120b	gpt-oss-safeguard:120b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		openai	gpt-oss-safeguard-20b	gpt-oss-safeguard:20b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		ibm	granite-code-20b	granite-code:20b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		ibm	granite-code-34b	granite-code:34b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		ibm	granite-code-3b	granite-code:3b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		ibm	granite-code-8b	granite-code:8b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		ibm	granite-embedding-278m	granite-embedding:278m	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		ibm	granite-embedding-30m	granite-embedding:30m	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		ibm	granite3-1-dense-2b	granite3.1-dense:2b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		ibm	granite3-1-dense-8b	granite3.1-dense:8b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		ibm	granite3-1-moe-1b	granite3.1-moe:1b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		ibm	granite3-1-moe-3b	granite3.1-moe:3b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		ibm	granite3-2-2b	granite3.2:2b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		ibm	granite3-2-8b	granite3.2:8b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		ibm	granite3-2-vision-2b	granite3.2-vision:2b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		ibm	granite3-2-vision-latest	granite3.2-vision:latest	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		ibm	granite3-3-8b	granite3.3:8b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		ibm	granite3-3-latest	granite3.3:latest	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		ibm	granite3-dense-2b	granite3-dense:2b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		ibm	granite3-dense-8b	granite3-dense:8b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		ibm	granite3-guardian-2b	granite3-guardian:2b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		ibm	granite3-guardian-8b	granite3-guardian:8b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		ibm	granite3-moe-1b	granite3-moe:1b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		ibm	granite3-moe-3b	granite3-moe:3b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		ibm	granite4-1-30b	granite4.1:30b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		ibm	granite4-1-3b	granite4.1:3b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		ibm	granite4-1-8b	granite4.1:8b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		ibm	granite4-1b	granite4:1b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		ibm	granite4-350m	granite4:350m	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		ibm	granite4-3b	granite4:3b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		nous	hermes3-3b	hermes3:3b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		nous	hermes3-405b	hermes3:405b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		nous	hermes3-70b	hermes3:70b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		nous	hermes3-8b	hermes3:8b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		internlm	internlm2-20b	internlm2:20b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		internlm	internlm2-5-20b-chat	internlm2_5-20b-chat	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		internlm	internlm2-7b	internlm2:7b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		moonshot	kimi-k2-1t-cloud	kimi-k2:1t-cloud	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		moonshot	kimi-k2-5-cloud	kimi-k2.5:cloud	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		moonshot	kimi-k2-6-cloud	kimi-k2.6:cloud	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		moonshot	kimi-k2-thinking-cloud	kimi-k2-thinking:cloud	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		moonshot	kimi-k3-1-pro-cloud	kimi-k3.1-pro:cloud	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		moonshot	kimi-k3-cloud	kimi-k3:cloud	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		poolside	laguna-xs-2-bf16	laguna-xs.2:bf16	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		poolside	laguna-xs-2-latest	laguna-xs.2:latest	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		poolside	laguna-xs-2-mlx-bf16	laguna-xs.2:mlx-bf16	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		poolside	laguna-xs-2-mxfp8	laguna-xs.2:mxfp8	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		poolside	laguna-xs-2-nvfp4	laguna-xs.2:nvfp4	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		poolside	laguna-xs-2-q4-k-m	laguna-xs.2:q4_K_M	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		poolside	laguna-xs-2-q8-0	laguna-xs.2:q8_0	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		liquid	lfm2-24b	lfm2:24b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		liquid	lfm2-5-thinking-1-2b	lfm2.5-thinking:1.2b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		liquid	lfm2-5-thinking-latest	lfm2.5-thinking:latest	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		liquid	lfm2-latest	lfm2:latest	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		meta	llama-guard3-8b	llama-guard3:8b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		meta	llama-guard3-latest	llama-guard3:latest	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		meta	llama-pro-8b	llama-pro:8b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		meta	llama-pro-latest	llama-pro:latest	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		meta	llama2	llama2	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		meta	llama2-13b	llama2:13b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		meta	llama2-70b	llama2:70b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		meta	llama2-7b	llama2:7b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		meta	llama2-chinese-13b	llama2-chinese:13b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		meta	llama2-chinese-7b	llama2-chinese:7b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		meta	llama2-uncensored-70b	llama2-uncensored:70b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		meta	llama2-uncensored-7b	llama2-uncensored:7b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		meta	llama3	llama3	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		meta	llama3-1	llama3.1	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		meta	llama3-2-1b	llama3.2:1b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		meta	llama3-2-3b	llama3.2:3b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		meta	llama3-2-vision-11b	llama3.2-vision:11b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		meta	llama3-2-vision-90b	llama3.2-vision:90b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		meta	llama3-3-70b	llama3.3:70b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		meta	llama3-3-latest	llama3.3:latest	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		meta	llama3-70b	llama3:70b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		meta	llama3-8b	llama3:8b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		meta	llama3-chatqa-70b	llama3-chatqa:70b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		meta	llama3-chatqa-8b	llama3-chatqa:8b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		meta	llama3-gradient-8b	llama3-gradient:8b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		meta	llama3-gradient-latest	llama3-gradient:latest	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		meta	llama3-groq-tool-use-70b	llama3-groq-tool-use:70b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		meta	llama3-groq-tool-use-8b	llama3-groq-tool-use:8b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		meta	llama4-latest	llama4:latest	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		meta	llama4-maverick	llama4:maverick	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		meta	llama4-scout	llama4:scout	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		meta	llava-13b	llava:13b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		meta	llava-34b	llava:34b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		meta	llava-7b	llava:7b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		meta	llava-llama3-8b	llava-llama3:8b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		meta	llava-llama3-latest	llava-llama3:latest	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		meta	llava-phi3-3-8b	llava-phi3:3.8b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		meta	llava-phi3-latest	llava-phi3:latest	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		mistral	magistral-24b	magistral:24b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		mistral	magistral-latest	magistral:latest	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		mistral	mathstral-7b	mathstral:7b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		mistral	mathstral-latest	mathstral:latest	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		google	medgemma-27b	medgemma:27b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		google	medgemma-4b	medgemma:4b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		google	medgemma1-5-4b	medgemma1.5:4b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		google	medgemma1-5-latest	medgemma1.5:latest	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		cognitivecomputations	megadolphin-120b	megadolphin:120b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		cognitivecomputations	megadolphin-latest	megadolphin:latest	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		openbmb	minicpm-v-8b	minicpm-v:8b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		openbmb	minicpm-v-latest	minicpm-v:latest	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		minimax	minimax-m2-1-cloud	minimax-m2.1:cloud	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		minimax	minimax-m2-5-cloud	minimax-m2.5:cloud	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		minimax	minimax-m2-7-cloud	minimax-m2.7:cloud	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		minimax	minimax-m2-cloud	minimax-m2:cloud	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		minimax	minimax-m3-1-flash-cloud	minimax-m3.1-flash:cloud	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		minimax	minimax-m3-cloud	minimax-m3:cloud	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		mistral	ministral-3-14b	ministral-3:14b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		mistral	ministral-3-14b-cloud	ministral-3:14b-cloud	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		mistral	ministral-3-3b	ministral-3:3b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		mistral	ministral-3-3b-cloud	ministral-3:3b-cloud	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		mistral	ministral-3-8b	ministral-3:8b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		mistral	ministral-3-8b-cloud	ministral-3:8b-cloud	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		mistral	mistral-7b	mistral:7b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		mistral	mistral-7b-instruct-v0-1	mistral-7B-Instruct-v0.1	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		mistral	mistral-7b-instruct-v0-2	mistral-7B-Instruct-v0.2	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		mistral	mistral-large-123b	mistral-large:123b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		mistral	mistral-large-3-675b-cloud	mistral-large-3:675b-cloud	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		mistral	mistral-large-4-cloud	mistral-large-4:cloud	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		mistral	mistral-large-instruct-2407	mistral-large-instruct-2407	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		mistral	mistral-large-latest	mistral-large:latest	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		mistral	mistral-latest	mistral:latest	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		mistral	mistral-medium-3-5-128b	mistral-medium-3.5:128b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		mistral	mistral-medium-3-5-latest	mistral-medium-3.5:latest	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		mistral	mistral-nemo-12b	mistral-nemo:12b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		mistral	mistral-nemo-latest	mistral-nemo:latest	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		mistral	mistral-openorca-7b	mistral-openorca:7b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		mistral	mistral-openorca-latest	mistral-openorca:latest	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		mistral	mistral-small-22b	mistral-small:22b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		mistral	mistral-small-latest	mistral-small:latest	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		mistral	mistral-small3-1-24b	mistral-small3.1:24b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		mistral	mistral-small3-1-latest	mistral-small3.1:latest	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		mistral	mistral-small3-2-24b	mistral-small3.2:24b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		mistral	mistral-small3-2-latest	mistral-small3.2:latest	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		mistral	mistrallite-7b	mistrallite:7b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		mistral	mistrallite-latest	mistrallite:latest	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		mistral	mixtral-8x22b	mixtral:8x22b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		mistral	mixtral-8x22b-instruct-v0-1	mixtral-8x22B-Instruct-v0.1	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		mistral	mixtral-8x7b	mixtral:8x7b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		mistral	mixtral-8x7b-instruct-v0-1	mixtral-8x7B-Instruct-v0.1	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		meta	muse-spark-open-cloud	muse-spark-open:cloud	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		mixedbread	mxbai-embed-large-335m	mxbai-embed-large:335m	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		mixedbread	mxbai-embed-large-latest	mxbai-embed-large:latest	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		nvidia	nemotron-3-nano-30b	nemotron-3-nano:30b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		nvidia	nemotron-3-nano-30b-cloud	nemotron-3-nano:30b-cloud	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		nvidia	nemotron-3-nano-4b	nemotron-3-nano:4b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		nvidia	nemotron-3-super-120b	nemotron-3-super:120b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		nvidia	nemotron-3-super-cloud	nemotron-3-super:cloud	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		nvidia	nemotron-3-super-latest	nemotron-3-super:latest	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		nvidia	nemotron-70b	nemotron:70b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		nvidia	nemotron-cascade-2-30b	nemotron-cascade-2:30b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		nvidia	nemotron-cascade-2-latest	nemotron-cascade-2:latest	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		nvidia	nemotron-latest	nemotron:latest	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		nvidia	nemotron-mini-4b	nemotron-mini:4b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		nvidia	nemotron-mini-latest	nemotron-mini:latest	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		nvidia	nemotron3-8b	nemotron3:8b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		nvidia	nemotron3-latest	nemotron3:latest	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		intel	neural-chat-7b	neural-chat:7b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		intel	neural-chat-latest	neural-chat:latest	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		nomic	nomic-embed-text-latest	nomic-embed-text:latest	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		nomic	nomic-embed-text-v2-moe-475m	nomic-embed-text-v2-moe:475m	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		nomic	nomic-embed-text-v2-moe-latest	nomic-embed-text-v2-moe:latest	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		nous	nous-hermes-13b	nous-hermes:13b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		nous	nous-hermes-7b	nous-hermes:7b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		nous	nous-hermes2-10-7b	nous-hermes2:10.7b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		nous	nous-hermes2-34b	nous-hermes2:34b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		nous	nous-hermes2-mixtral-8x7b	nous-hermes2-mixtral:8x7b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		nous	nous-hermes2-mixtral-latest	nous-hermes2-mixtral:latest	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		allenai	olmo-3-1-32b	olmo-3.1:32b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		allenai	olmo-3-1-latest	olmo-3.1:latest	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		allenai	olmo-3-32b	olmo-3:32b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		allenai	olmo-3-7b	olmo-3:7b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		allenai	olmo2-13b	olmo2:13b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		allenai	olmo2-7b	olmo2:7b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		openchat	openchat-7b	openchat:7b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		openchat	openchat-latest	openchat:latest	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		nous	openhermes-7b	openhermes:7b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		nous	openhermes-latest	openhermes:latest	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		pankajmathur	orca-mini-13b	orca-mini:13b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		pankajmathur	orca-mini-3b	orca-mini:3b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		pankajmathur	orca-mini-70b	orca-mini:70b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		pankajmathur	orca-mini-7b	orca-mini:7b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		microsoft	orca2-13b	orca2:13b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		microsoft	orca2-7b	orca2:7b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		baai	paraphrase-multilingual-278m	paraphrase-multilingual:278m	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		baai	paraphrase-multilingual-latest	paraphrase-multilingual:latest	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		microsoft	phi-2-7b	phi:2.7b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		microsoft	phi-latest	phi:latest	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		microsoft	phi3-14b	phi3:14b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		microsoft	phi3-3-8b	phi3:3.8b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		microsoft	phi3-5-3-8b	phi3.5:3.8b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		microsoft	phi3-5-latest	phi3.5:latest	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		microsoft	phi4-14b	phi4:14b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		microsoft	phi4-latest	phi4:latest	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		microsoft	phi4-mini-3-8b	phi4-mini:3.8b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		microsoft	phi4-mini-latest	phi4-mini:latest	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		microsoft	phi4-mini-reasoning-3-8b	phi4-mini-reasoning:3.8b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		microsoft	phi4-mini-reasoning-latest	phi4-mini-reasoning:latest	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		microsoft	phi4-reasoning-14b	phi4-reasoning:14b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		microsoft	phi4-reasoning-latest	phi4-reasoning:latest	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		microsoft	phind-codellama-34b	phind-codellama:34b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		microsoft	phind-codellama-latest	phind-codellama:latest	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		alibaba	qwen-0-5b	qwen:0.5b	openai	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn	-	-	openai
+ollama-self		alibaba	qwen-1-8b	qwen:1.8b	openai	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn	-	-	openai
+ollama-self		alibaba	qwen-110b	qwen:110b	openai	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn	-	-	openai
+ollama-self		alibaba	qwen-14b	qwen:14b	openai	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn	-	-	openai
+ollama-self		alibaba	qwen-32b	qwen:32b	openai	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn	-	-	openai
+ollama-self		alibaba	qwen-4b	qwen:4b	openai	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn	-	-	openai
+ollama-self		alibaba	qwen-72b	qwen:72b	openai	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn	-	-	openai
+ollama-self		alibaba	qwen-7b	qwen:7b	openai	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn	-	-	openai
+ollama-self		alibaba	qwen2-0-5b	qwen2:0.5b	openai	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn	-	-	openai
+ollama-self		alibaba	qwen2-1-5b	qwen2:1.5b	openai	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn	-	-	openai
+ollama-self		alibaba	qwen2-5-0-5b	qwen2.5:0.5b	openai	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn	-	-	openai
+ollama-self		alibaba	qwen2-5-1-5b	qwen2.5:1.5b	openai	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn	-	-	openai
+ollama-self		alibaba	qwen2-5-14b	qwen2.5:14b	openai	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn	-	-	openai
+ollama-self		alibaba	qwen2-5-32b	qwen2.5:32b	openai	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn	-	-	openai
+ollama-self		alibaba	qwen2-5-3b	qwen2.5:3b	openai	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn	-	-	openai
+ollama-self		alibaba	qwen2-5-72b	qwen2.5:72b	openai	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn	-	-	openai
+ollama-self		alibaba	qwen2-5-7b	qwen2.5:7b	openai	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn	-	-	openai
+ollama-self		alibaba	qwen2-5-coder-0-5b	qwen2.5-coder:0.5b	openai	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn	-	-	openai
+ollama-self		alibaba	qwen2-5-coder-1-5b	qwen2.5-coder:1.5b	openai	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn	-	-	openai
+ollama-self		alibaba	qwen2-5-coder-14b	qwen2.5-coder:14b	openai	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn	-	-	openai
+ollama-self		alibaba	qwen2-5-coder-32b	qwen2.5-coder:32b	openai	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn	-	-	openai
+ollama-self		alibaba	qwen2-5-coder-3b	qwen2.5-coder:3b	openai	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn	-	-	openai
+ollama-self		alibaba	qwen2-5-coder-7b	qwen2.5-coder:7b	openai	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn	-	-	openai
+ollama-self		alibaba	qwen2-5vl-32b	qwen2.5vl:32b	openai	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn	-	-	openai
+ollama-self		alibaba	qwen2-5vl-3b	qwen2.5vl:3b	openai	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn	-	-	openai
+ollama-self		alibaba	qwen2-5vl-72b	qwen2.5vl:72b	openai	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn	-	-	openai
+ollama-self		alibaba	qwen2-5vl-7b	qwen2.5vl:7b	openai	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn	-	-	openai
+ollama-self		alibaba	qwen2-72b	qwen2:72b	openai	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn	-	-	openai
+ollama-self		alibaba	qwen2-7b	qwen2:7b	openai	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn	-	-	openai
+ollama-self		alibaba	qwen2-math-1-5b	qwen2-math:1.5b	openai	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn	-	-	openai
+ollama-self		alibaba	qwen2-math-72b	qwen2-math:72b	openai	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn	-	-	openai
+ollama-self		alibaba	qwen2-math-7b	qwen2-math:7b	openai	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn	-	-	openai
+ollama-self		alibaba	qwen3-0-6b	qwen3:0.6b	openai	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn	-	-	openai
+ollama-self		alibaba	qwen3-1-7b	qwen3:1.7b	openai	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn	-	-	openai
+ollama-self		alibaba	qwen3-14b	qwen3:14b	openai	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn	-	-	openai
+ollama-self		alibaba	qwen3-235b	qwen3:235b	openai	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn	-	-	openai
+ollama-self		alibaba	qwen3-30b	qwen3:30b	openai	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn	-	-	openai
+ollama-self		alibaba	qwen3-32b	qwen3:32b	openai	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn	-	-	openai
+ollama-self		alibaba	qwen3-4b	qwen3:4b	openai	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn	-	-	openai
+ollama-self		alibaba	qwen3-5-0-8b	qwen3.5:0.8b	openai	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn	-	-	openai
+ollama-self		alibaba	qwen3-5-122b	qwen3.5:122b	openai	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn	-	-	openai
+ollama-self		alibaba	qwen3-5-27b	qwen3.5:27b	openai	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn	-	-	openai
+ollama-self		alibaba	qwen3-5-2b	qwen3.5:2b	openai	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn	-	-	openai
+ollama-self		alibaba	qwen3-5-35b	qwen3.5:35b	openai	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn	-	-	openai
+ollama-self		alibaba	qwen3-5-397b	qwen3.5:397b	openai	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn	-	-	openai
+ollama-self		alibaba	qwen3-5-397b-cloud	qwen3.5:397b-cloud	openai	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn	-	-	openai
+ollama-self		alibaba	qwen3-5-4b	qwen3.5:4b	openai	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn	-	-	openai
+ollama-self		alibaba	qwen3-5-9b	qwen3.5:9b	openai	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn	-	-	openai
+ollama-self		alibaba	qwen3-6-27b	qwen3.6:27b	openai	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn	-	-	openai
+ollama-self		alibaba	qwen3-6-35b	qwen3.6:35b	openai	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn	-	-	openai
+ollama-self		alibaba	qwen3-8b	qwen3:8b	openai	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn	-	-	openai
+ollama-self		alibaba	qwen3-coder-30b	qwen3-coder:30b	openai	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn	-	-	openai
+ollama-self		alibaba	qwen3-coder-480b	qwen3-coder:480b	openai	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn	-	-	openai
+ollama-self		alibaba	qwen3-coder-480b-cloud	qwen3-coder:480b-cloud	openai	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn	-	-	openai
+ollama-self		alibaba	qwen3-coder-next-cloud	qwen3-coder-next:cloud	openai	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn	-	-	openai
+ollama-self		alibaba	qwen3-coder-next-latest	qwen3-coder-next:latest	openai	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn	-	-	openai
+ollama-self		alibaba	qwen3-coder-next-q4-k-m	qwen3-coder-next:q4_K_M	openai	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn	-	-	openai
+ollama-self		alibaba	qwen3-coder-next-q8-0	qwen3-coder-next:q8_0	openai	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn	-	-	openai
+ollama-self		alibaba	qwen3-embedding-0-6b	qwen3-embedding:0.6b	openai	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn	-	-	openai
+ollama-self		alibaba	qwen3-embedding-4b	qwen3-embedding:4b	openai	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn	-	-	openai
+ollama-self		alibaba	qwen3-embedding-8b	qwen3-embedding:8b	openai	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn	-	-	openai
+ollama-self		alibaba	qwen3-next-80b	qwen3-next:80b	openai	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn	-	-	openai
+ollama-self		alibaba	qwen3-next-80b-cloud	qwen3-next:80b-cloud	openai	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn	-	-	openai
+ollama-self		alibaba	qwen3-next-latest	qwen3-next:latest	openai	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn	-	-	openai
+ollama-self		alibaba	qwen3-vl-235b	qwen3-vl:235b	openai	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn	-	-	openai
+ollama-self		alibaba	qwen3-vl-235b-cloud	qwen3-vl:235b-cloud	openai	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn	-	-	openai
+ollama-self		alibaba	qwen3-vl-235b-instruct-cloud	qwen3-vl:235b-instruct-cloud	openai	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn	-	-	openai
+ollama-self		alibaba	qwen3-vl-2b	qwen3-vl:2b	openai	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn	-	-	openai
+ollama-self		alibaba	qwen3-vl-30b	qwen3-vl:30b	openai	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn	-	-	openai
+ollama-self		alibaba	qwen3-vl-32b	qwen3-vl:32b	openai	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn	-	-	openai
+ollama-self		alibaba	qwen3-vl-4b	qwen3-vl:4b	openai	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn	-	-	openai
+ollama-self		alibaba	qwen3-vl-8b	qwen3-vl:8b	openai	reasoning+system_as_user+user_turn	-	openai.reasoning+system_as_user+user_turn	-	-	openai
+ollama-self		alibaba	qwq-32b	qwq:32b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		alibaba	qwq-latest	qwq:latest	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		deepseek	r1-1776-671b	r1-1776:671b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		deepseek	r1-1776-70b	r1-1776:70b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		mistral	samantha-mistral-7b	samantha-mistral:7b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		mistral	samantha-mistral-latest	samantha-mistral:latest	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		google	shieldgemma-27b	shieldgemma:27b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		google	shieldgemma-2b	shieldgemma:2b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		google	shieldgemma-9b	shieldgemma:9b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		huggingface	smollm-1-7b	smollm:1.7b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		huggingface	smollm-135m	smollm:135m	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		huggingface	smollm-360m	smollm:360m	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		huggingface	smollm2-1-7b	smollm2:1.7b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		huggingface	smollm2-135m	smollm2:135m	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		huggingface	smollm2-360m	smollm2:360m	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		snowflake	snowflake-arctic-embed-110m	snowflake-arctic-embed:110m	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		snowflake	snowflake-arctic-embed-137m	snowflake-arctic-embed:137m	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		snowflake	snowflake-arctic-embed-22m	snowflake-arctic-embed:22m	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		snowflake	snowflake-arctic-embed-335m	snowflake-arctic-embed:335m	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		snowflake	snowflake-arctic-embed2-568m	snowflake-arctic-embed2:568m	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		upstage	solar-10-7b	solar:10.7b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		upstage	solar-latest	solar:latest	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		upstage	solar-pro-22b	solar-pro:22b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		upstage	solar-pro-latest	solar-pro:latest	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		stability	stable-beluga-13b	stable-beluga:13b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		stability	stable-beluga-70b	stable-beluga:70b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		stability	stable-beluga-7b	stable-beluga:7b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		stability	stable-code-3b	stable-code:3b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		stability	stable-code-latest	stable-code:latest	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		stability	stablelm-zephyr-3b	stablelm-zephyr:3b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		stability	stablelm-zephyr-latest	stablelm-zephyr:latest	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		stability	stablelm2-1-6b	stablelm2:1.6b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		stability	stablelm2-12b	stablelm2:12b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		bigcode	starcoder-7b	starcoder:7b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		bigcode	starcoder-latest	starcoder:latest	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		bigcode	starcoder2-15b	starcoder2:15b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		bigcode	starcoder2-3b	starcoder2:3b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		bigcode	starcoder2-7b	starcoder2:7b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		starling	starling-lm-7b	starling-lm:7b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		starling	starling-lm-latest	starling-lm:latest	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		tinyllama	tinydolphin-1-1b	tinydolphin:1.1b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		tinyllama	tinydolphin-latest	tinydolphin:latest	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		tinyllama	tinyllama-1-1b	tinyllama:1.1b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		tinyllama	tinyllama-latest	tinyllama:latest	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		google	translategemma-27b	translategemma:27b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		google	translategemma-4b	translategemma:4b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		mistral	yarn-mistral-7b	yarn-mistral:7b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		mistral	yarn-mistral-latest	yarn-mistral:latest	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		01ai	yi-34b	yi:34b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		01ai	yi-6b	yi:6b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		01ai	yi-9b	yi:9b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		01ai	yi-coder-1-5b	yi-coder:1.5b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		01ai	yi-coder-9b	yi-coder:9b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		huggingface	zephyr-7b	zephyr:7b	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+ollama-self		huggingface	zephyr-latest	zephyr:latest	openai	reasoning+user_turn	-	openai.reasoning+user_turn	-	-	openai
+openai	https://api.openai.com	openai	chatgpt-4o-latest	chatgpt-4o-latest	openai_responses	-	-	openai_responses	-	-	openai_responses
+openai	https://api.openai.com	openai	ft-gpt-3-5-turbo	ft:gpt-3.5-turbo	openai	-	-	openai	-	-	openai
+openai	https://api.openai.com	openai	ft-gpt-3-5-turbo-0125	ft:gpt-3.5-turbo-0125	openai	-	-	openai	-	-	openai
+openai	https://api.openai.com	openai	ft-gpt-3-5-turbo-0613	ft:gpt-3.5-turbo-0613	openai	-	-	openai	-	-	openai
+openai	https://api.openai.com	openai	ft-gpt-3-5-turbo-1106	ft:gpt-3.5-turbo-1106	openai	-	-	openai	-	-	openai
+openai	https://api.openai.com	openai	ft-gpt-4-0613	ft:gpt-4-0613	openai	-	-	openai	-	-	openai
+openai	https://api.openai.com	openai	ft-gpt-4-1-2025-04-14	ft:gpt-4.1-2025-04-14	openai_responses	-	-	openai_responses	-	-	openai_responses
+openai	https://api.openai.com	openai	ft-gpt-4-1-mini-2025-04-14	ft:gpt-4.1-mini-2025-04-14	openai_responses	-	-	openai_responses	-	-	openai_responses
+openai	https://api.openai.com	openai	ft-gpt-4-1-nano-2025-04-14	ft:gpt-4.1-nano-2025-04-14	openai_responses	-	-	openai_responses	-	-	openai_responses
+openai	https://api.openai.com	openai	ft-gpt-4o-2024-08-06	ft:gpt-4o-2024-08-06	openai_responses	-	-	openai_responses	-	-	openai_responses
+openai	https://api.openai.com	openai	ft-gpt-4o-2024-11-20	ft:gpt-4o-2024-11-20	openai_responses	-	-	openai_responses	-	-	openai_responses
+openai	https://api.openai.com	openai	ft-gpt-4o-mini-2024-07-18	ft:gpt-4o-mini-2024-07-18	openai_responses	-	-	openai_responses	-	-	openai_responses
+openai	https://api.openai.com	openai	ft-o4-mini-2025-04-16	ft:o4-mini-2025-04-16	openai_responses	-	-	openai_responses	-	-	openai_responses
+openai	https://api.openai.com	openai	gpt-3-5-turbo	gpt-3.5-turbo	openai	-	-	openai	-	-	openai
+openai	https://api.openai.com	openai	gpt-3-5-turbo-0125	gpt-3.5-turbo-0125	openai	-	-	openai	-	-	openai
+openai	https://api.openai.com	openai	gpt-3-5-turbo-1106	gpt-3.5-turbo-1106	openai	-	-	openai	-	-	openai
+openai	https://api.openai.com	openai	gpt-3-5-turbo-16k	gpt-3.5-turbo-16k	openai	-	-	openai	-	-	openai
+openai	https://api.openai.com	openai	gpt-4	gpt-4	openai	-	-	openai	-	-	openai
+openai	https://api.openai.com	openai	gpt-4-0125-preview	gpt-4-0125-preview	openai	-	-	openai	-	-	openai
+openai	https://api.openai.com	openai	gpt-4-0314	gpt-4-0314	openai	-	-	openai	-	-	openai
+openai	https://api.openai.com	openai	gpt-4-0613	gpt-4-0613	openai	-	-	openai	-	-	openai
+openai	https://api.openai.com	openai	gpt-4-1	gpt-4.1	openai_responses	-	-	openai_responses	-	-	openai_responses
+openai	https://api.openai.com	openai	gpt-4-1-2025-04-14	gpt-4.1-2025-04-14	openai_responses	-	-	openai_responses	-	-	openai_responses
+openai	https://api.openai.com	openai	gpt-4-1-mini	gpt-4.1-mini	openai_responses	-	-	openai_responses	-	-	openai_responses
+openai	https://api.openai.com	openai	gpt-4-1-mini-2025-04-14	gpt-4.1-mini-2025-04-14	openai_responses	-	-	openai_responses	-	-	openai_responses
+openai	https://api.openai.com	openai	gpt-4-1-nano	gpt-4.1-nano	openai_responses	-	-	openai_responses	-	-	openai_responses
+openai	https://api.openai.com	openai	gpt-4-1-nano-2025-04-14	gpt-4.1-nano-2025-04-14	openai_responses	-	-	openai_responses	-	-	openai_responses
+openai	https://api.openai.com	openai	gpt-4-1106-preview	gpt-4-1106-preview	openai	-	-	openai	-	-	openai
+openai	https://api.openai.com	openai	gpt-4-turbo	gpt-4-turbo	openai	-	-	openai	-	-	openai
+openai	https://api.openai.com	openai	gpt-4-turbo-2024-04-09	gpt-4-turbo-2024-04-09	openai	-	-	openai	-	-	openai
+openai	https://api.openai.com	openai	gpt-4-turbo-preview	gpt-4-turbo-preview	openai	-	-	openai	-	-	openai
+openai	https://api.openai.com	openai	gpt-4o	gpt-4o	openai_responses	-	-	openai_responses	-	-	openai_responses
+openai	https://api.openai.com	openai	gpt-4o-2024-05-13	gpt-4o-2024-05-13	openai_responses	-	-	openai_responses	-	-	openai_responses
+openai	https://api.openai.com	openai	gpt-4o-2024-08-06	gpt-4o-2024-08-06	openai_responses	-	-	openai_responses	-	-	openai_responses
+openai	https://api.openai.com	openai	gpt-4o-2024-11-20	gpt-4o-2024-11-20	openai_responses	-	-	openai_responses	-	-	openai_responses
+openai	https://api.openai.com	openai	gpt-4o-audio-preview	gpt-4o-audio-preview	openai	-	-	openai	-	-	openai
+openai	https://api.openai.com	openai	gpt-4o-audio-preview-2024-12-17	gpt-4o-audio-preview-2024-12-17	openai	-	-	openai	-	-	openai
+openai	https://api.openai.com	openai	gpt-4o-audio-preview-2025-06-03	gpt-4o-audio-preview-2025-06-03	openai	-	-	openai	-	-	openai
+openai	https://api.openai.com	openai	gpt-4o-mini	gpt-4o-mini	openai_responses	-	-	openai_responses	-	-	openai_responses
+openai	https://api.openai.com	openai	gpt-4o-mini-2024-07-18	gpt-4o-mini-2024-07-18	openai_responses	-	-	openai_responses	-	-	openai_responses
+openai	https://api.openai.com	openai	gpt-4o-mini-audio-preview	gpt-4o-mini-audio-preview	openai	-	-	openai	-	-	openai
+openai	https://api.openai.com	openai	gpt-4o-mini-audio-preview-2024-12-17	gpt-4o-mini-audio-preview-2024-12-17	openai	-	-	openai	-	-	openai
+openai	https://api.openai.com	openai	gpt-4o-mini-realtime-preview	gpt-4o-mini-realtime-preview	openai	-	-	openai	-	-	openai
+openai	https://api.openai.com	openai	gpt-4o-mini-realtime-preview-2024-12-17	gpt-4o-mini-realtime-preview-2024-12-17	openai	-	-	openai	-	-	openai
+openai	https://api.openai.com	openai	gpt-4o-mini-search-preview	gpt-4o-mini-search-preview	openai	-	-	openai	-	-	openai
+openai	https://api.openai.com	openai	gpt-4o-mini-search-preview-2025-03-11	gpt-4o-mini-search-preview-2025-03-11	openai	-	-	openai	-	-	openai
+openai	https://api.openai.com	openai	gpt-4o-realtime-preview	gpt-4o-realtime-preview	openai	-	-	openai	-	-	openai
+openai	https://api.openai.com	openai	gpt-4o-realtime-preview-2024-12-17	gpt-4o-realtime-preview-2024-12-17	openai	-	-	openai	-	-	openai
+openai	https://api.openai.com	openai	gpt-4o-realtime-preview-2025-06-03	gpt-4o-realtime-preview-2025-06-03	openai	-	-	openai	-	-	openai
+openai	https://api.openai.com	openai	gpt-4o-search-preview	gpt-4o-search-preview	openai	-	-	openai	-	-	openai
+openai	https://api.openai.com	openai	gpt-4o-search-preview-2025-03-11	gpt-4o-search-preview-2025-03-11	openai	-	-	openai	-	-	openai
+openai	https://api.openai.com	openai	gpt-5	gpt-5	openai_responses	-	-	openai_responses	-	-	openai_responses
+openai	https://api.openai.com	openai	gpt-5-1	gpt-5.1	openai_responses	-	-	openai_responses	-	-	openai_responses
+openai	https://api.openai.com	openai	gpt-5-1-2025-11-13	gpt-5.1-2025-11-13	openai_responses	-	-	openai_responses	-	-	openai_responses
+openai	https://api.openai.com	openai	gpt-5-1-chat-latest	gpt-5.1-chat-latest	openai_responses	-	-	openai_responses	-	-	openai_responses
+openai	https://api.openai.com	openai	gpt-5-2	gpt-5.2	openai_responses	-	-	openai_responses	-	-	openai_responses
+openai	https://api.openai.com	openai	gpt-5-2-2025-12-11	gpt-5.2-2025-12-11	openai_responses	-	-	openai_responses	-	-	openai_responses
+openai	https://api.openai.com	openai	gpt-5-2-chat-latest	gpt-5.2-chat-latest	openai_responses	-	-	openai_responses	-	-	openai_responses
+openai	https://api.openai.com	openai	gpt-5-2025-08-07	gpt-5-2025-08-07	openai_responses	-	-	openai_responses	-	-	openai_responses
+openai	https://api.openai.com	openai	gpt-5-3-chat-latest	gpt-5.3-chat-latest	openai_responses	-	-	openai_responses	-	-	openai_responses
+openai	https://api.openai.com	openai	gpt-5-4	gpt-5.4	openai_responses	-	-	openai_responses	-	-	openai_responses
+openai	https://api.openai.com	openai	gpt-5-4-2026-03-05	gpt-5.4-2026-03-05	openai_responses	-	-	openai_responses	-	-	openai_responses
+openai	https://api.openai.com	openai	gpt-5-4-mini	gpt-5.4-mini	openai_responses	-	-	openai_responses	-	-	openai_responses
+openai	https://api.openai.com	openai	gpt-5-4-mini-2026-03-17	gpt-5.4-mini-2026-03-17	openai_responses	-	-	openai_responses	-	-	openai_responses
+openai	https://api.openai.com	openai	gpt-5-4-nano	gpt-5.4-nano	openai_responses	-	-	openai_responses	-	-	openai_responses
+openai	https://api.openai.com	openai	gpt-5-4-nano-2026-03-17	gpt-5.4-nano-2026-03-17	openai_responses	-	-	openai_responses	-	-	openai_responses
+openai	https://api.openai.com	openai	gpt-5-5	gpt-5.5	openai_responses	-	-	openai_responses	-	-	openai_responses
+openai	https://api.openai.com	openai	gpt-5-5-2026-04-23	gpt-5.5-2026-04-23	openai_responses	-	-	openai_responses	-	-	openai_responses
+openai	https://api.openai.com	openai	gpt-5-5-pro	gpt-5.5-pro	openai_responses	-	-	openai_responses	-	-	openai_responses
+openai	https://api.openai.com	openai	gpt-5-6	gpt-5.6	openai_responses	-	-	openai_responses	-	-	openai_responses
+openai	https://api.openai.com	openai	gpt-5-6-luna	gpt-5.6-luna	openai_responses	-	-	openai_responses	-	-	openai_responses
+openai	https://api.openai.com	openai	gpt-5-6-sol	gpt-5.6-sol	openai_responses	-	-	openai_responses	-	-	openai_responses
+openai	https://api.openai.com	openai	gpt-5-6-terra	gpt-5.6-terra	openai_responses	-	-	openai_responses	-	-	openai_responses
+openai	https://api.openai.com	openai	gpt-5-chat	gpt-5-chat	openai_responses	-	-	openai_responses	-	-	openai_responses
+openai	https://api.openai.com	openai	gpt-5-chat-latest	gpt-5-chat-latest	openai_responses	-	-	openai_responses	-	-	openai_responses
+openai	https://api.openai.com	openai	gpt-5-mini	gpt-5-mini	openai_responses	-	-	openai_responses	-	-	openai_responses
+openai	https://api.openai.com	openai	gpt-5-mini-2025-08-07	gpt-5-mini-2025-08-07	openai_responses	-	-	openai_responses	-	-	openai_responses
+openai	https://api.openai.com	openai	gpt-5-nano	gpt-5-nano	openai_responses	-	-	openai_responses	-	-	openai_responses
+openai	https://api.openai.com	openai	gpt-5-nano-2025-08-07	gpt-5-nano-2025-08-07	openai_responses	-	-	openai_responses	-	-	openai_responses
+openai	https://api.openai.com	openai	gpt-5-search-api	gpt-5-search-api	openai	-	-	openai	-	-	openai
+openai	https://api.openai.com	openai	gpt-5-search-api-2025-10-14	gpt-5-search-api-2025-10-14	openai	-	-	openai	-	-	openai
+openai	https://api.openai.com	openai	gpt-6-1-sol	gpt-6.1-sol	openai_responses	-	-	openai_responses	-	-	openai_responses
+openai	https://api.openai.com	openai	gpt-6-1-terra	gpt-6.1-terra	openai_responses	-	-	openai_responses	-	-	openai_responses
+openai	https://api.openai.com	openai	gpt-6-astra	gpt-6-astra	openai_responses	-	-	openai_responses	-	-	openai_responses
+openai	https://api.openai.com	openai	gpt-6-luna	gpt-6-luna	openai_responses	-	-	openai_responses	-	-	openai_responses
+openai	https://api.openai.com	openai	gpt-6-sol	gpt-6-sol	openai_responses	-	-	openai_responses	-	-	openai_responses
+openai	https://api.openai.com	openai	gpt-audio	gpt-audio	openai	-	-	openai	-	-	openai
+openai	https://api.openai.com	openai	gpt-audio-1-5	gpt-audio-1.5	openai	-	-	openai	-	-	openai
+openai	https://api.openai.com	openai	gpt-audio-2025-08-28	gpt-audio-2025-08-28	openai	-	-	openai	-	-	openai
+openai	https://api.openai.com	openai	gpt-audio-mini	gpt-audio-mini	openai	-	-	openai	-	-	openai
+openai	https://api.openai.com	openai	gpt-audio-mini-2025-10-06	gpt-audio-mini-2025-10-06	openai	-	-	openai	-	-	openai
+openai	https://api.openai.com	openai	gpt-audio-mini-2025-12-15	gpt-audio-mini-2025-12-15	openai	-	-	openai	-	-	openai
+openai	https://api.openai.com	openai	gpt-realtime	gpt-realtime	openai	-	-	openai	-	-	openai
+openai	https://api.openai.com	openai	gpt-realtime-1-5	gpt-realtime-1.5	openai	-	-	openai	-	-	openai
+openai	https://api.openai.com	openai	gpt-realtime-2	gpt-realtime-2	openai	-	-	openai	-	-	openai
+openai	https://api.openai.com	openai	gpt-realtime-2025-08-28	gpt-realtime-2025-08-28	openai	-	-	openai	-	-	openai
+openai	https://api.openai.com	openai	gpt-realtime-mini	gpt-realtime-mini	openai	-	-	openai	-	-	openai
+openai	https://api.openai.com	openai	gpt-realtime-mini-2025-10-06	gpt-realtime-mini-2025-10-06	openai	-	-	openai	-	-	openai
+openai	https://api.openai.com	openai	gpt-realtime-mini-2025-12-15	gpt-realtime-mini-2025-12-15	openai	-	-	openai	-	-	openai
+openai	https://api.openai.com	openai	o1	o1	openai_responses	-	-	openai_responses	-	-	openai_responses
+openai	https://api.openai.com	openai	o1-2024-12-17	o1-2024-12-17	openai_responses	-	-	openai_responses	-	-	openai_responses
+openai	https://api.openai.com	openai	o3	o3	openai_responses	-	-	openai_responses	-	-	openai_responses
+openai	https://api.openai.com	openai	o3-2025-04-16	o3-2025-04-16	openai_responses	-	-	openai_responses	-	-	openai_responses
+openai	https://api.openai.com	openai	o3-mini	o3-mini	openai_responses	-	-	openai_responses	-	-	openai_responses
+openai	https://api.openai.com	openai	o3-mini-2025-01-31	o3-mini-2025-01-31	openai_responses	-	-	openai_responses	-	-	openai_responses
+openai	https://api.openai.com	openai	o4-mini	o4-mini	openai_responses	-	-	openai_responses	-	-	openai_responses
+openai	https://api.openai.com	openai	o4-mini-2025-04-16	o4-mini-2025-04-16	openai_responses	-	-	openai_responses	-	-	openai_responses
+opencode-zen	https://opencode.ai/zen	deepseek	deepseek-v4-flash-free	deepseek-v4-flash-free	openai	-	-	openai	-	-	openai
+opencode-zen	https://opencode.ai/zen	meta	muse-spark-1-2	muse-spark-1.2	openai	-	-	openai	-	-	openai
+opencode-zen	https://opencode.ai/zen	meta	muse-spark-1-3	muse-spark-1.3	openai	-	-	openai	-	-	openai
+stepfun	https://api.stepfun.com	stepfun	step-3-5-flash	step-3.5-flash	openai	-	-	openai	-	-	openai
+stepfun	https://api.stepfun.com	stepfun	step-3-5-flash-2603	step-3.5-flash-2603	openai	-	-	openai	-	-	openai
+stepfun	https://api.stepfun.com	stepfun	step-5-preview	step-5-preview	openai	-	-	openai	-	-	openai
+xai	https://api.x.ai	xai	grok-4-20-0309-non-reasoning	grok-4.20-0309-non-reasoning	openai	-	-	openai	-	-	openai
+xai	https://api.x.ai	xai	grok-4-20-0309-reasoning	grok-4.20-0309-reasoning	openai	-	-	openai	-	-	openai
+xai	https://api.x.ai	xai	grok-4-20-multi-agent-0309	grok-4.20-multi-agent-0309	openai	-	-	openai	-	-	openai
+xai	https://api.x.ai	xai	grok-4-3	grok-4.3	openai	-	-	openai	-	-	openai
+xai	https://api.x.ai	xai	grok-4-5	grok-4.5	openai	-	-	openai	-	-	openai
+xai	https://api.x.ai	xai	grok-4-6	grok-4.6	openai	-	-	openai	-	-	openai
+xai	https://api.x.ai	xai	grok-4-7	grok-4.7	openai	-	-	openai	-	-	openai
+xai	https://api.x.ai	xai	grok-4-7	grok-4.7-latest	openai	-	-	openai	-	-	openai
+xai	https://api.x.ai	xai	grok-build-0-1	grok-build-0.1	openai	-	-	openai	-	-	openai
+xai	https://api.x.ai	xai	grok-imagine-image	grok-imagine-image	openai	-	-	openai	-	-	openai
+xai	https://api.x.ai	xai	grok-imagine-image-quality	grok-imagine-image-quality	openai	-	-	openai	-	-	openai
+xai	https://api.x.ai	xai	grok-imagine-video	grok-imagine-video	openai	-	-	openai	-	-	openai
+xiaomi	https://api.xiaomimimo.com	xiaomi	mimo-v2-5	mimo-v2.5	openai	system_as_user	-	openai.system_as_user	system_as_user	-	openai.system_as_user
+xiaomi	https://api.xiaomimimo.com	xiaomi	mimo-v2-5-pro	mimo-v2.5-pro	openai	system_as_user	-	openai.system_as_user	system_as_user	-	openai.system_as_user
+xiaomi	https://api.xiaomimimo.com	xiaomi	mimo-v2-6-flash	mimo-v2.6-flash	openai	system_as_user	-	openai.system_as_user	system_as_user	-	openai.system_as_user
+xiaomi	https://api.xiaomimimo.com	xiaomi	mimo-v2-6-pro	mimo-v2.6-pro	openai	system_as_user	-	openai.system_as_user	system_as_user	-	openai.system_as_user
+xiaomi	https://api.xiaomimimo.com	xiaomi	mimo-v2-6-pro-ultraspeed	mimo-v2.6-pro-ultraspeed	openai	system_as_user	-	openai.system_as_user	system_as_user	-	openai.system_as_user
+xiaomi	https://api.xiaomimimo.com	xiaomi	mimo-v2-flash	mimo-v2-flash	openai	system_as_user	-	openai.system_as_user	system_as_user	-	openai.system_as_user
+xiaomi	https://api.xiaomimimo.com	xiaomi	mimo-v2-omni	mimo-v2-omni	openai	system_as_user	-	openai.system_as_user	system_as_user	-	openai.system_as_user
+xiaomi	https://api.xiaomimimo.com	xiaomi	mimo-v2-pro	mimo-v2-pro	openai	system_as_user	-	openai.system_as_user	system_as_user	-	openai.system_as_user
+zai	https://api.z.ai/api/paas/v4	zhipuai	glm-5-2	glm-5.2	openai	-	-	openai	-	-	openai
+zai	https://api.z.ai/api/paas/v4	zhipuai	glm-5-3	glm-5.3	openai	-	-	openai	-	-	openai
+zai	https://api.z.ai/api/paas/v4	zhipuai	glm-5-3-flash	glm-5.3-flash	openai	-	-	openai	-	-	openai
+zai	https://api.z.ai/api/paas/v4	zhipuai	glm-5-3-flashx	glm-5.3-flashx	openai	-	-	openai	-	-	openai

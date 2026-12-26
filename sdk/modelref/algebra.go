@@ -2,6 +2,8 @@ package modelref
 
 import (
 	"errors"
+
+	"github.com/wyolet/relay/sdk/slug"
 )
 
 // ConcreteBinding is a fully-qualified (provider, model, host) triple.
@@ -16,14 +18,15 @@ func (b ConcreteBinding) String() string {
 	return b.Provider + "/" + b.Model + "@" + b.Host
 }
 
-// Validate runs Parse and returns any error.
-func Validate(s string) error {
-	_, err := Parse(s)
+// Validate runs Parse with the same options and returns any error.
+func Validate(s string, opts ...Option) error {
+	_, err := Parse(s, opts...)
 	return err
 }
 
 // Format builds the canonical shortest ref form for the given segments.
-// Empty string means "wildcard / absent" on that axis.
+// Empty string means "wildcard / absent" on that axis. A parsed Ref is written
+// out by passing its Provider, Model and Host.
 func Format(provider, model, host string) (string, error) {
 	if provider == "" && host == "" {
 		return "", errors.New("modelref.Format: at least provider or host required")
@@ -58,10 +61,8 @@ func Includes(outer, inner Ref) bool {
 			return false
 		}
 	}
-	if !outer.ModelWildcard {
-		if inner.ModelWildcard || inner.Model != outer.Model {
-			return false
-		}
+	if !modelIncludes(outer, inner) {
+		return false
 	}
 	if !outer.HostWildcard {
 		if inner.HostWildcard || inner.Host != outer.Host {
@@ -71,13 +72,29 @@ func Includes(outer, inner Ref) bool {
 	return true
 }
 
+func modelIncludes(outer, inner Ref) bool {
+	if outer.ModelWildcard {
+		return true
+	}
+	if inner.ModelWildcard {
+		return false
+	}
+	innerPrefix, ok := inner.ModelPrefix()
+	if !ok {
+		return outer.matchesModel(inner.Model)
+	}
+	_, outerIsPrefix := outer.ModelPrefix()
+	return outerIsPrefix && outer.matchesModel(innerPrefix)
+}
+
 // Overlap reports whether some concrete binding could satisfy both refs.
 // Per-axis: if both refs name a value, they must agree; wildcards always pass.
+// Two models agree when one includes the other: prefixes nest or are disjoint.
 func Overlap(a, b Ref) bool {
 	if !a.ProviderWildcard && !b.ProviderWildcard && a.Provider != b.Provider {
 		return false
 	}
-	if !a.ModelWildcard && !b.ModelWildcard && a.Model != b.Model {
+	if !modelIncludes(a, b) && !modelIncludes(b, a) {
 		return false
 	}
 	if !a.HostWildcard && !b.HostWildcard && a.Host != b.Host {
@@ -87,27 +104,35 @@ func Overlap(a, b Ref) bool {
 }
 
 // Specificity scores a ref. Higher = more specific = wins ties when two
-// refs both cover the same binding. Host-anchoring beats model-anchoring
-// at equal segment counts (host is the credentials/billing boundary).
+// refs both cover the same binding. From the most specific: model on a host,
+// model prefix on a host, provider on a host, model, model prefix, host,
+// provider; a longer prefix outranks a shorter one. Two refs that score equal
+// and cover the same binding are the same ref. Only the order of scores is
+// meaningful, not their values.
 func Specificity(r Ref) int {
-	segs := 0
-	if !r.ProviderWildcard {
-		segs++
+	// Wider than any prefix is long, so length only orders refs of one kind.
+	const kindStep = slug.MaxLen + 1
+	prefix, _ := r.ModelPrefix()
+	return kindStep*kindRank(r.Kind()) + len(prefix)
+}
+
+func kindRank(k Kind) int {
+	switch k {
+	case KindBinding:
+		return 6
+	case KindModelPrefixOnHost:
+		return 5
+	case KindProviderOnHost:
+		return 4
+	case KindModel:
+		return 3
+	case KindModelPrefix:
+		return 2
+	case KindHost:
+		return 1
+	default:
+		return 0
 	}
-	if !r.ModelWildcard {
-		segs++
-	}
-	if !r.HostWildcard {
-		segs++
-	}
-	score := 10 * segs
-	if !r.HostWildcard {
-		score += 2
-	}
-	if !r.ModelWildcard {
-		score += 1
-	}
-	return score
 }
 
 // OverlappingBindings returns every binding in catalog covered by BOTH

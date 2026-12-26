@@ -98,14 +98,20 @@ func buildHopsDeps(t *testing.T, hops ...hopFixture) (Deps, *Principal) {
 // buildAliasedHopsDeps is buildHopsDeps with "test-model" declaring aliases.
 func buildAliasedHopsDeps(t *testing.T, aliases []string, hops ...hopFixture) (Deps, *Principal) {
 	t.Helper()
+	return buildModelHopsDeps(t, "acme", "test-model", aliases, hops...)
+}
+
+// buildModelHopsDeps is buildAliasedHopsDeps with a model named modelName of the named provider in place of "test-model".
+func buildModelHopsDeps(t *testing.T, providerName, modelName string, aliases []string, hops ...hopFixture) (Deps, *Principal) {
+	t.Helper()
 	var w plantest.World
-	m := w.Model(w.Provider("acme"), "test-model")
+	m := w.Model(w.Provider(providerName), modelName)
 	m.Spec.Aliases = aliases
 	for _, hf := range hops {
 		h := w.Host(hf.host, hf.url)
 		h.Spec.Backend = hf.backend
 		if b := w.Bind(m, h, hf.adapter); hf.upstreamName != "" {
-			b.Spec.UpstreamName, b.Spec.Snapshots = hf.upstreamName, []string{"test-model"}
+			b.Spec.UpstreamName, b.Spec.Snapshots = hf.upstreamName, []string{modelName}
 		}
 		w.Credential(h, nil, plantest.System, "sk-"+hf.host)
 	}
