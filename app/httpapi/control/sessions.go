@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
+	"golang.org/x/sync/errgroup"
 
 	"github.com/wyolet/relay/app/usagelog"
 	"github.com/wyolet/relay/pkg/usage"
@@ -228,13 +229,22 @@ func registerSessions(api huma.API, d Deps, protect huma.Middlewares) {
 		if s == nil {
 			return nil, notFound
 		}
-		running, err := usage.ReadRunningCalls(ctx, d.UsageReader, in.AccountID, in.SessionID, q)
-		if err != nil {
-			return nil, huma.Error500InternalServerError(err.Error())
-		}
 		scopeEventQuery(&page, sc)
-		events, more, err := usage.ReadTurns(ctx, d.UsageReader, in.AccountID, in.SessionID, page)
-		if err != nil {
+		var (
+			running []usage.RunningCall
+			events  []usagelog.Event
+			more    bool
+		)
+		g, gctx := errgroup.WithContext(ctx)
+		g.Go(func() (err error) {
+			running, err = usage.ReadRunningCalls(gctx, d.UsageReader, in.AccountID, in.SessionID, q)
+			return err
+		})
+		g.Go(func() (err error) {
+			events, more, err = usage.ReadTurns(gctx, d.UsageReader, in.AccountID, in.SessionID, page)
+			return err
+		})
+		if err := g.Wait(); err != nil {
 			return nil, huma.Error500InternalServerError(err.Error())
 		}
 		logs, err := scopeOf(ctx, d.Authz, d.Catalog, "logs")
