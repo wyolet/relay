@@ -98,6 +98,10 @@ func TestOpenCode_SessionKey(t *testing.T) {
 	if got := keyer.SessionKey(h); got != "ses_f3db8ed8cffeAIJhUlbxDbOx4l" {
 		t.Errorf("SessionKey = %q", got)
 	}
+	h.Set("X-Opencode-Session-Id", "ses_child")
+	if got := keyer.SessionKey(h); got != "ses_f3db8ed8cffeAIJhUlbxDbOx4l" {
+		t.Errorf("SessionKey of a subagent = %q, want its conversation's", got)
+	}
 }
 
 func cacheRate(v float64) *float64 { return &v }
