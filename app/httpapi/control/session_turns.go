@@ -1,11 +1,14 @@
 package control
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"slices"
 	"time"
@@ -222,27 +225,76 @@ func requestOf(spec *adapter.Spec, body []byte) (capturedRequest, error) {
 	if keys.Messages == "" {
 		return capturedRequest{}, fmt.Errorf("requests of shape %s hold no messages", spec.Name)
 	}
-	var members map[string]json.RawMessage
-	if err := json.Unmarshal(body, &members); err != nil {
-		return capturedRequest{}, err
-	}
-	request := capturedRequest{messages: []json.RawMessage{}}
-	for _, key := range []string{keys.PreviousResponse, keys.StoredConversation} {
-		if key != "" && isSet(members[key]) {
-			request.continuesStored = true
-		}
-	}
-	raw := members[keys.Messages]
+	// The messages are most of the body, so it is read in one pass. What json.Unmarshal accepts is accepted here too.
+	dec := jsontext.NewDecoder(bytes.NewBuffer(body), jsontext.AllowDuplicateNames(true), jsontext.AllowInvalidUTF8(true))
+	open, err := dec.ReadToken()
 	switch {
-	case len(raw) == 0 || string(raw) == "null":
-	case raw[0] == '"':
-		request.messages = []json.RawMessage{raw}
-	default:
-		if err := json.Unmarshal(raw, &request.messages); err != nil {
-			return capturedRequest{}, fmt.Errorf("%s: %w", keys.Messages, err)
+	case err != nil:
+		return capturedRequest{}, err
+	case open.Kind() != '{' && open.Kind() != 'n':
+		return capturedRequest{}, errors.New("not a JSON object")
+	}
+	messages, continued := []json.RawMessage{}, map[string]bool{}
+	for open.Kind() == '{' && dec.PeekKind() != '}' {
+		name, err := dec.ReadToken()
+		if err != nil {
+			return capturedRequest{}, err
+		}
+		switch key := name.String(); key {
+		case keys.Messages:
+			messages, err = readMessages(dec)
+		case keys.PreviousResponse, keys.StoredConversation:
+			var value jsontext.Value
+			value, err = dec.ReadValue()
+			continued[key] = key != "" && isSet(json.RawMessage(value))
+		default:
+			err = dec.SkipValue()
+		}
+		if err != nil {
+			return capturedRequest{}, err
 		}
 	}
-	return request, nil
+	if open.Kind() == '{' {
+		if _, err := dec.ReadToken(); err != nil {
+			return capturedRequest{}, err
+		}
+	}
+	if _, err := dec.ReadToken(); err != io.EOF {
+		return capturedRequest{}, errors.New("more than one JSON value")
+	}
+	if messages == nil {
+		return capturedRequest{}, fmt.Errorf("%s holds no list", keys.Messages)
+	}
+	return capturedRequest{messages: messages, continuesStored: continued[keys.PreviousResponse] || continued[keys.StoredConversation]}, nil
+}
+
+// readMessages reads the messages member dec is at: the entries of a list, a string as one entry, none for null, and nil for any other value.
+func readMessages(dec *jsontext.Decoder) ([]json.RawMessage, error) {
+	messages := []json.RawMessage{}
+	if dec.PeekKind() != '[' {
+		value, err := dec.ReadValue()
+		switch {
+		case err != nil:
+			return nil, err
+		case value.Kind() == '"':
+			return append(messages, json.RawMessage(value.Clone())), nil
+		case value.Kind() == 'n':
+			return messages, nil
+		}
+		return nil, nil
+	}
+	if _, err := dec.ReadToken(); err != nil {
+		return nil, err
+	}
+	for dec.PeekKind() != ']' {
+		message, err := dec.ReadValue()
+		if err != nil {
+			return nil, err
+		}
+		messages = append(messages, json.RawMessage(message.Clone()))
+	}
+	_, err := dec.ReadToken()
+	return messages, err
 }
 
 func isSet(member json.RawMessage) bool {
