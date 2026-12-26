@@ -1,7 +1,7 @@
 .PHONY: help dev dev-compose dev-redis dev-down down logs migrate seed seed-wipe seed-reset restart \
         image dev-push push-all local-image run-local image-assets-check \
         version release release-patch release-minor release-major _release _release-preflight \
-        check chart-lint sqlc-generate test test-race test-fuzz test-equivalence test-cover test-race-cover cover-check \
+        check test-changed chart-lint sqlc-generate test test-race test-fuzz test-equivalence test-cover test-race-cover cover-check \
         bench-gate bench-baseline test-integration test-integration-run smoke-mock breakers-reset \
         control-rebuild control-logs control-login control-whoami control-openapi \
         ui-fetch ui-pin catalog-pin build clean schemas catalog-validate catalog-embed lint-rules lint vulncheck
@@ -103,6 +103,7 @@ help: ## Show this help
 	@echo '🧰 Go:'
 	@echo '  make sqlc-generate     regenerate sqlc code'
 	@echo '  make check             CI gate: gofmt, codebase rules, golangci-lint, tests, chart lint'
+	@echo '  make test-changed      build, lint and unit tests of what the branch changed (CHANGED_FROM=origin/dev)'
 	@echo '  make lint              golangci-lint every module'
 	@echo '  make chart-lint        helm lint chart/'
 	@echo '  make test              go test ./...'
@@ -484,6 +485,9 @@ check: ## the light CI tier locally: gofmt, codebase rules, golangci-lint, unit 
 	$(MAKE) --no-print-directory lint
 	$(MAKE) --no-print-directory test
 	$(MAKE) --no-print-directory chart-lint
+
+test-changed: ## build, lint and unit-test what changed since CHANGED_FROM (default origin/dev), dependents included
+	./scripts/test-changed.sh
 
 chart-lint: ## helm lint chart/
 	helm lint chart
