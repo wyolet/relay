@@ -45,7 +45,7 @@ func (t waitingTranslator) ParseResponse(body []byte) (*Response, error) {
 func (t waitingTranslator) DecodeSummary(body []byte) (Summary, error) {
 	resp, err := t.ParseResponse(body)
 	if err == nil && resp != nil {
-		return Summary{Tokens: resp.Usage, FinishReason: resp.FinishReason, ServiceTier: resp.ServiceTier, ResponseID: resp.ID}, nil
+		return SummaryOf(resp), nil
 	}
 	if d, ok := t.Translator.(SummaryDecoder); ok {
 		return d.DecodeSummary(body)

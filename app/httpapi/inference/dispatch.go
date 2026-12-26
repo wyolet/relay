@@ -245,7 +245,7 @@ func Dispatch(d Deps, w http.ResponseWriter, r *http.Request, in DispatchInput) 
 		}
 	case fixed:
 		hops = keepHops(candidates, func(h *plan.RouteHop) bool { return native(h.Binding, h.Host) })
-	case in.Inbound == upstreamName || in.Inbound == family:
+	case sentUntouched(specs, inboundSpec, first):
 		hops = keepHops(candidates, func(h *plan.RouteHop) bool {
 			return h.Binding.Spec.Adapter == upstreamName || specs.Spec(h.Binding.Spec.Adapter).FamilyName() == family
 		})
@@ -760,7 +760,7 @@ func bufferCanonical(d Deps, w http.ResponseWriter, r *http.Request, body io.Rea
 		return &lifecycle.PostFlightEvent{Status: http.StatusBadGateway, ErrorKind: "translate_response", ErrorMessage: recordResponseUnparsed}
 	}
 	// The translation already decoded raw in full; post-flight reuses its Summary instead of reading the tee'd copy again.
-	lifecycle.FromContext(ctx).SetResponseSummary(v1.Summary{Tokens: canResp.Usage, FinishReason: canResp.FinishReason, ServiceTier: canResp.ServiceTier, ResponseID: canResp.ID})
+	lifecycle.FromContext(ctx).SetResponseSummary(v1.SummaryOf(canResp))
 	if echo {
 		setRelayUsage(d, r, status, raw, canResp)
 	}
