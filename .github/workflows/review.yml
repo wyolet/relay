@@ -1,0 +1,135 @@
+name: Review
+
+# Runs reviewers of the shared ci plugin on one pull request, side by side; each
+# posts what it found there as the CI app. The plugin's repository is private, so
+# its actions run from a checkout made with a read-only deploy key.
+#
+# The jobs hold secrets and run the pull request's code: a caller makes sure the
+# pull request comes from a branch of this repository.
+on:
+  workflow_call:
+    inputs:
+      pr:
+        type: number
+        required: true
+      reviewers:
+        type: string
+        default: '["bug-reviewer"]'
+      description:
+        type: boolean
+        default: true
+      timeout-minutes:
+        type: number
+        default: 30
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  review:
+    name: ${{ matrix.reviewer }}
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    strategy:
+      fail-fast: false
+      matrix:
+        reviewer: ${{ fromJSON(inputs.reviewers) }}
+    concurrency:
+      group: review-${{ matrix.reviewer }}-${{ inputs.pr }}
+      cancel-in-progress: true
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: relay_test
+          POSTGRES_USER: relay
+          POSTGRES_PASSWORD: relay
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U relay -d relay_test"
+          --health-interval 2s
+          --health-timeout 2s
+          --health-retries 30
+      # A service container takes no arguments; Dragonfly reads DFLY_<flag> from the environment.
+      dragonfly:
+        image: docker.dragonflydb.io/dragonflydb/dragonfly:v2.0.2
+        env:
+          DFLY_cluster_mode: emulated
+          DFLY_lock_on_hashtags: 'true'
+          DFLY_proactor_threads: '2'
+        ports:
+          - 6379:6379
+        options: >-
+          --ulimit memlock=-1
+          --health-cmd "redis-cli ping"
+          --health-interval 2s
+          --health-timeout 2s
+          --health-retries 30
+      clickhouse:
+        image: clickhouse/clickhouse-server:24.8-alpine
+        env:
+          CLICKHOUSE_USER: relay
+          CLICKHOUSE_PASSWORD: relay
+        ports:
+          - 9000:9000
+        options: >-
+          --health-cmd "clickhouse-client --user relay --password relay --query 'SELECT 1'"
+          --health-interval 2s
+          --health-timeout 2s
+          --health-retries 30
+    env:
+      RELAY_TEST_PG_DSN: postgres://relay:relay@127.0.0.1:5432/relay_test?sslmode=disable
+      RELAY_TEST_REDIS_ADDR: 127.0.0.1:6379
+      RELAY_TEST_CH_DSN: clickhouse://relay:relay@127.0.0.1:9000/default
+    steps:
+      - name: Settings
+        env:
+          CI_PLUGIN_REPOSITORY: ${{ vars.CI_PLUGIN_REPOSITORY != '' }}
+          CI_PLUGIN_KEY: ${{ secrets.CI_PLUGIN_KEY != '' }}
+          ANTHROPIC_BASE_URL: ${{ vars.ANTHROPIC_BASE_URL != '' }}
+          RELAY_API_KEY: ${{ secrets.RELAY_API_KEY != '' }}
+          RELAY_CI_APP_ID: ${{ vars.RELAY_CI_APP_ID != '' }}
+          RELAY_CI_APP_KEY: ${{ secrets.RELAY_CI_APP_KEY != '' }}
+        run: |
+          missing=0
+          for name in CI_PLUGIN_REPOSITORY CI_PLUGIN_KEY ANTHROPIC_BASE_URL RELAY_API_KEY RELAY_CI_APP_ID RELAY_CI_APP_KEY; do
+            [ "${!name}" = true ] || { echo "::error::$name is not set in this repository"; missing=1; }
+          done
+          exit "$missing"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: refs/pull/${{ inputs.pr }}/head
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: ${{ vars.CI_PLUGIN_REPOSITORY }}
+          ssh-key: ${{ secrets.CI_PLUGIN_KEY }}
+          path: .ci-plugin
+          persist-credentials: false
+
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        with:
+          go-version: '1.27'
+          cache: true
+
+      - name: Tools of the test, performance and cleanup reviewers
+        if: matrix.reviewer != 'bug-reviewer'
+        run: |
+          go install golang.org/x/perf/cmd/benchstat@v0.0.0-20261209194708-331cfee220ce
+          go install golang.org/x/tools/cmd/deadcode@v0.54.0
+          go install honnef.co/go/tools/cmd/staticcheck@v0.8.2
+
+      - uses: ./.ci-plugin/.github/actions/review
+        with:
+          pr: ${{ inputs.pr }}
+          reviewer: ${{ matrix.reviewer }}
+          description: ${{ inputs.description }}
+          anthropic-base-url: ${{ vars.ANTHROPIC_BASE_URL }}
+          relay-api-key: ${{ secrets.RELAY_API_KEY }}
+          app-id: ${{ vars.RELAY_CI_APP_ID }}
+          app-private-key: ${{ secrets.RELAY_CI_APP_KEY }}

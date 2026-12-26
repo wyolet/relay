@@ -13,16 +13,20 @@ on:
     - cron: '17 5 * * 1'
   # The full tier on any branch; full.yml dispatches it on dev.
   workflow_dispatch:
+  # The first stage of gate.yml, which passes on its own event.
+  workflow_call:
 
 permissions:
   contents: read
 
 # A newer push to a pull request, or its merge or close, cancels the run in
 # progress. Every other run gets a group of its own, so pushes to main and
-# dispatched full runs are never cancelled.
+# dispatched full runs are never cancelled. Neither does the gate
+# (ready_for_review) cancel the pull request's own run, whose checks the main
+# ruleset requires.
 concurrency:
-  group: ${{ github.event_name == 'pull_request' && format('ci-pr-{0}', github.event.pull_request.number) || format('ci-run-{0}', github.run_id) }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ${{ github.event_name == 'pull_request' && github.event.action != 'ready_for_review' && format('ci-pr-{0}', github.event.pull_request.number) || format('ci-run-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action != 'ready_for_review' }}
 
 jobs:
   # Decides which jobs a pull request needs. Gating jobs with `if:` rather than
@@ -37,6 +41,7 @@ jobs:
   changes:
     if: github.event.action != 'closed' && github.head_ref != 'release/next'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: read
       pull-requests: read
@@ -74,6 +79,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.go == 'true'
     runs-on: ${{ needs.changes.outputs.cluster == 'true' && 'relay-ci' || 'ubuntu-latest' }}
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
@@ -85,12 +91,12 @@ jobs:
 
       - name: gofmt
         run: |
-          unformatted=$(gofmt -l $(git ls-files '*.go'))
+          unformatted=$(git ls-files -z '*.go' | xargs -0 gofmt -l)
           if [ -n "$unformatted" ]; then
             echo "These files need gofmt:"; echo "$unformatted"; exit 1
           fi
 
-      - name: Codebase rules (canonical-protocol 1/2/4/10)
+      - name: Codebase rules
         run: make lint-rules
 
       # Installs the pinned binary and, on GitHub-hosted runners, restores its
@@ -119,6 +125,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.go == 'true'
     runs-on: ${{ needs.changes.outputs.cluster == 'true' && 'relay-ci' || 'ubuntu-latest' }}
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
@@ -146,6 +153,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.go == 'true'
     runs-on: ${{ needs.changes.outputs.cluster == 'true' && 'relay-ci' || 'ubuntu-latest' }}
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
@@ -165,6 +173,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.go == 'true'
     runs-on: ${{ needs.changes.outputs.cluster == 'true' && 'relay-ci' || 'ubuntu-latest' }}
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
@@ -181,6 +190,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.go == 'true' || github.event_name == 'schedule'
     runs-on: ${{ needs.changes.outputs.cluster == 'true' && 'relay-ci' || 'ubuntu-latest' }}
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
@@ -201,6 +211,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.scan == 'true'
     runs-on: ${{ needs.changes.outputs.cluster == 'true' && 'relay-ci' || 'ubuntu-latest' }}
+    timeout-minutes: 30
     permissions:
       contents: read
       security-events: write
@@ -241,6 +252,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.go == 'true'
     runs-on: ${{ needs.changes.outputs.cluster == 'true' && 'relay-ci-integration' || 'ubuntu-latest' }}
+    timeout-minutes: 30
     # The cluster pool runs Postgres and the kv store as pod sidecars on the
     # same addresses. An empty image skips a service ('' is falsy, hence the order).
     services:
@@ -298,6 +310,7 @@ jobs:
   # store packages only get credit from the integration run.
   coverage:
     runs-on: ${{ needs.changes.outputs.cluster == 'true' && 'relay-ci' || 'ubuntu-latest' }}
+    timeout-minutes: 30
     needs: [changes, test, integration]
     if: needs.changes.outputs.go == 'true'
     steps:
@@ -318,6 +331,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.go == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     services:
       clickhouse:
         image: clickhouse/clickhouse-server:24.8-alpine
@@ -350,6 +364,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.chart == 'true'
     runs-on: ${{ needs.changes.outputs.cluster == 'true' && 'relay-ci' || 'ubuntu-latest' }}
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v5
@@ -364,6 +379,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.boot == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     services:
       postgres:
         image: postgres:16-alpine
@@ -390,3 +406,19 @@ jobs:
 
       - name: Boot smoke
         run: ./scripts/boot-smoke.sh
+
+  # A hotfix is reviewed once its checks pass. A job that ran out of time counts as
+  # cancelled, which failure() does not see. Never for a fork: the job holds secrets.
+  review:
+    needs: [changes, lint, test, fuzz, bench, govulncheck, trivy, integration, coverage, clickhouse, chart, boot]
+    if: >-
+      !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
+      && github.event_name == 'pull_request' && github.event.action != 'closed'
+      && startsWith(github.head_ref, 'fix/') && github.event.pull_request.head.repo.full_name == github.repository
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: ./.github/workflows/review.yml
+    with:
+      pr: ${{ github.event.pull_request.number }}
+    secrets: inherit
