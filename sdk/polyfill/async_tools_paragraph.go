@@ -22,5 +22,5 @@ func WriteAsyncTools(req *v1.Request, shape Shape, form Version) *v1.Request {
 		}
 		return req.ReplaceAsyncToolsPlaceholder(asyncToolsNativeParagraph)
 	}
-	return AsyncToolsFallback(req.ReplaceAsyncToolsPlaceholder(asyncToolsTextParagraph))
+	return AsyncToolsFallback(req.ReplaceAsyncToolsPlaceholder(asyncToolsTextParagraph), shape)
 }

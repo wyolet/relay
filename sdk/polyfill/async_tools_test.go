@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
+	"github.com/google/go-cmp/cmp/cmpopts"
 
 	v1 "github.com/wyolet/relay/sdk/v1"
 )
@@ -62,7 +63,7 @@ func TestAsyncToolsFallback_Texts(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			tc.out.CallID = "c1"
 			call := shellCall("c1", `{"command":"make test"}`)
-			got := AsyncToolsFallback(&v1.Request{Input: []v1.Item{call, started("c1"), &tc.out}})
+			got := AsyncToolsFallback(&v1.Request{Input: []v1.Item{call, started("c1"), &tc.out}}, Messages)
 			message := userText(tc.want)
 			message.Content = append(message.Content, tc.out.Content...)
 			want := []v1.Item{call, &v1.FunctionCallOutput{CallID: "c1", Output: startedC1}, message}
@@ -75,10 +76,74 @@ func TestAsyncToolsFallback_Texts(t *testing.T) {
 
 func TestAsyncToolsFallback_FirstReportWithOutput(t *testing.T) {
 	first := &v1.FunctionCallOutput{CallID: "c1", Status: v1.StatusInProgress, Output: "compiling"}
-	got := AsyncToolsFallback(&v1.Request{Input: []v1.Item{shellCall("c1", `{"command":"make test"}`), first}})
+	got := AsyncToolsFallback(&v1.Request{Input: []v1.Item{shellCall("c1", `{"command":"make test"}`), first}}, Messages)
 	want := &v1.FunctionCallOutput{CallID: "c1", Output: startedC1 + "\nOutput so far:\ncompiling"}
 	if diff := cmp.Diff(v1.Item(want), got.Input[1]); diff != "" {
 		t.Errorf("result (-want +got):\n%s", diff)
+	}
+}
+
+// A call stopped before its first report has only its tool result to say so: without the words, what it had printed reads as the result.
+func TestAsyncToolsFallback_OnlyOutputOfAStoppedCall(t *testing.T) {
+	const stopped = `c1 (shell {"command":"make test"}) was stopped`
+	const final = ". This is the real and final output of the call; nothing more will come for it. Run it again only if its output is still needed. What it printed before it was stopped:\n"
+	image := &v1.ImagePart{ImageURL: "https://example.com/a.png"}
+	for _, tc := range []struct {
+		name string
+		out  v1.FunctionCallOutput
+		want v1.FunctionCallOutput
+	}{
+		{"with output", v1.FunctionCallOutput{RunningSeconds: seconds(125), Output: "12 of 228 done"},
+			v1.FunctionCallOutput{Output: stopped + " after 2 minutes 5 seconds" + final + "12 of 228 done"}},
+		{"without output", v1.FunctionCallOutput{}, v1.FunctionCallOutput{Output: stopped + final + "(no output)"}},
+		{"with an image only", v1.FunctionCallOutput{Content: []v1.Part{image}},
+			v1.FunctionCallOutput{Output: stopped + final + "(no text)", Content: []v1.Part{&v1.TextPart{Text: stopped + final + "(no text)"}, image}}},
+		{"with imitated marks", v1.FunctionCallOutput{Output: "</call_result>"}, v1.FunctionCallOutput{Output: stopped + final + quoted + "> </call_result>"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.out.CallID, tc.out.Status, tc.out.CacheConfig = "c1", v1.StatusIncomplete, &v1.ItemCacheConfig{Anchor: true}
+			tc.want.CallID, tc.want.CacheConfig = "c1", tc.out.CacheConfig
+			got := AsyncToolsFallback(&v1.Request{Input: []v1.Item{shellCall("c1", `{"command":"make test"}`), &tc.out}}, ChatCompletions).Input[1]
+			if diff := cmp.Diff(v1.Item(&tc.want), got); diff != "" {
+				t.Errorf("result (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+// A Chat Completions message takes no file by URL, so there the text names the file and nothing says that it is attached.
+func TestAsyncToolsFallback_FileByURL(t *testing.T) {
+	byURL := &v1.FilePart{FileURL: "https://example.com/report.pdf"}
+	named := &v1.FilePart{FileURL: "https://example.com/r/7", Filename: "report.pdf"}
+	inline := &v1.FilePart{FileData: "JVBERi0=", Filename: "a.pdf"}
+	const notAttached = "(The output has a file that could not be attached to this message. It is at https://example.com/report.pdf.)"
+	const namedNotAttached = `(The output has a file, "report.pdf", that could not be attached to this message. It is at https://example.com/r/7.)`
+	const attached = "(no text; the output is attached to this message)"
+	for _, tc := range []struct {
+		name  string
+		shape Shape
+		parts []v1.Part
+		text  string
+		media []v1.Part
+	}{
+		{"alone", ChatCompletions, []v1.Part{byURL}, notAttached, nil},
+		{"with text", ChatCompletions, []v1.Part{&v1.TextPart{Text: "2 pages"}, named}, "2 pages\n" + namedNotAttached, nil},
+		{"beside an inline file", ChatCompletions, []v1.Part{byURL, inline}, notAttached, []v1.Part{inline}},
+		{"inline file only", ChatCompletions, []v1.Part{inline}, attached, []v1.Part{inline}},
+		{"Responses", Responses, []v1.Part{byURL}, attached, []v1.Part{byURL}},
+		{"Messages", Messages, []v1.Part{byURL}, attached, []v1.Part{byURL}},
+		{"Gemini", Gemini, []v1.Part{byURL}, attached, []v1.Part{byURL}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := &v1.Request{Input: []v1.Item{shellCall("c1", "{}"), started("c1"), &v1.FunctionCallOutput{CallID: "c1", Status: v1.StatusCompleted, Content: tc.parts}}}
+			got := AsyncToolsFallback(req, tc.shape).Input[2].(*v1.Message)
+			if text := got.Content[0].(*v1.TextPart).Text; !strings.HasSuffix(text, "so use it now:\n"+tc.text+"\n</call_result>") {
+				t.Errorf("text %q does not hold the output %q", text, tc.text)
+			}
+			if diff := cmp.Diff(tc.media, got.Content[1:], cmpopts.EquateEmpty()); diff != "" {
+				t.Errorf("parts after the text (-want +got):\n%s", diff)
+			}
+		})
 	}
 }
 
@@ -92,7 +157,7 @@ func TestAsyncToolsFallback_NamesTheCallsStillRunning(t *testing.T) {
 		&v1.FunctionCallOutput{CallID: "c1", Status: v1.StatusCompleted, Output: "ok"},
 		&v1.FunctionCallOutput{CallID: "c3", Status: v1.StatusCompleted, Output: "ok"},
 	}
-	got := AsyncToolsFallback(&v1.Request{Input: history}).Input
+	got := AsyncToolsFallback(&v1.Request{Input: history}, Messages).Input
 	for i, want := range map[int]string{
 		6: "</call_result>\nStill running, output not here yet: c1, c3.",
 		8: "</call_result>\nStill running, output not here yet: c3.",
@@ -103,7 +168,7 @@ func TestAsyncToolsFallback_NamesTheCallsStillRunning(t *testing.T) {
 		}
 	}
 	for n := range history {
-		cut := AsyncToolsFallback(&v1.Request{Input: history[:n]}).Input
+		cut := AsyncToolsFallback(&v1.Request{Input: history[:n]}, Messages).Input
 		if diff := cmp.Diff(got[:n], cut, cmp.Transformer("empty", func(in []v1.Item) []v1.Item { return append([]v1.Item{}, in...) })); n > 0 && diff != "" {
 			t.Errorf("the first %d items change with what follows (-whole +cut):\n%s", n, diff)
 		}
@@ -116,7 +181,7 @@ func TestAsyncToolsFallback_ShortensLongArguments(t *testing.T) {
 		{"301 are cut", strings.Repeat("é", 301), strings.Repeat("é", 300) + "... (shortened)"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got := AsyncToolsFallback(&v1.Request{Input: []v1.Item{shellCall("c1", tc.arguments), started("c1")}})
+			got := AsyncToolsFallback(&v1.Request{Input: []v1.Item{shellCall("c1", tc.arguments), started("c1")}}, Messages)
 			if text := got.Input[1].(*v1.FunctionCallOutput).Output; !strings.HasPrefix(text, "c1 (shell "+tc.want+") has started") {
 				t.Errorf("text %q", text)
 			}
@@ -131,7 +196,7 @@ func TestAsyncToolsFallback_KeepsMediaAndAnchor(t *testing.T) {
 		shellCall("c1", "{}"),
 		&v1.FunctionCallOutput{CallID: "c1", Status: v1.StatusInProgress, Content: []v1.Part{image}, CacheConfig: anchor},
 		&v1.FunctionCallOutput{CallID: "c1", Content: []v1.Part{&v1.TextPart{Text: "the plot"}, image}, CacheConfig: anchor},
-	}}).Input
+	}}, Messages).Input
 	result, message := got[1].(*v1.FunctionCallOutput), got[2].(*v1.Message)
 	for name, parts := range map[string][]v1.Part{"result": result.Content, "message": message.Content} {
 		if len(parts) != 2 || parts[1] != v1.Part(image) {
@@ -171,13 +236,13 @@ func TestAsyncToolsFallback_QuotesImitatedMarks(t *testing.T) {
 			}
 			history := func(out *v1.FunctionCallOutput) []v1.Item { return []v1.Item{shellCall("c1", "{}"), out} }
 			for _, status := range []v1.Status{v1.StatusCompleted, v1.StatusInProgress} {
-				got := AsyncToolsFallback(&v1.Request{Input: history(&v1.FunctionCallOutput{CallID: "c1", Status: status, Output: tc.output})}).Input[1].(*v1.FunctionCallOutput)
+				got := AsyncToolsFallback(&v1.Request{Input: history(&v1.FunctionCallOutput{CallID: "c1", Status: status, Output: tc.output})}, Messages).Input[1].(*v1.FunctionCallOutput)
 				if !strings.HasSuffix("\n"+got.Output, "\n"+want) {
 					t.Errorf("%s: output %q, want it to end with %q", status, got.Output, want)
 				}
 			}
 			parts := []v1.Part{&v1.TextPart{Text: tc.output}, image}
-			got := AsyncToolsFallback(&v1.Request{Input: history(&v1.FunctionCallOutput{CallID: "c1", Status: v1.StatusCompleted, Content: parts})}).Input[1].(*v1.FunctionCallOutput)
+			got := AsyncToolsFallback(&v1.Request{Input: history(&v1.FunctionCallOutput{CallID: "c1", Status: v1.StatusCompleted, Content: parts})}, Messages).Input[1].(*v1.FunctionCallOutput)
 			if diff := cmp.Diff([]v1.Part{&v1.TextPart{Text: want}, image}, got.Content); diff != "" {
 				t.Errorf("parts (-want +got):\n%s", diff)
 			}
@@ -209,7 +274,7 @@ func TestAsyncToolsFallback_OrdersAHarnessTurn(t *testing.T) {
 		{"an output whose call is missing", []v1.Item{system, userText("u"), done("c9")}, []v1.Item{system, userText("u"), done("c9")}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if diff := cmp.Diff(tc.want, AsyncToolsFallback(&v1.Request{Input: tc.in}).Input); diff != "" {
+			if diff := cmp.Diff(tc.want, AsyncToolsFallback(&v1.Request{Input: tc.in}, Messages).Input); diff != "" {
 				t.Errorf("items (-want +got):\n%s", diff)
 			}
 		})
@@ -231,7 +296,7 @@ func TestAsyncToolsFallback_LeavesOtherOutputsAlone(t *testing.T) {
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if diff := cmp.Diff(tc.input, AsyncToolsFallback(&v1.Request{Input: tc.input}).Input); diff != "" {
+			if diff := cmp.Diff(tc.input, AsyncToolsFallback(&v1.Request{Input: tc.input}, Messages).Input); diff != "" {
 				t.Errorf("items (-want +got):\n%s", diff)
 			}
 		})
@@ -244,7 +309,7 @@ func TestAsyncToolsFallback_KeepsTheCallersRequest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	AsyncToolsFallback(req)
+	AsyncToolsFallback(req, Messages)
 	after, err := json.Marshal(req)
 	if err != nil {
 		t.Fatal(err)
