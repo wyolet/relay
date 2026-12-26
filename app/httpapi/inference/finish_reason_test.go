@@ -39,16 +39,22 @@ func TestDispatch_FinishReasonTellsThatACallRuns(t *testing.T) {
 			refusalDir, refusal = shapePairsDir+"/replies/gemini/blocked", v1.FinishReasonContentFilter
 		}
 		text := pairReplyDir(t, shape, textReply)
-		for _, tc := range []struct {
+		type exchange struct {
 			name, history, replyDir string
 			want                    v1.FinishReason
-		}{
+		}
+		exchanges := []exchange{
 			{"plain end while a call runs", callStillRuns, text, v1.FinishReasonWaiting},
 			{"plain end with nothing running", callFinished, text, v1.FinishReasonStop},
 			{"new tool call", callStillRuns, pairReplyDir(t, shape, "tool_calls"), v1.FinishReasonToolCalls},
 			{"cut off", callStillRuns, pairReplyDir(t, shape, "cut_off"), v1.FinishReasonLength},
 			{"refused", callStillRuns, refusalDir, refusal},
-		} {
+		}
+		if shape == adapters.OpenAI {
+			// OpenAI ends the call of a function that tool_choice forces with stop.
+			exchanges = append(exchanges, exchange{"new tool call that was forced", callStillRuns, shapePairsDir + "/replies/openai/forced-call", v1.FinishReasonToolCalls})
+		}
+		for _, tc := range exchanges {
 			t.Run(string(shape)+"/"+tc.name, func(t *testing.T) {
 				buffered := canonicalAnswer(t, shape, tc.replyDir, tc.history, false)
 				streamed := canonicalAnswer(t, shape, tc.replyDir, tc.history, true)
