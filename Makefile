@@ -486,7 +486,7 @@ check: ## the light CI tier locally: gofmt, codebase rules, golangci-lint, unit 
 	$(MAKE) --no-print-directory test
 	$(MAKE) --no-print-directory chart-lint
 
-test-changed: lint-rules ## build, lint and unit-test what changed since CHANGED_FROM (default origin/dev), dependents included
+test-changed: ## build, lint and unit-test what changed since CHANGED_FROM (default origin/dev), dependents included
 	./scripts/test-changed.sh
 
 chart-lint: ## helm lint chart/

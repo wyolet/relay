@@ -34,6 +34,12 @@ var fixture = map[string]string{
 	"e2e/e2e_test.go":            "//go:build integration\n\npackage e2e\n\nimport (\n\t\"testing\"\n\n\t\"example.com/repo/lib/core\"\n)\n\nfunc TestCore(t *testing.T) { t.Fatal(core.One()) }\n",
 }
 
+// environ is the test's environment without git's variables: during a rebase
+// GIT_DIR names the repository under test, not the fixture.
+func environ() []string {
+	return slices.DeleteFunc(os.Environ(), func(v string) bool { return strings.HasPrefix(v, "GIT_") })
+}
+
 type repo struct {
 	t   *testing.T
 	dir string
@@ -50,6 +56,7 @@ func newRepo(t *testing.T) repo {
 		r.write(name, content)
 	}
 	r.write("scripts/test-changed.sh", string(script))
+	r.write("scripts/check-codebase-rules.sh", "! grep -r forbidden --include=*.go .\n")
 	r.git("init", "--quiet", "--initial-branch=dev")
 	r.commit()
 	r.git("switch", "--quiet", "--create", "topic")
@@ -71,7 +78,7 @@ func (r repo) git(args ...string) {
 	r.t.Helper()
 	cmd := exec.Command("git", args...)
 	cmd.Dir = r.dir
-	cmd.Env = append(os.Environ(),
+	cmd.Env = append(environ(),
 		"GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null",
 		"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com",
 		"GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com")
@@ -107,7 +114,7 @@ func (r repo) run(base string) result {
 
 	cmd := exec.Command("bash", filepath.Join(r.dir, "scripts/test-changed.sh"))
 	cmd.Dir = r.dir
-	cmd.Env = append(os.Environ(), "GOWORK=", "GOFLAGS=", "GO_TEST=go test", "GOLANGCI_LINT="+linter, "CHANGED_FROM="+base)
+	cmd.Env = append(environ(), "GOWORK=", "GOFLAGS=", "GO_TEST=go test", "GOLANGCI_LINT="+linter, "CHANGED_FROM="+base)
 	out, err := cmd.CombinedOutput()
 	if _, exited := err.(*exec.ExitError); err != nil && !exited {
 		r.t.Fatal(err)
@@ -232,6 +239,28 @@ func TestChangedLeavesTheWholeRunToCI(t *testing.T) {
 	}
 }
 
+func TestChangedRunsEveryPart(t *testing.T) {
+	t.Parallel()
+	r := newRepo(t)
+	r.write("lib/other/other.go", "package other\n\nimport _ \"example.com/repo/lib/missing\"\n\nvar  forbidden = 1\n")
+	r.write("lib/core/core.go", "package core\n\nfunc One() int { return 2 }\n")
+	res := r.run("dev")
+	if res.exitCode == 0 {
+		t.Errorf("exit code 0\n%s", res.output)
+	}
+	for _, want := range []string{"forbidden", "need gofmt", "example.com/repo/lib/missing", "One() is not 1"} {
+		if !strings.Contains(res.output, want) {
+			t.Errorf("output does not name %q:\n%s", want, res.output)
+		}
+	}
+	if want := []string{"checks", "lib/client", "lib/core", "lib/other", "server"}; !slices.Equal(res.tested, want) {
+		t.Errorf("tested %q, want %q", res.tested, want)
+	}
+	if !slices.Contains(res.linted, "lib/other") {
+		t.Errorf("linted %q, want lib/other among them", res.linted)
+	}
+}
+
 func TestChangedFails(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -276,6 +305,14 @@ func TestChangedFails(t *testing.T) {
 				r.git("rm", "--quiet", "-r", "lib/client")
 			},
 			output: "example.com/repo/lib/client",
+		},
+		{
+			name: "codebase rule",
+			base: "dev",
+			change: func(r repo) {
+				r.write("lib/other/other.go", "package other\n\nvar forbidden = 1\n")
+			},
+			output: "forbidden",
 		},
 	}
 	for _, tt := range tests {

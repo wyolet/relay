@@ -30,9 +30,10 @@ fi
 
 # Prints "<module dir> <package dir> <number of non-test files>" for each package the changed files
 # reach, with the given go list flags. A file belongs to the nearest package at or above it, so
-# embedded files and test data count. A package's dependencies include those of its tests.
+# embedded files and test data count. A package's dependencies include those of its tests. One with
+# an import that does not resolve is always reached: the change may have deleted what it imports.
 reached() {
-  go list "$@" -test -f '{{.Dir}}|{{.Module.Dir}}|{{.ImportPath}}|{{len .GoFiles}}|{{join .Deps " "}}' work >"$tmp/packages"
+  go list "$@" -e -test -f '{{.Dir}}|{{.Module.Dir}}|{{.ImportPath}}|{{len .GoFiles}}|{{.Incomplete}}|{{join .Deps " "}}' work >"$tmp/packages"
   awk -F'|' -v root="$PWD" -v dependents="$dependents" '
     function relative(dir) { return dir == root ? "." : "./" substr(dir, length(root) + 2) }
     FILENAME == ARGV[1] { files["./" $0]; next }
@@ -45,7 +46,8 @@ reached() {
         modules[dir] = relative($2)
         sources[dir] = $4
       }
-      deps[path] = deps[path] " " $5
+      if ($5 == "true") unresolved[path]
+      deps[path] = deps[path] " " $6
     }
     END {
       for (dir in files)
@@ -53,7 +55,7 @@ reached() {
           if (dir in packages) { changed[packages[dir]]; break }
       for (dir in packages) {
         path = packages[dir]
-        hit = path in changed
+        hit = path in changed || (dependents && path in unresolved)
         n = dependents ? split(deps[path], names, " ") : 0
         for (i = 1; i <= n && !hit; i++) hit = names[i] in changed
         if (hit) print modules[dir], dir, sources[dir]
@@ -62,6 +64,8 @@ reached() {
 }
 
 status=0
+
+bash scripts/check-codebase-rules.sh || status=1
 
 unformatted=$(sed -n '/\.go$/p' "$tmp/files" | while IFS= read -r f; do [ ! -f "$f" ] || gofmt -l "$f"; done) || status=1
 [ -z "$unformatted" ] || { echo "These files need gofmt:"; echo "$unformatted"; status=1; }
