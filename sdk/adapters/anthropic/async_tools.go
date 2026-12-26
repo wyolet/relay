@@ -4,6 +4,9 @@ import (
 	"bytes"
 	"encoding/json"
 	"slices"
+	"strconv"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/wyolet/relay/sdk/internal/jsonscan"
 )
@@ -12,6 +15,104 @@ import (
 //
 // https://platform.claude.com/docs/en/agents-and-tools/tool-use/async-tool-errors#terms
 func UsesAsyncTools(body []byte) bool {
+	return mayUseAsyncTools(body) && readsAsyncTools(body)
+}
+
+// mayUseAsyncTools searches body for what an async request cannot be without: a string that starts with "wait_", the string "running", or two results with the same call id. It is true for a body with one of them anywhere, and for one that could spell one with escapes.
+//
+// Every request to a model without async tools is searched. Each search looks for a byte that is rare in JSON, which costs a fraction of reading the structure.
+func mayUseAsyncTools(body []byte) bool {
+	return holdsRunning(body) || mayEscapeLetters(body) || mayWaitOrRepeatResult(body)
+}
+
+func holdsRunning(body []byte) bool {
+	for at := 0; ; at += len(`g"`) {
+		n := bytes.Index(body[at:], []byte(`g"`))
+		if n < 0 {
+			return false
+		}
+		if at += n; bytes.HasSuffix(body[:at], []byte(`"runnin`)) {
+			return true
+		}
+	}
+}
+
+// mayEscapeLetters reports whether body holds a \u escape of a letter or an underscore, or of ſ, which encoding/json takes for an s in a key. All of them start with a zero.
+func mayEscapeLetters(body []byte) bool {
+	for at := 0; ; at += len("u0") {
+		n := bytes.Index(body[at:], []byte("u0"))
+		if n < 0 {
+			return false
+		}
+		if at += n; at == 0 || body[at-1] != '\\' {
+			continue
+		}
+		code, err := strconv.ParseUint(string(body[at+1:min(at+5, len(body))]), 16, 16)
+		if err != nil {
+			return true
+		}
+		if r := rune(code); r == '_' || r == 'ſ' || r < utf8.RuneSelf && unicode.IsLetter(r) {
+			return true
+		}
+	}
+}
+
+// mayWaitOrRepeatResult reports whether a string of body starts with "wait_", or two of its tool_use_id members can hold the same id.
+func mayWaitOrRepeatResult(body []byte) bool {
+	var ids [][]byte
+	for at := 0; ; at++ {
+		n := bytes.IndexByte(body[at:], '_')
+		if n < 0 {
+			break
+		}
+		at += n
+		before, after := body[:at], body[at+1:]
+		if start, ok := bytes.CutSuffix(before, []byte(`"wait`)); ok && !bytes.HasSuffix(start, []byte(`\`)) {
+			return true
+		}
+		if len(after) < len(`id"`) || after[2] != '"' {
+			continue
+		}
+		key := body[max(0, at-len(`"tool_uſe`)) : at+len("_id")]
+		if !jsonscan.KeyIs(key[bytes.LastIndexByte(key, '"')+1:], "tool_use_id") {
+			continue
+		}
+		id, ok := plainStringMember(after[len(`id"`):])
+		if !ok {
+			return true
+		}
+		if len(id) > 0 {
+			ids = append(ids, id)
+		}
+	}
+	slices.SortFunc(ids, bytes.Compare)
+	for i := 1; i < len(ids); i++ {
+		if bytes.Equal(ids[i-1], ids[i]) {
+			return true
+		}
+	}
+	return false
+}
+
+// plainStringMember returns the string after a key and its colon, nil when there is none. ok is false for one with an escape or outside ASCII, which can equal a string with other bytes.
+func plainStringMember(rest []byte) (value []byte, ok bool) {
+	const space = " \t\r\n"
+	rest, isKey := bytes.CutPrefix(bytes.TrimLeft(rest, space), []byte(":"))
+	rest, isString := bytes.CutPrefix(bytes.TrimLeft(rest, space), []byte(`"`))
+	if !isKey || !isString {
+		return nil, true
+	}
+	value, _, _ = bytes.Cut(rest, []byte(`"`))
+	for _, c := range value {
+		if c == '\\' || c >= utf8.RuneSelf {
+			return nil, false
+		}
+	}
+	return value, true
+}
+
+// readsAsyncTools is UsesAsyncTools by the structure of body alone.
+func readsAsyncTools(body []byte) bool {
 	uses, ok := findAsyncTools(body)
 	if ok {
 		return uses
