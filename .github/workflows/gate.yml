@@ -70,8 +70,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           BRANCH: ${{ github.head_ref || github.ref_name }}
           RECHECK: ${{ github.event.action == 'labeled' }}
-          SPEC: ${{ inputs.spec }}
-          REVIEWERS: ${{ inputs.reviewers }}
+          SPEC: 'false'
+          REVIEWERS: '["bug-reviewer"]'
         run: |
           if [ "$GITHUB_EVENT_NAME" = pull_request ] && scripts/docs-only.sh HEAD^1 HEAD; then
             export DOCS_ONLY=true
