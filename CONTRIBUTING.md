@@ -30,6 +30,7 @@ make test                     # go test ./... in every module
 make test-race                # the same under -race
 make test-integration         # tag-gated PG/e2e tests (needs Docker)
 make lint                     # golangci-lint over every module
+make test-changed             # build, lint and unit-test only what your branch changed
 go vet ./...
 ```
 
@@ -38,6 +39,8 @@ The SDK's live client tests require the `live` build tag. Set `OPENAI_API_KEY` o
 Go 1.27 uses the v2 JSON engine by default. The Makefile, CI and Docker builds share [build.env](build.env). Run `make bench-gate` against the matching allocation baseline.
 
 `make lint` needs [golangci-lint](https://golangci-lint.run/) v2 on `PATH` (CI pins the version in `.github/workflows/ci.yml`); the enabled linters live in `.golangci.yml`.
+
+`make test-changed` compares the working tree, uncommitted changes included, with the commit where the branch left `origin/dev`, and covers each changed package plus every package that depends on it, in all modules. Name another base with `make test-changed CHANGED_FROM=<commit>`. When module files, the Makefile or `build.env` changed, it covers only the packages with changed Go files and leaves the whole run to CI. Integration, ClickHouse and fuzz tests are not part of it.
 
 `make test-integration` brings up the compose test Postgres and Dragonfly; `make
 test-integration-run` runs the same tests against the servers named by
