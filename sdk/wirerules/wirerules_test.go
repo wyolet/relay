@@ -157,25 +157,28 @@ func TestMessages_NoAllocs(t *testing.T) {
 	}
 }
 
-func TestMessagesRowsSerialize(t *testing.T) {
+// The Messages translator applies the rules of every kind of upstream, so no lookup can hand a caller rules that fail to serialize.
+func TestMessagesRulesSerialize(t *testing.T) {
 	req := &v1.Request{Model: v1.ModelRefs{"m"}, Input: []v1.Item{
 		&v1.Message{Role: v1.RoleUser, Content: []v1.Part{&v1.TextPart{Text: "hi"}}},
 	}}
-	for _, u := range messages {
-		if _, err := (anthropic.AnthropicTranslator{}).SerializeRequestWithRules(req, u.rules); err != nil {
-			t.Errorf("%v: %v", u.hostNames, err)
+	for host, model := range map[string]string{"anthropic": "claude-opus-5", "minimax": "MiniMax-M3", "deepseek": "deepseek-flash"} {
+		if _, err := (anthropic.AnthropicTranslator{}).SerializeRequestWithRules(req, Messages(host, "", model)); err != nil {
+			t.Errorf("%s: %v", host, err)
 		}
 	}
 }
 
-// Every row is one the Chat Completions translator applies, so no lookup can hand a caller rules that fail to serialize.
-func TestChatCompletionsRowsSerialize(t *testing.T) {
+// The Chat Completions translator applies the rules of every listed host, so no lookup can hand a caller rules that fail to serialize.
+func TestChatCompletionsRulesSerialize(t *testing.T) {
 	req := &v1.Request{Model: v1.ModelRefs{"m"}, Input: []v1.Item{
 		&v1.Message{Role: v1.RoleUser, Content: []v1.Part{&v1.TextPart{Text: "hi"}}},
 	}}
-	for _, u := range chatCompletions {
-		if _, err := (openai.CCTranslator{}).SerializeRequestWithRules(req, u.rules); err != nil {
-			t.Errorf("%v: %v", u.hostNames, err)
+	for _, host := range []string{"deepseek", "moonshotai", "ollama-cloud", "ollama-self", "alibaba", "mistral", "xiaomi", "minimax", "google", "anthropic"} {
+		for _, model := range []string{"m", "qwen3.6:27b", "claude-opus-5"} {
+			if _, err := (openai.CCTranslator{}).SerializeRequestWithRules(req, ChatCompletions(host, "", model)); err != nil {
+				t.Errorf("%s, %s: %v", model, host, err)
+			}
 		}
 	}
 }

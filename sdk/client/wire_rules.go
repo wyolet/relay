@@ -43,7 +43,7 @@ func (c *Client) serializeRequest(req *v1.Request) ([]byte, error) {
 		if len(req.Model) > 0 {
 			model = req.Model[0]
 		}
-		rules = wirerules.For(shapeOf(c.translator), c.targetFor(model))
+		req, rules = v1.ApplyCanonicalRules(req, wirerules.For(shapeOf(c.translator), c.targetFor(model)))
 	}
 	if rules == (v1.WireRules{}) {
 		return c.translator.SerializeRequest(req)

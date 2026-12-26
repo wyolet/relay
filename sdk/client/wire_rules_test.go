@@ -306,6 +306,8 @@ func assertSentWithoutRules(t *testing.T, c *Client, sent *bodyCapture) {
 func TestOpenAI_WireRulesByModel(t *testing.T) {
 	for model, want := range map[string]map[string]any{
 		"qwen3.6:27b": {"role": "user", "content": v1.WrapSystemMarker("the build finished")},
+		"Qwen3.5:9b":  {"role": "user", "content": v1.WrapSystemMarker("the build finished")},
+		"gemma4:31b":  {"role": "system", "content": "the build finished"},
 		"kimi-k3":     {"role": "system", "content": "the build finished"},
 	} {
 		t.Run(model, func(t *testing.T) {
@@ -344,5 +346,52 @@ func TestForFrom_TargetNamesTheModelSent(t *testing.T) {
 		if got := c.targetFor(model); !reflect.DeepEqual(got, want) {
 			t.Errorf("%s: target = %+v, want %+v", model, got, want)
 		}
+	}
+}
+
+// Replacing the upstream name of a client built from the catalog leaves nothing of the catalog model: the form is the one the new name gets.
+func TestForFrom_ReplacedUpstreamModelPicksTheSystemForm(t *testing.T) {
+	cat, err := catalog.Index(&catalog.Catalog{Hosts: []catalog.Host{{Name: "anthropic", BaseURL: "https://api.anthropic.com", Models: []catalog.Binding{
+		{MetadataName: "claude-opus-5", Name: "claude-opus-5", Adapter: "anthropic", Providers: []string{"anthropic"}},
+	}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name string
+		opts []TargetOption
+		role string
+	}{
+		{"catalog model", nil, "system"},
+		{"replaced by an unlisted one", []TargetOption{WithUpstreamModel("claude-opus-4-7")}, "user"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			sent := &bodyCapture{}
+			c, err := ForFrom(cat, "claude-opus-5", "sk", append(tc.opts, WithClient(WithHTTPClient(&http.Client{Transport: sent})))...)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := lastSentMessage(t, c, sent, laterSystem("claude-opus-5")); got["role"] != tc.role {
+				t.Errorf("last message %v, want role %s", got, tc.role)
+			}
+		})
+	}
+}
+
+// Rules a caller sets go to the translator as they are: SystemAsUser is what Messages does by itself, and Gemini's translator takes no rules.
+func TestWithWireRules_SystemAsUser(t *testing.T) {
+	rules := WithWireRules(v1.WireRules{SystemAsUser: true})
+	body := func(opts ...Option) string {
+		sent := &bodyCapture{}
+		c := Anthropic("https://gateway.example", "sk", append(opts, WithHTTPClient(&http.Client{Transport: sent}))...)
+		lastSentMessage(t, c, sent, laterSystem("claude-opus-5"))
+		return sent.bodies[0]
+	}
+	if got, want := body(rules), body(); got != want {
+		t.Errorf("Messages body\n got  %s\n want %s", got, want)
+	}
+	c := Gemini("https://example.com", "sk", WithHTTPClient(&http.Client{Transport: &bodyCapture{}}), rules)
+	if _, err := c.Generate(context.Background(), laterSystem("m")); err == nil || !strings.Contains(err.Error(), "does not apply wire rules") {
+		t.Errorf("Gemini: err = %v, want the rules refused", err)
 	}
 }
