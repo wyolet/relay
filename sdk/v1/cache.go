@@ -40,6 +40,9 @@ type CacheConfig struct {
 	// including the last input item, whatever its type, is stable. It is the
 	// rolling anchor of an agent loop without placing per-item anchors — the
 	// next turn reads this prefix back and writes only what it appended.
+	// An adapter may also mark where the previous request's input ended, when
+	// the vendor's breakpoint budget has a place left after the anchors, so a
+	// turn that appended many blocks still finds that prefix.
 	History bool `json:"history,omitempty"`
 	// Key is an optional stable cache identity for the request's prefix
 	// lineage — typically a conversation or session id, identical across
