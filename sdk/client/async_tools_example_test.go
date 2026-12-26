@@ -27,6 +27,9 @@ type harness struct {
 // converse sends requests until the model has ended its turn and no call runs.
 func (h *harness) converse(ctx context.Context) error {
 	for {
+		for len(h.news) > 0 {
+			h.history = append(h.history, <-h.news)
+		}
 		resp, err := h.client.Generate(ctx, &v1.Request{
 			Model:        v1.ModelRefs{h.model},
 			Instructions: "You are a coding agent.\n\n" + v1.AsyncToolsPlaceholder,
@@ -55,9 +58,6 @@ func (h *harness) converse(ctx context.Context) error {
 			case <-ctx.Done():
 				return ctx.Err()
 			}
-		}
-		for len(h.news) > 0 {
-			h.history = append(h.history, <-h.news)
 		}
 	}
 }
@@ -93,7 +93,7 @@ func (h *harness) firstOutputs(ctx context.Context, calls []*v1.FunctionCall) []
 	return outputs
 }
 
-// A harness starts two slow calls, passes on a message of the user while they run, and reports their outputs in the order they end.
+// A harness starts two slow calls, passes on a message of the user while they run, and reports their outputs in the order they end. The user then asks for something else.
 func ExampleClient_Generate_asyncTools() {
 	ended := map[string]chan string{"test": make(chan string, 1), "lint": make(chan string, 1)}
 	news := make(chan v1.Item, 16)
@@ -106,6 +106,7 @@ func ExampleClient_Generate_asyncTools() {
 		}},
 		{reply: `{"type":"message","role":"assistant","content":[{"type":"output_text","text":"The linter is done, the tests still run."}]}`, then: func() { ended["test"] <- "228 passed" }},
 		{reply: `{"type":"message","role":"assistant","content":[{"type":"output_text","text":"All good."}]}`},
+		{reply: `{"type":"message","role":"assistant","content":[{"type":"output_text","text":"The tests take four minutes."}]}`},
 	}))
 	defer relay.Close()
 
@@ -126,6 +127,10 @@ func ExampleClient_Generate_asyncTools() {
 	if err := h.converse(context.Background()); err != nil {
 		log.Fatal(err)
 	}
+	news <- &v1.Message{Role: v1.RoleUser, Content: []v1.Part{&v1.TextPart{Text: "How long do the tests take?"}}}
+	if err := h.converse(context.Background()); err != nil {
+		log.Fatal(err)
+	}
 
 	// Output:
 	// request 1: user message -> tool_calls
@@ -133,6 +138,7 @@ func ExampleClient_Generate_asyncTools() {
 	// request 3: c2 completed -> waiting
 	// request 4: user message -> waiting
 	// request 5: c1 completed -> stop
+	// request 6: user message -> stop
 }
 
 type relayTurn struct {
