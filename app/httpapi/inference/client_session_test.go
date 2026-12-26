@@ -138,28 +138,46 @@ func TestClientSession_BodyWinsOverHeaders(t *testing.T) {
 }
 
 func TestClientSession_OverWebSocket(t *testing.T) {
-	d, pr, events, _ := sessionDeps(t, adapters.OpenAI, http.StatusOK, sessionReply[adapters.OpenAI])
+	d, pr, events, received := sessionDeps(t, adapters.OpenAI, http.StatusOK, sessionReply[adapters.OpenAI])
 	snap := d.Catalog.Current()
 	srv := httptest.NewServer(clientprofile.Middleware(productionProfiles())(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		wsHandler(d)(w, r.WithContext(WithSnapshot(withNormalContext(r, pr).Context(), snap)))
 	})))
 	t.Cleanup(srv.Close)
-	conn, _, err := websocket.Dial(t.Context(), "ws"+strings.TrimPrefix(srv.URL, "http"), &websocket.DialOptions{HTTPHeader: clientRequests[1].headers})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = conn.Close(websocket.StatusNormalClosure, "") })
 
-	for session, want := range map[string]headerSession{
-		"":              clientRequests[1].want,
-		`{"id":"mine"}`: {"mine", "", "s1"},
+	for _, upgrade := range []struct {
+		name          string
+		headers       http.Header
+		want          headerSession
+		wantUnderBody headerSession
+	}{
+		{"known client", clientRequests[1].headers, clientRequests[1].want, headerSession{"mine", "", "s1"}},
+		{"any other client", withNamedSession(http.Header{}, namedSession, namedParent), headerSession{namedSession, namedParent, ""}, headerSession{id: "mine"}},
 	} {
-		if status, frame := wsExchange(t, t.Context(), conn, "f", canonicalBody(session, "sync")); status != http.StatusOK {
-			t.Fatalf("session_config %q: status %d: %s", session, status, frame)
-		}
-		if got := headerSessionOf(events.next(t)); got != want {
-			t.Errorf("session_config %q: session = %+v, want %+v", session, got, want)
-		}
+		t.Run(upgrade.name, func(t *testing.T) {
+			conn, _, err := websocket.Dial(t.Context(), "ws"+strings.TrimPrefix(srv.URL, "http"), &websocket.DialOptions{HTTPHeader: upgrade.headers})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = conn.Close(websocket.StatusNormalClosure, "") })
+
+			for session, want := range map[string]headerSession{
+				"":              upgrade.want,
+				`{"id":"mine"}`: upgrade.wantUnderBody,
+			} {
+				if status, frame := wsExchange(t, t.Context(), conn, "f", canonicalBody(session, "sync")); status != http.StatusOK {
+					t.Fatalf("session_config %q: status %d: %s", session, status, frame)
+				}
+				if got := headerSessionOf(events.next(t)); got != want {
+					t.Errorf("session_config %q: session = %+v, want %+v", session, got, want)
+				}
+			}
+			for _, sent := range received() {
+				if sent.Header.Get("X-WR-Session") != "" || sent.Header.Get("X-WR-Parent-Session") != "" {
+					t.Errorf("the upstream received the session headers: %v", sent.Header)
+				}
+			}
+		})
 	}
 }
 
@@ -200,5 +218,96 @@ func TestClientSession_KeptWhenTheModelIsRefused(t *testing.T) {
 	}
 	if got := headerSessionOf(events.next(t)); got != clientRequests[1].want {
 		t.Errorf("session = %+v, want %+v", got, clientRequests[1].want)
+	}
+}
+
+const (
+	namedSession = "01a2b0c4-8f1e-7b52-9c3d-5e6f70819a2b"
+	namedParent  = "01a2b073-3cd3-7aaa-b43f-7bed65f0006b"
+)
+
+// withNamedSession adds the X-WR- headers that name a session and its parent, each left out when empty.
+func withNamedSession(h http.Header, session, parent string) http.Header {
+	h = h.Clone()
+	if session != "" {
+		h.Set("X-WR-Session", session)
+	}
+	if parent != "" {
+		h.Set("X-WR-Parent-Session", parent)
+	}
+	return h
+}
+
+func TestNamedSession_OnEveryShape(t *testing.T) {
+	unknown := headersOf("User-Agent", "my-agent/1.0", "X-Custom", "kept")
+	for shape, body := range inboundBodies {
+		for _, mode := range []string{"normal", "proxy"} {
+			t.Run(string(shape)+" "+mode, func(t *testing.T) {
+				d, pr, events, received := sessionDeps(t, adapters.OpenAI, http.StatusOK, sessionReply[adapters.OpenAI])
+				classify := asProxied
+				if mode == "normal" {
+					classify = func(r *http.Request) *http.Request { return withNormalContext(r, pr) }
+				}
+				if w := sendAs(d, shape, withNamedSession(unknown, namedSession, namedParent), body, classify); w.Code != http.StatusOK {
+					t.Fatalf("status %d: %s", w.Code, w.Body)
+				}
+				if got, want := headerSessionOf(events.next(t)), (headerSession{namedSession, namedParent, ""}); got != want {
+					t.Errorf("session = %+v, want %+v", got, want)
+				}
+				sent := received()
+				if len(sent) != 1 {
+					t.Fatalf("%d upstream requests, want 1", len(sent))
+				}
+				if got := sent[0].Header.Get("X-Custom"); got != "kept" {
+					t.Errorf("the upstream received X-Custom %q, want it forwarded", got)
+				}
+				for name := range sent[0].Header {
+					if strings.HasPrefix(strings.ToLower(name), "x-wr-") {
+						t.Errorf("the upstream received %s", name)
+					}
+				}
+			})
+		}
+	}
+}
+
+func TestNamedSession_FirstPresentPlaceCounts(t *testing.T) {
+	d, pr, events, _ := sessionDeps(t, adapters.OpenAI, http.StatusOK, sessionReply[adapters.OpenAI])
+	unknown, subagent := headersOf("User-Agent", "my-agent/1.0"), clientRequests[1].headers
+	long, longer := strings.Repeat("x", 256), strings.Repeat("x", 257)
+	emptyHeaders := subagent.Clone()
+	emptyHeaders.Set("X-WR-Session", "")
+	emptyHeaders.Set("X-WR-Parent-Session", "")
+	for _, tc := range []struct {
+		name    string
+		headers http.Header
+		session string
+		want    headerSession
+	}{
+		{"id alone", withNamedSession(unknown, namedSession, ""), "", headerSession{id: namedSession}},
+		{"parent alone", withNamedSession(unknown, "", namedParent), "", headerSession{}},
+		{"256 bytes", withNamedSession(unknown, long, long), "", headerSession{id: long, parent: long}},
+		{"257 bytes", withNamedSession(unknown, longer, namedParent), "", headerSession{}},
+		{"not UTF-8", withNamedSession(unknown, "a\xffb", namedParent), "", headerSession{}},
+		{"parent too long", withNamedSession(unknown, namedSession, longer), "", headerSession{id: namedSession}},
+		{"parent not UTF-8", withNamedSession(unknown, namedSession, "a\xffb"), "", headerSession{id: namedSession}},
+		{"known client", withNamedSession(subagent, namedSession, namedParent), "", headerSession{namedSession, namedParent, "s1"}},
+		{"known client's parent is not taken", withNamedSession(subagent, namedSession, ""), "", headerSession{namedSession, "", "s1"}},
+		{"known client, 257 bytes", withNamedSession(subagent, longer, ""), "", headerSession{extra: "s1"}},
+		{"known client, parent alone", withNamedSession(subagent, "", namedParent), "", headerSession{"s1/reviewer", "s1", "s1"}},
+		{"known client, empty headers", emptyHeaders, "", headerSession{"s1/reviewer", "s1", "s1"}},
+		{"body", withNamedSession(unknown, namedSession, namedParent), `{"id":"mine"}`, headerSession{id: "mine"}},
+		{"body over an unusable header", withNamedSession(unknown, longer, namedParent), `{"id":"mine","parent_id":"root"}`, headerSession{id: "mine", parent: "root"}},
+		{"null body", withNamedSession(unknown, namedSession, namedParent), `null`, headerSession{id: namedSession, parent: namedParent}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := sendAs(d, adapters.Canonical, tc.headers, canonicalBody(tc.session, "sync"), func(r *http.Request) *http.Request { return withNormalContext(r, pr) })
+			if w.Code != http.StatusOK {
+				t.Fatalf("status %d: %s", w.Code, w.Body)
+			}
+			if got := headerSessionOf(events.next(t)); got != tc.want {
+				t.Errorf("session = %+v, want %+v", got, tc.want)
+			}
+		})
 	}
 }

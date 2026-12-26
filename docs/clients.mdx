@@ -167,6 +167,52 @@ const client = new Anthropic({
 
 </CodeGroup>
 
+## Name your sessions
+
+Relay can tell what a conversation cost and return its turns when each request says which [session](/reference/inference-api#sessions-from-headers) it belongs to. Claude Code, Codex and OpenCode are recognised by the headers they send. Any other client sends `X-WR-Session`, and `X-WR-Parent-Session` when the session was started from another one, such as a subagent's. Make the id once per session, store it with the conversation, and send it with every request:
+
+<CodeGroup>
+
+```python OpenAI · Python
+import uuid
+
+session_id = str(uuid.uuid4())  # once per session; store it with the conversation
+
+resp = client.chat.completions.create(
+    model="gpt-4o",
+    messages=[{"role": "user", "content": "hello"}],
+    extra_headers={"X-WR-Session": session_id},
+)
+```
+
+```javascript Anthropic · Node
+import { randomUUID } from "node:crypto";
+
+const sessionId = randomUUID(); // once per session; store it with the conversation
+
+const msg = await client.messages.create(
+  {
+    model: "claude-sonnet-4-6",
+    max_tokens: 256,
+    messages: [{ role: "user", content: "hello" }],
+  },
+  { headers: { "X-WR-Session": sessionId } },
+);
+```
+
+```bash cURL
+curl http://localhost:8080/openai/v1/chat/completions \
+  -H "Authorization: Bearer <your-relay-key>" \
+  -H "Content-Type: application/json" \
+  -H "X-WR-Session: 01a2b0c4-8f1e-7b52-9c3d-5e6f70819a2b" \
+  -H "X-WR-Parent-Session: 01a2b073-3cd3-7aaa-b43f-7bed65f0006b" \
+  -d '{"model":"gpt-4o","messages":[{"role":"user","content":"hello"}]}'
+```
+
+</CodeGroup>
+
+A repeated id continues the old session. Neither header reaches the provider. Read the sessions with [`GET /api/sessions`](/reference/control-api#sessions).
+
 ## Which models can I call?
 
 The `model` you pass must be granted by the policy that governs your relay key and have an enabled host binding. List what your key can reach:

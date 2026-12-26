@@ -736,7 +736,7 @@ GET /api/sessions/stats                       average, median, 95th percentile a
 GET /api/sessions/{account_id}/{session_id}   one session and a page of its turns, oldest first
 ```
 
-A session is the requests with the same account and the same session id. A canonical request names it in [`session_config`](/reference/inference-api#sessions); Claude Code, Codex and OpenCode name it in their headers. The same id in two accounts is two sessions. A request without an account or without a session id is in none.
+A session is the requests with the same account and the same session id. A canonical request names it in [`session_config`](/reference/inference-api#sessions); Claude Code, Codex and OpenCode name it in their headers, and any other client in [`X-WR-Session`](/reference/inference-api#sessions-from-headers). The same id in two accounts is two sessions. A request without an account or without a session id is in none.
 
 Who may read a request in `/api/usage/events` may read its session. A caller who may see only some of a session's requests gets the numbers and turns of those alone, but the title, metadata and parent as they are: everyone who can see a part of a session can read them. A session outside the caller's view answers `404`.
 

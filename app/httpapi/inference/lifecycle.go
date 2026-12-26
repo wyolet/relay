@@ -122,15 +122,15 @@ func applyObsHeaders(lc *lifecycle.Context, h http.Header, trustEventTime bool) 
 	}
 }
 
-// applyProfile records the resolved client profile, a usage dimension, and what it identifies on the request. Empty name = no profile, nothing recorded.
+// applyProfile records the session the headers name, the resolved client profile, a usage dimension, and what it identifies on the request. Empty name = no profile, only the session is recorded.
 func applyProfile(lc *lifecycle.Context, p clientprofile.Profile, h http.Header) {
+	applyHeaderSession(lc, p, h)
 	if p.Name() == "" {
 		return
 	}
 	lc.Metadata["client"] = p.Name()
 	applyAttributionHeaders(lc, p, h)
 	applySessionKey(lc, p, h)
-	applyHeaderSession(lc, p, h)
 }
 
 // MaxAttributionValueBytes caps one recorded attribution value. The values
@@ -170,13 +170,16 @@ func applySessionKey(lc *lifecycle.Context, p clientprofile.Profile, h http.Head
 	lc.Metadata[tokencount.MetadataKeySession] = v
 }
 
-// applyHeaderSession records the session the client's headers name. A session_config read from the body later replaces it whole.
+// applyHeaderSession records the session the headers name: X-WR-Session, else the client's own. An unusable X-WR-Session is no session, never the client's. A session_config read from the body later replaces it whole.
 func applyHeaderSession(lc *lifecycle.Context, p clientprofile.Profile, h http.Header) {
-	namer, ok := p.(clientprofile.SessionNamer)
-	if !ok {
-		return
+	id, parentID := h.Get(httpheader.HeaderSession), h.Get(httpheader.HeaderParentSession)
+	if id == "" {
+		namer, ok := p.(clientprofile.SessionNamer)
+		if !ok {
+			return
+		}
+		id, parentID = namer.Session(h)
 	}
-	id, parentID := namer.Session(h)
 	if !storableSessionID(id) {
 		return
 	}

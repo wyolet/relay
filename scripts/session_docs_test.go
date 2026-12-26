@@ -15,12 +15,13 @@ import (
 
 var (
 	sessionConfigMember = regexp.MustCompile(`"session_config":\s*`)
-	// sessionIDLiterals find an id written out: in a Go SessionConfig, a session path and a query.
+	// sessionIDLiterals find an id written out: in a Go SessionConfig, a session path, a query and a session header.
 	sessionIDLiterals = []*regexp.Regexp{
 		regexp.MustCompile("SessionConfig\\{[^}]*?\\bID:\\s*[\"`]([^\"`]*)[\"`]"),
 		regexp.MustCompile("SessionConfig\\{[^}]*?\\bParentID:\\s*[\"`]([^\"`]*)[\"`]"),
 		regexp.MustCompile("/sessions/[^/\\s\"`]+/([^/?\\s\"`)]+)"),
 		regexp.MustCompile("\\b(?:session_id|parent_id)=([^&\\s\"`)]+)"),
+		regexp.MustCompile("X-WR-(?:Parent-)?Session(?:: |\"\\s*:\\s*\")([^\"'\\s`]+)"),
 	}
 )
 

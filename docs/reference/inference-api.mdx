@@ -216,7 +216,7 @@ A field that is `null` counts as left out, and no string may hold a NUL characte
 
 - **Make the id once per session, store it, and send it with every request of the session.** Use a unique one, such as a UUID; the Go SDK has [`client.NewSessionID`](/go-sdk#sessions). Relay takes any id and does not judge it, so an id used before, such as `"1"` in every run of a program, continues the old session.
 - **A session belongs to the [account](/concepts/accounts) its requests run in.** The same id in another account is another session. A relay key and an inference token of one user can run in different accounts: a key runs in the user's personal account unless it names another, a token in the user's member account of its project. A program that moves from one to the other gets two sessions. Replacing a key by another of the same account continues the session.
-- **Relay never makes an id up.** A request without one is in no session, and neither is an anonymous [proxy-mode](/concepts/proxy-mode) request, which has no account. In proxy mode a canonical body is forwarded unread, its `session_config` included, and not recorded.
+- **Relay never makes an id up.** A request without one is in no session, and neither is an anonymous [proxy-mode](/concepts/proxy-mode) request, which has no account. In proxy mode a canonical body is forwarded unread, its `session_config` included, and not recorded: name the session with [`X-WR-Session`](#sessions-from-headers) there.
 - **Send `last_message_id`.** When the session is read back, each turn returns only the messages that are new in it, compared with the turn that got that response, in any session of the account. Without it, Relay compares a turn with the 20 turns before it. A turn whose real predecessor lies further back returns its whole history again: nothing is lost, but it is repeated. On the first request of a fork, send the id of the response it was taken from.
 
 ```json
@@ -239,7 +239,22 @@ A field that is `null` counts as left out, and no string may hold a NUL characte
 `session_config` is stored with payload logging off too, as part of the usage record, and everyone who may read one request of a session can read its title and metadata. Put nothing sensitive in it. See [What is stored with capture off](/concepts/payload-logging#what-is-stored-with-capture-off) and [how to erase it](/concepts/payload-logging#erasing-captured-bodies).
 </Warning>
 
-The vendor shapes have no such field. For three clients Relay reads the session from the headers they send, in every shape and in proxy mode:
+### Sessions from headers
+
+The vendor shapes have no such field. In them, and in proxy mode, name the session with `X-WR-Session` and the session it was started from with `X-WR-Parent-Session`. The headers work in every shape, and any client can send them; a client that Relay does not know has no other way to name its session.
+
+```bash
+curl http://localhost:8080/openai/v1/chat/completions \
+  -H "Authorization: Bearer <relay-key>" \
+  -H "Content-Type: application/json" \
+  -H "X-WR-Session: 01a2b0c4-8f1e-7b52-9c3d-5e6f70819a2b" \
+  -H "X-WR-Parent-Session: 01a2b073-3cd3-7aaa-b43f-7bed65f0006b" \
+  -d '{"model": "gpt-4o", "messages": [{"role": "user", "content": "Try another fix."}]}'
+```
+
+Leave `X-WR-Parent-Session` out for a session that has no parent. What is said above about `id` and `parent_id` holds for the headers too: make the id once, store it, and send it with every request of the session. The title, the metadata and `last_message_id` have no header.
+
+Relay reads the sessions of three clients from the headers they send already, in every shape and in proxy mode:
 
 | Client | Session id | Parent |
 | --- | --- | --- |
@@ -247,7 +262,15 @@ The vendor shapes have no such field. For three clients Relay reads the session 
 | [Codex CLI](/codex#sessions) | `thread-id`, else `session-id` | `x-codex-parent-thread-id` |
 | [OpenCode](/opencode#sessions) | `x-opencode-session-id`, else `x-session-id` | `x-opencode-parent-session-id`, else `x-parent-session-id` |
 
-A `session_config` in the body replaces what the headers say, the parent included. A header id over 256 bytes makes no session and does not fail the request. Calls that go to a provider directly are in a session when their [telemetry](/concepts/otlp-receiver#what-is-recorded) names a conversation.
+The first of these that is present names the session, and the parent is taken from the same place and from no other:
+
+1. `session_config` in the body
+2. `X-WR-Session`, with `X-WR-Parent-Session`
+3. The client's own headers
+
+A header id over 256 bytes, or one that is not valid UTF-8, makes no session and does not fail the request; the next place is not tried. A parent like that is ignored, and so is `X-WR-Parent-Session` without `X-WR-Session`. An empty header counts as absent. On a [WebSocket](#websocket) the headers of the upgrade request count for every frame that has no `session_config`.
+
+Calls that go to a provider directly are in a session when their [telemetry](/concepts/otlp-receiver#what-is-recorded) names a conversation.
 
 ## WebSocket
 

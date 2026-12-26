@@ -50,6 +50,10 @@ const (
 	// HeaderAccount names the account (id or name) a request runs in and is charged to, instead of the credential's default. Stripped from the upstream request by the X-WR-* denylist.
 	HeaderAccount = "X-Wr-Account"
 
+	// HeaderSession names the session a request belongs to, ahead of the client's own session header; HeaderParentSession names the session that one was started from and counts only beside it. Stripped from the upstream request by the X-WR-* denylist.
+	HeaderSession       = "X-Wr-Session"
+	HeaderParentSession = "X-Wr-Parent-Session"
+
 	// HeaderWarnings is a response header carrying non-fatal request
 	// adjustments the relay made (e.g. params stripped because the routed
 	// model declares them unsupported) so drops are surfaced, never silent.
