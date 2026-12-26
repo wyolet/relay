@@ -52,6 +52,8 @@ Reviewers are agents of the shared `ci` plugin. They run on GitHub-hosted runner
 | The label `recheck` on such a PR, once it left draft | `gate.yml` on the newest commit: [what is still due](#running-the-gate-again) |
 | New code on an epic's PR | `approval.yml`: a gate still running is cancelled, and the bug-reviewer's earlier approval is dismissed |
 
+The label `skip-ai-review`, which a maintainer decides to set, keeps the reviewers and the spec check off a pull request, however their run starts; every other check runs as usual, and after taking it off, re-running all jobs brings them back.
+
 Each stage starts only after the one before it passed. The spec check reads the ClickUp Doc on the `Spec:` line of the epic's pull request description. The gate's full tier reports as `check / <job>`, beside the PR's own checks.
 
 ### Running the gate again
