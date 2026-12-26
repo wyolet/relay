@@ -6,5 +6,6 @@
     "output": 100
   },
   "finish_reason": "stop",
-  "service_tier": ""
+  "service_tier": "",
+  "response_id": "chatcmpl-write"
 }

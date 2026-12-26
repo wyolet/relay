@@ -4,5 +4,6 @@
     "output": 1
   },
   "finish_reason": "other",
-  "service_tier": ""
+  "service_tier": "",
+  "response_id": "msg_new"
 }

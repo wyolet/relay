@@ -469,7 +469,14 @@ func serveResponse(d Deps, w http.ResponseWriter, r *http.Request, in DispatchIn
 			dst, stop := keepAliveWriter(d, w, r, in)
 			defer stop()
 			shapes := streamShapes{upstream: req.BodyShape, inbound: in.Inbound}
-			failure = streamCanonical(d, dst, r, result.Body, echo, canonical, shapes, lc.Translator.NewToCanonicalStream(), fromCanonicalStream(spec.Translator, canon))
+			toCanon, fromCanon := lc.Translator.NewToCanonicalStream(), fromCanonicalStream(spec.Translator, canon)
+			// The last translation writes what the client receives.
+			if fromCanon != nil {
+				fromCanon = recordResponseID(lc, spec.Translator, fromCanon)
+			} else {
+				toCanon = recordResponseID(lc, spec.Translator, toCanon)
+			}
+			failure = streamCanonical(d, dst, r, result.Body, echo, canonical, shapes, toCanon, fromCanon)
 		} else {
 			failure = bufferCanonical(d, w, r, result.Body, result.Status, echo, canon, lc.Translator, spec.Translator)
 		}
@@ -514,6 +521,23 @@ func fromCanonicalStream(inboundV1 v1.Translator, canonReq *v1.Request) func([]b
 		return aware.NewFromCanonicalStreamFor(canonReq)
 	}
 	return inboundV1.NewFromCanonicalStream()
+}
+
+// recordResponseID keeps the first response id in translate's output, a stream in inbound's shape, on lc.
+func recordResponseID(lc *lifecycle.Context, inbound v1.Translator, translate func([]byte) ([]byte, error)) func([]byte) ([]byte, error) {
+	id := new(string)
+	lc.ClientResponseID = id
+	reader, ok := inbound.(v1.StreamResponseID)
+	if !ok || translate == nil {
+		return translate
+	}
+	return func(frame []byte) ([]byte, error) {
+		out, err := translate(frame)
+		if err == nil && *id == "" {
+			*id = reader.StreamResponseID(out)
+		}
+		return out, err
+	}
 }
 
 // streamCanonical translates raw frames into the caller's shape. The pipeline
@@ -701,7 +725,7 @@ func bufferCanonical(d Deps, w http.ResponseWriter, r *http.Request, body io.Rea
 		return &lifecycle.PostFlightEvent{Status: http.StatusBadGateway, ErrorKind: "translate_response", ErrorMessage: perr.Error()}
 	}
 	// The translation already decoded raw in full; post-flight reuses its Summary instead of reading the tee'd copy again.
-	lifecycle.FromContext(ctx).SetResponseSummary(v1.Summary{Tokens: canResp.Usage, FinishReason: canResp.FinishReason, ServiceTier: canResp.ServiceTier})
+	lifecycle.FromContext(ctx).SetResponseSummary(v1.Summary{Tokens: canResp.Usage, FinishReason: canResp.FinishReason, ServiceTier: canResp.ServiceTier, ResponseID: canResp.ID})
 	if echo {
 		setRelayUsage(d, r, status, raw, canResp)
 	}

@@ -7,7 +7,7 @@ import (
 	v1 "github.com/wyolet/relay/sdk/v1"
 )
 
-// DecodeSummary implements v1.SummaryDecoder: ParseResponse's usage, service tier and finish reason, read in one pass that reads of the output only each item's type and a message's part types.
+// DecodeSummary implements v1.SummaryDecoder: ParseResponse's usage, service tier, id and finish reason, read in one pass that reads of the output only each item's type and a message's part types.
 func (ResponsesTranslator) DecodeSummary(body []byte) (v1.Summary, error) {
 	if sum, ok := responsesScanSummary(body); ok {
 		return sum, nil
@@ -19,13 +19,15 @@ func (ResponsesTranslator) DecodeSummary(body []byte) (v1.Summary, error) {
 func responsesScanSummary(body []byte) (v1.Summary, bool) {
 	r := jsonscan.Read(body)
 	var (
-		status, tier, reason               []byte
+		id, status, tier, reason           []byte
 		u                                  ResponsesUsage
 		calls, refused                     bool
 		seenOutput, seenUsage, seenDetails bool
 	)
 	ok := r.StructField(func(key []byte) bool {
 		switch {
+		case jsonscan.KeyIs(key, "id"):
+			return r.LenientStringField(&id)
 		case jsonscan.KeyIs(key, "status"):
 			return r.StringField(&status)
 		case jsonscan.KeyIs(key, "service_tier"):
@@ -58,6 +60,7 @@ func responsesScanSummary(body []byte) (v1.Summary, bool) {
 	st, _ := jsonscan.String(status)
 	sum := v1.Summary{Tokens: responsesUsageToCanonical(&u), FinishReason: responsesFinishReason(ResponsesStatus(st), &incomplete, calls, refused)}
 	sum.ServiceTier, _ = jsonscan.String(tier)
+	sum.ResponseID, _ = jsonscan.String(id)
 	return sum, true
 }
 
@@ -145,6 +148,7 @@ func responsesScanUsage(r *jsonscan.Reader, u *ResponsesUsage) bool {
 // responsesUnmarshalSummary is DecodeSummary by encoding/json, for the bodies the one-pass read cannot settle.
 func responsesUnmarshalSummary(body []byte) (v1.Summary, error) {
 	var r struct {
+		ID                jsonscan.LenientString      `json:"id"`
 		Status            ResponsesStatus             `json:"status"`
 		Output            []responsesItemSpan         `json:"output"`
 		Usage             *ResponsesUsage             `json:"usage"`
@@ -166,6 +170,7 @@ func responsesUnmarshalSummary(body []byte) (v1.Summary, error) {
 		Tokens:       responsesUsageToCanonical(r.Usage),
 		FinishReason: responsesFinishReason(r.Status, r.IncompleteDetails, calls, refused),
 		ServiceTier:  r.ServiceTier,
+		ResponseID:   string(r.ID),
 	}, nil
 }
 

@@ -50,6 +50,8 @@ var summaryDecodeSeeds = []string{
 	`{"usage":null,"usage":null,"status":"completed","output":[{"type":"message","content":[{"type":"refusal"}]}]}`,
 	`{"usage":null,"usage":null,"status":"completed","output":[{"type":"message"},{"type":"message","content":"hi"},{"type":"message","content":[{"type":"output_text"},{"type":"text"}]}]}`,
 	"{\"service_tier\":\"bad \xff\",\"status\":\"x\\ty\"}",
+	`{"id":7,"usage":{"prompt_tokens":1,"input_tokens":1}}`,
+	`{"id":"a","ID":"b\u0041","id":null,"id":7}`,
 	`[]`, `null`, `{}`, `{"choices":`,
 }
 

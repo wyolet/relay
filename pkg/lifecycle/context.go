@@ -187,6 +187,9 @@ type Context struct {
 	responseSummary    v1.Summary
 	responseSummarySet bool
 
+	// ClientResponseID is the response id in a translated stream as the client was sent it, empty until an event with one goes out: relay may have made it up, so the upstream's frames cannot tell it. Nil when the client got the upstream's own bytes or a buffered answer, whose Summary has it. Set by the handler before it closes the body.
+	ClientResponseID *string
+
 	// ResponseStatus is the upstream HTTP status the runner stamps at
 	// post-flight, so an observer that runs when the post-flight Hook fan-out
 	// is skipped (a streamed request pre-fills the collected set) can still

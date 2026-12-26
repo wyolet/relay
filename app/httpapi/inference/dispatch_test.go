@@ -247,6 +247,7 @@ type okUpstreamTranslator struct{ stubV1Translator }
 
 func (okUpstreamTranslator) ParseResponse(_ []byte) (*pkgrelay.Response, error) {
 	return &pkgrelay.Response{
+		ID:           "made-1",
 		Object:       "response",
 		Status:       pkgrelay.StatusCompleted,
 		Usage:        pkgusage.Tokens{"input": 10, "output": 5},
@@ -305,7 +306,7 @@ func TestBufferCanonical(t *testing.T) {
 			if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 				t.Fatalf("body %q: %v", rec.Body, err)
 			}
-			want := map[string]any{"id": "", "model": "", "created_at": 0.0, "object": "response", "status": "completed", "finish_reason": "stop", "service_tier": "priority", "usage": map[string]any{"input": 10.0, "output": 5.0}}
+			want := map[string]any{"id": "made-1", "model": "", "created_at": 0.0, "object": "response", "status": "completed", "finish_reason": "stop", "service_tier": "priority", "usage": map[string]any{"input": 10.0, "output": 5.0}}
 			if diff := cmp.Diff(want, got); diff != "" {
 				t.Errorf("canonical body (-want +got):\n%s", diff)
 			}
@@ -314,7 +315,7 @@ func TestBufferCanonical(t *testing.T) {
 			}
 			// The translation already decoded the body; post-flight reuses its Summary instead of reading the tee'd copy again.
 			sum, ok := lc.ResponseSummary()
-			wantSum := pkgrelay.Summary{Tokens: pkgusage.Tokens{"input": 10, "output": 5}, FinishReason: pkgrelay.FinishReasonStop, ServiceTier: "priority"}
+			wantSum := pkgrelay.Summary{Tokens: pkgusage.Tokens{"input": 10, "output": 5}, FinishReason: pkgrelay.FinishReasonStop, ServiceTier: "priority", ResponseID: "made-1"}
 			if diff := cmp.Diff(wantSum, sum); diff != "" || !ok {
 				t.Errorf("recorded Summary ok=%v (-want +got):\n%s", ok, diff)
 			}

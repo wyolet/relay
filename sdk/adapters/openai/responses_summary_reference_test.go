@@ -11,6 +11,7 @@ import (
 // referenceResponsesSummary is the Responses DecodeSummary the one-pass read replaced, kept as the reference it must match: an outer encoding/json decode, then a lenient scan of each output item.
 func referenceResponsesSummary(body []byte) (v1.Summary, error) {
 	var r struct {
+		ID                jsonscan.LenientString      `json:"id"`
 		Status            ResponsesStatus             `json:"status"`
 		Output            []responsesItemSpan         `json:"output"`
 		Usage             *ResponsesUsage             `json:"usage"`
@@ -32,6 +33,7 @@ func referenceResponsesSummary(body []byte) (v1.Summary, error) {
 		Tokens:       responsesUsageToCanonical(r.Usage),
 		FinishReason: responsesFinishReason(r.Status, r.IncompleteDetails, calls, refused),
 		ServiceTier:  r.ServiceTier,
+		ResponseID:   string(r.ID),
 	}, nil
 }
 

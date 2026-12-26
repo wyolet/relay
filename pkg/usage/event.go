@@ -153,7 +153,10 @@ func CountsRefused(q EventQuery, groupBy string) bool {
 	return len(q.Refusal) > 0 || groupBy == "refusal"
 }
 
-// SetDeliveryFailure updates an event collected before response delivery ended.
+// SetDeliveryFailure updates an event collected before response delivery ended. An error status means the client received an error in place of the response.
 func (e *Event) SetDeliveryFailure(status int, kind, message string) {
 	e.Status, e.ErrorKind, e.ErrorMessage = status, kind, message
+	if status >= 400 {
+		e.ResponseID = ""
+	}
 }

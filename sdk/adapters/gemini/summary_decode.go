@@ -3,12 +3,14 @@ package gemini
 import (
 	"encoding/json"
 
+	"github.com/wyolet/relay/sdk/internal/jsonscan"
 	v1 "github.com/wyolet/relay/sdk/v1"
 )
 
-// DecodeSummary implements v1.SummaryDecoder: ParseResponse's usage and finish reason (candidates[0]'s, promoted by a functionCall part, or a blocked prompt's), without decoding the parts' content.
+// DecodeSummary implements v1.SummaryDecoder: ParseResponse's usage, id when the body has one, and finish reason (candidates[0]'s, promoted by a functionCall part, or a blocked prompt's), without decoding the parts' content.
 func (GeminiTranslator) DecodeSummary(body []byte) (v1.Summary, error) {
 	var gr struct {
+		ResponseID jsonscan.LenientString `json:"responseId"`
 		Candidates []struct {
 			Content *struct {
 				Parts []struct {
@@ -23,7 +25,7 @@ func (GeminiTranslator) DecodeSummary(body []byte) (v1.Summary, error) {
 	if err := json.Unmarshal(body, &gr); err != nil {
 		return v1.Summary{}, err
 	}
-	sum := v1.Summary{Tokens: geminiUsageToTokens(gr.UsageMetadata)}
+	sum := v1.Summary{Tokens: geminiUsageToTokens(gr.UsageMetadata), ResponseID: string(gr.ResponseID)}
 	if len(gr.Candidates) > 0 {
 		cand := gr.Candidates[0]
 		hasFunctionCall := false

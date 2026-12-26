@@ -4,5 +4,6 @@
     "output": 3
   },
   "finish_reason": "stop",
-  "service_tier": ""
+  "service_tier": "",
+  "response_id": "resp_1"
 }
