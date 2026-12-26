@@ -116,7 +116,7 @@ func outputItem(out *v1.FunctionCallOutput, call *toolCall, late bool, calls *to
 	text, media := splitOutput(out)
 	switch {
 	case !late && !call.running:
-		// canonical: Status, RunningSeconds and SilentSeconds of a call's only output dropped — the translators write a tool result from its output alone.
+		// canonical: Status, RunningSeconds and SilentSeconds of a call's only output dropped — the translators write a tool result from its output and, when it failed, say so (v1.FailureAsText).
 		return out
 	case !late:
 		// canonical: RunningSeconds and SilentSeconds of a call's first output dropped — the note only says that the call runs; how long follows with the progress.

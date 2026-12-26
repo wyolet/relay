@@ -112,8 +112,11 @@ func canonicalItemsToAnthropic(items []v1.Item, cacheTTL string, systemInPlace b
 					hasMedia = true
 				}
 			}
+			// The API refuses is_error on a result that holds anything but text, so one with media says it in text.
+			isError := fco.Status == v1.StatusFailed && !hasMedia
 			var content any
 			if hasMedia {
+				fco = *v1.FailureAsText(&fco)
 				var contentBlocks []map[string]any
 				hasText := false
 				for _, p := range fco.Content {
@@ -154,12 +157,19 @@ func canonicalItemsToAnthropic(items []v1.Item, cacheTTL string, systemInPlace b
 					}
 					text = sb.String()
 				}
+				// The API refuses is_error with empty content.
+				if isError && strings.TrimSpace(text) == "" {
+					text = v1.FailureAsText(&fco).Output
+				}
 				content = text
 			}
 			block := map[string]any{
 				"type":        "tool_result",
 				"tool_use_id": fco.CallID,
 				"content":     content,
+			}
+			if isError {
+				block["is_error"] = true
 			}
 			if fco.CacheConfig != nil && fco.CacheConfig.Anchor {
 				block["cache_control"] = anthropicEphemeralCacheControl(cacheTTL)
@@ -256,7 +266,7 @@ func canonicalItemsToAnthropic(items []v1.Item, cacheTTL string, systemInPlace b
 			runToolUses = append(runToolUses, *v)
 
 		case *v1.FunctionCallOutput:
-			// canonical: FunctionCallOutput.Status/RunningSeconds/SilentSeconds dropped — a tool_result block has no field for them; polyfill.AsyncToolsFallback writes them out as text.
+			// canonical: FunctionCallOutput.Status/RunningSeconds/SilentSeconds dropped — a tool_result block has a field for StatusFailed only (is_error); polyfill.AsyncToolsFallback writes the others out as text.
 			seenConversation = true
 			flushAssistant()
 			pendingToolResults = append(pendingToolResults, *v)

@@ -206,9 +206,9 @@ func canonicalItemsToCC(instructions string, items []v1.Item, rules v1.WireRules
 			reasoning = reasoning[:0]
 
 		case *v1.FunctionCallOutput:
-			// canonical: FunctionCallOutput.Status/RunningSeconds/SilentSeconds dropped — a CC tool message has no field for them; polyfill.AsyncToolsFallback writes them out as text.
+			// canonical: FunctionCallOutput.Status/RunningSeconds/SilentSeconds dropped — a CC tool message has no field for them; v1.FailureAsText writes StatusFailed out as text, polyfill.AsyncToolsFallback the others.
 			// canonical: ItemCacheConfig.Anchor dropped — OpenAI caches prefixes automatically; a per-item breakpoint has no wire form.
-			content := ccSerializeFunctionCallOutput(v)
+			content := ccSerializeFunctionCallOutput(v1.FailureAsText(v))
 			reasoning = reasoning[:0]
 			msgs = append(msgs, ChatMessage{
 				Role:       "tool",
