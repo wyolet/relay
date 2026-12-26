@@ -23,10 +23,13 @@ var SystemPrompt = mustDefine(definition{
 		// The dated names of gpt-6, such as gpt-6-2026-08-07.
 		{"openai/gpt-6-202*@openai", SystemPromptInstructions},
 		{"openai/gpt-6-astra*@openai", SystemPromptInstructions},
+		{"openai/gpt-6-cyber*@openai", SystemPromptInstructions},
 		{"openai/gpt-6-luna*@openai", SystemPromptInstructions},
 		{"openai/gpt-6-sol*@openai", SystemPromptInstructions},
 		{"openai/gpt-6-1@openai", SystemPromptInstructions},
 		{"openai/gpt-6-1-*@openai", SystemPromptInstructions},
+		// Deprecated aliases of GPT-5.6 models: https://developers.openai.com/api/docs/models/gpt-daybreak-blue-latest
+		{"openai/gpt-daybreak*@openai", SystemPromptInstructions},
 		{"openai/o1*@openai", SystemPromptInstructions},
 		{"openai/o3*@openai", SystemPromptInstructions},
 		{"openai/o4*@openai", SystemPromptInstructions},
