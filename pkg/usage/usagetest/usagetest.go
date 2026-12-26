@@ -32,6 +32,7 @@ func Run(t *testing.T, open Open) {
 	t.Run("labels with distinct and compare", func(t *testing.T) { runLabelsWithDistinctAndCompare(t, r) })
 	t.Run("refusals in a window", func(t *testing.T) { runRefusalWindow(t, open) })
 	t.Run("sessions", func(t *testing.T) { runSessions(t, open) })
+	t.Run("session groups", func(t *testing.T) { runSessionGroups(t, open) })
 }
 
 func flat(ms int64) usage.DurationStats {

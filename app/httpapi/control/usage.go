@@ -135,6 +135,8 @@ type UsageFilterInput struct {
 	FinishReason  []string `query:"finish_reason,explode" doc:"Match any of \"stop\" | \"length\" | \"tool_calls\" | \"content_filter\" | \"refusal\" | \"other\"."`
 	ErrorKind     []string `query:"error_kind,explode" doc:"Match any of the given error_kind values."`
 	Refusal       []string `query:"refusal,explode" enum:"model_not_allowed,host_not_reachable,no_capacity" doc:"Match requests relay refused itself, by any of the given classes: model_not_allowed, host_not_reachable, no_capacity."`
+	SessionID     []string `query:"session_id,explode" doc:"Match any of the given session ids, in every account and on records without one; add lane_account_id for the session of one account."`
+	ParentID      []string `query:"parent_id,explode" doc:"Match every request of the sessions started from any of the given session ids, also the requests that did not repeat the parent. An empty value matches the sessions without a parent."`
 	StatusMin     int      `query:"status_min" doc:"Minimum HTTP status to include."`
 	StatusMax     int      `query:"status_max" doc:"Maximum HTTP status to include."`
 
@@ -223,6 +225,8 @@ func (f UsageFilterInput) toEventQuery() (usagelog.EventQuery, error) {
 		FinishReason:   f.FinishReason,
 		ErrorKind:      f.ErrorKind,
 		Refusal:        f.Refusal,
+		SessionID:      f.SessionID,
+		ParentID:       f.ParentID,
 		StatusMin:      statusMin,
 		StatusMax:      statusMax,
 		Status:         f.Status,
@@ -330,12 +334,12 @@ type usageEventsOutput struct {
 
 type usageSummaryInput struct {
 	UsageFilterInput
-	GroupBy     string `query:"group_by" doc:"\"source\" (default) | \"none\" (one row over the whole filtered set, group {}) | \"model\" | \"host\" | \"policy\" | \"provider\" | \"project\" | \"team\" | \"principal\" | \"relay_key\" (event-time slugs) | \"model_id\" | \"host_id\" | \"policy_id\" | \"pool_id\" | \"account_id\" | \"lane_account_id\" | \"via_account_id\" | \"project_id\" | \"team_id\" | \"principal_id\" | \"credential_id\" | \"relay_key_hash\" | \"host_key_id\" | \"finish_reason\" | \"error_kind\" | \"refusal\" | \"tags.<key>\" (group by a caller tag's value)."`
+	GroupBy     string `query:"group_by" doc:"\"source\" (default) | \"none\" (one row over the whole filtered set, group {}) | \"model\" | \"host\" | \"policy\" | \"provider\" | \"project\" | \"team\" | \"principal\" | \"relay_key\" (event-time slugs) | \"model_id\" | \"host_id\" | \"policy_id\" | \"pool_id\" | \"account_id\" | \"lane_account_id\" | \"via_account_id\" | \"project_id\" | \"team_id\" | \"principal_id\" | \"credential_id\" | \"relay_key_hash\" | \"host_key_id\" | \"finish_reason\" | \"error_kind\" | \"refusal\" | \"session_id\" (a group per account and session, named by lane_account_id and session_id; requests without either are in none) | \"tags.<key>\" (group by a caller tag's value)."`
 	Compare     string `query:"compare" doc:"\"previous\" (the only accepted value) adds each row's numbers over the window of equal length just before this one as previous, and that window's bounds as previous_from/previous_to (previous_to exclusive). Rows stay those of the requested window: a group without traffic in the previous window has no previous, and a group seen only there has no row. The window is resolved once (since counts back from the request time, an open to becomes that time); one with no start or a start after its end is a 400. Not combinable with compare_from/compare_to."`
 	CompareFrom string `query:"compare_from" doc:"Start (RFC3339, inclusive) of an explicit window to compare rows with, instead of compare=previous; needs compare_to. Rows gain previous exactly as with compare=previous, and previous_from/previous_to echo this window. Its length may differ from the requested window's and it may overlap it: the caller picks it."`
 	CompareTo   string `query:"compare_to" doc:"End (RFC3339, exclusive) of the explicit compare window; needs compare_from and must be after it."`
 
-	Distinct string `query:"distinct" doc:"Adds distinct to each row: the number of distinct non-empty values of this dimension among the row's events. One of \"relay_key_hash\" | \"relay_key\" | \"principal_id\" | \"credential_id\" | \"pool_id\" | \"account_id\" | \"lane_account_id\" | \"via_account_id\" | \"project_id\" | \"team_id\" | \"model_id\" | \"host_id\". Omitted means no distinct count."`
+	Distinct string `query:"distinct" doc:"Adds distinct to each row: the number of distinct non-empty values of this dimension among the row's events. One of \"relay_key_hash\" | \"relay_key\" | \"principal_id\" | \"credential_id\" | \"pool_id\" | \"account_id\" | \"lane_account_id\" | \"via_account_id\" | \"project_id\" | \"team_id\" | \"model_id\" | \"host_id\" | \"session_id\" (an id counts once per account it is used in). Omitted means no distinct count."`
 }
 
 type usageSummaryOutput struct {
@@ -347,8 +351,8 @@ type usageSummaryOutput struct {
 type usageTimeSeriesInput struct {
 	UsageFilterInput
 	Interval string `query:"interval" doc:"Bucket width (e.g. \"5m\", \"1h\", \"1d\"). Required."`
-	GroupBy  string `query:"group_by" doc:"Optional dimension to split series by: \"source\" | \"model\" | \"host\" | \"policy\" | \"provider\" | \"project\" | \"team\" | \"principal\" | \"relay_key\" (event-time slugs) | \"model_id\" | \"host_id\" | \"policy_id\" | \"pool_id\" | \"account_id\" | \"lane_account_id\" | \"via_account_id\" | \"project_id\" | \"team_id\" | \"principal_id\" | \"credential_id\" | \"relay_key_hash\" | \"host_key_id\" | \"finish_reason\" | \"error_kind\" | \"refusal\" | \"tags.<key>\". Empty returns a single series; \"none\" returns that series with group {}."`
-	Distinct string `query:"distinct" doc:"Adds distinct to each point: the number of distinct non-empty values of this dimension among the bucket's events. Per-bucket values cannot be summed across buckets (a value seen in two buckets counts in each); use /usage/summary for a window total. One of \"relay_key_hash\" | \"relay_key\" | \"principal_id\" | \"credential_id\" | \"pool_id\" | \"account_id\" | \"lane_account_id\" | \"via_account_id\" | \"project_id\" | \"team_id\" | \"model_id\" | \"host_id\". Omitted means no distinct count."`
+	GroupBy  string `query:"group_by" doc:"Optional dimension to split series by: \"source\" | \"model\" | \"host\" | \"policy\" | \"provider\" | \"project\" | \"team\" | \"principal\" | \"relay_key\" (event-time slugs) | \"model_id\" | \"host_id\" | \"policy_id\" | \"pool_id\" | \"account_id\" | \"lane_account_id\" | \"via_account_id\" | \"project_id\" | \"team_id\" | \"principal_id\" | \"credential_id\" | \"relay_key_hash\" | \"host_key_id\" | \"finish_reason\" | \"error_kind\" | \"refusal\" | \"session_id\" (a group per account and session, named by lane_account_id and session_id; requests without either are in none) | \"tags.<key>\". Empty returns a single series; \"none\" returns that series with group {}."`
+	Distinct string `query:"distinct" doc:"Adds distinct to each point: the number of distinct non-empty values of this dimension among the bucket's events. Per-bucket values cannot be summed across buckets (a value seen in two buckets counts in each); use /usage/summary for a window total. One of \"relay_key_hash\" | \"relay_key\" | \"principal_id\" | \"credential_id\" | \"pool_id\" | \"account_id\" | \"lane_account_id\" | \"via_account_id\" | \"project_id\" | \"team_id\" | \"model_id\" | \"host_id\" | \"session_id\" (an id counts once per account it is used in). Omitted means no distinct count."`
 }
 
 type usageTimeSeriesOutput struct {

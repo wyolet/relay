@@ -14,16 +14,16 @@ func (s *Sink) Summary(ctx context.Context, q usage.SummaryQuery) (usage.Summary
 	if groupBy == "" {
 		groupBy = "source"
 	}
-	g, err := querysql.ClickHouse.Group(q.EventQuery, groupBy, q.Distinct)
+	g, err := chQuery.Group(q.EventQuery, groupBy, q.Distinct)
 	if err != nil {
 		return usage.SummaryResult{}, err
 	}
 	// HAVING removes the default aggregate row for an empty window.
 	selGroup, groupClause, orderClause := "", "HAVING count() > 0", "ORDER BY requests DESC"
 	if g.Expr != "" {
-		selGroup = g.Expr + " AS grp,"
-		groupClause = "GROUP BY grp"
-		orderClause += ", grp"
+		selGroup = g.Select("") + ","
+		groupClause = "GROUP BY " + g.Names("")
+		orderClause += ", " + g.Names("")
 	}
 	selLabel := ""
 	if g.Label != "" {

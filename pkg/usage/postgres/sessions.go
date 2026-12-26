@@ -15,6 +15,10 @@ import (
 
 func sessionsTable(eventsTable string) string { return eventsTable + "_sessions" }
 
+func (s *Sink) query() querysql.Store {
+	return querysql.Store{Dialect: querysql.Postgres, Sessions: sessionsTable(s.cfg.Table)}
+}
+
 // createSessionsSQL holds one usage.SessionEntry per session. A field's _at is the start of the request that sent it in Unix nanoseconds, finer than timestamptz, and 0 when none did. Text compares bytewise, as usage.SessionEntries does.
 const createSessionsSQL = `
 CREATE TABLE IF NOT EXISTS %s (

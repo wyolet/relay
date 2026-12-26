@@ -89,13 +89,13 @@ func TestFilterEvents(t *testing.T) {
 	}
 }
 
-// Every []string filter of EventQuery reads the Event field of the same name: one value keeps its event, several OR, an unknown value keeps nothing.
+// Every []string filter of EventQuery but ParentID, which reads the stored sessions, reads the Event field of the same name: one value keeps its event, several OR, an unknown value keeps nothing.
 func TestFilterEventsListFiltersMatchTheirOwnField(t *testing.T) {
 	queryType := reflect.TypeFor[EventQuery]()
 	checked := 0
 	for i := range queryType.NumField() {
 		f := queryType.Field(i)
-		if f.Type != reflect.TypeFor[[]string]() || len(f.Name) > 5 && f.Name[:5] == "Scope" {
+		if f.Type != reflect.TypeFor[[]string]() || len(f.Name) > 5 && f.Name[:5] == "Scope" || f.Name == "ParentID" {
 			continue
 		}
 		checked++
@@ -117,8 +117,8 @@ func TestFilterEventsListFiltersMatchTheirOwnField(t *testing.T) {
 			}
 		}
 	}
-	if checked != 22 {
-		t.Errorf("checked %d list filters, want 22: a new filter field needs an Event field of the same name", checked)
+	if checked != 23 {
+		t.Errorf("checked %d list filters, want 23: a new filter field needs an Event field of the same name", checked)
 	}
 }
 
