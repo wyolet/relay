@@ -22,12 +22,30 @@ func TestChatCompletionsWireRules(t *testing.T) {
 		{"ollama-self", "http://localhost:11434", "m", ollama},
 		{"ollama-self", "http://localhost:11434", "qwen3.6:27b", relayv1.WireRules{ReasoningField: "reasoning", SystemAsUser: true, UserTurnRequired: true}},
 		{"mistral", "https://api.mistral.ai", "m", relayv1.WireRules{SystemAsUser: true}},
-		{"openai", "https://api.openai.com", "m", relayv1.WireRules{}},
+		{"openai", "https://api.openai.com", "gpt-5.4", relayv1.WireRules{}},
 		{"my-deepseek", "", "m", relayv1.WireRules{}},
 		{"my-deepseek", "https://api.deepseek.com/v1", "m", deepseek},
 		{"deepseek", "https://proxy.example", "m", deepseek},
 	} {
 		if got := ChatCompletionsWireRules(polyfill.Target{Host: tc.name, BaseURL: tc.baseURL, UpstreamModel: tc.model}); got != tc.want {
+			t.Errorf("%s at %q for %q: rules = %+v, want %+v", tc.name, tc.baseURL, tc.model, got, tc.want)
+		}
+	}
+}
+
+func TestResponsesWireRules(t *testing.T) {
+	s := adapter.NewRegistry(Specs()...).Spec(adapters.OpenAIResponses)
+	for _, tc := range []struct {
+		name, baseURL, model string
+		want                 relayv1.WireRules
+	}{
+		{"openai", "https://api.openai.com", "gpt-5.6-sol", relayv1.WireRules{CacheLifetime: relayv1.CacheLifetimeOptions}},
+		{"my-openai", "https://api.openai.com/v1", "gpt-9", relayv1.WireRules{CacheLifetime: relayv1.CacheLifetimeOptions}},
+		{"openai", "https://api.openai.com", "gpt-5.5", relayv1.WireRules{CacheLifetime: relayv1.CacheLifetimeLongOnly}},
+		{"openai", "https://api.openai.com", "gpt-5.4", relayv1.WireRules{}},
+		{"my-gateway", "https://gateway.example", "gpt-5.6-sol", relayv1.WireRules{}},
+	} {
+		if got := s.WireRules(polyfill.Target{Host: tc.name, BaseURL: tc.baseURL, UpstreamModel: tc.model}); got != tc.want {
 			t.Errorf("%s at %q for %q: rules = %+v, want %+v", tc.name, tc.baseURL, tc.model, got, tc.want)
 		}
 	}
@@ -103,7 +121,7 @@ func TestChatCompletionsWireRulesSerialize(t *testing.T) {
 	req := &relayv1.Request{Model: relayv1.ModelRefs{"m"}, Input: []relayv1.Item{
 		&relayv1.Message{Role: relayv1.RoleUser, Content: []relayv1.Part{&relayv1.TextPart{Text: "hi"}}},
 	}}
-	for _, name := range []string{"deepseek", "moonshotai", "ollama-cloud", "ollama-self", "alibaba", "mistral", "xiaomi", "minimax", "google"} {
+	for _, name := range []string{"deepseek", "moonshotai", "ollama-cloud", "ollama-self", "alibaba", "mistral", "xiaomi", "minimax", "google", "openai"} {
 		if _, err := rs.SerializeRequestWithRules(req, s.WireRules(polyfill.Target{Host: name, UpstreamModel: "m"})); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}

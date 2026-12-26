@@ -78,6 +78,7 @@ func Specs() []*adapter.Spec {
 			CacheWritesInInput: true,
 			ParamPaths:         map[string]string{"temperature": "temperature", "top_p": "top_p"},
 			UseHTTP1:           true,
+			WireRules:          ResponsesWireRules,
 			IsNativePath: func(b *binding.Binding, h *host.Host) bool {
 				return b.Spec.Adapter == adapters.OpenAI && h.Meta.Name == "openai"
 			},

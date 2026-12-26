@@ -18,3 +18,6 @@ later_system_after_tool_output	{"model":"{model}","system":"Be brief.","messages
 system_only	error: relay client: serialize request: anthropic serialize_request: not supported by the upstream API: no messages to send
 system_messages_only	error: relay client: serialize request: anthropic serialize_request: not supported by the upstream API: no messages to send
 instructions_and_system_only	error: relay client: serialize request: anthropic serialize_request: not supported by the upstream API: no messages to send
+cache_lifetime_5m	{"model":"{model}","messages":[{"role":"user","content":"Hello."}],"max_tokens":4096}
+cache_lifetime_1h	{"model":"{model}","messages":[{"role":"user","content":"Hello."}],"max_tokens":4096}
+cache_lifetime_24h	{"model":"{model}","messages":[{"role":"user","content":"Hello."}],"max_tokens":4096}

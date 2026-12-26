@@ -236,7 +236,6 @@ func canonicalToResponsesRequest(req *v1.Request) (*ResponsesRequest, error) {
 
 	if req.CacheConfig != nil {
 		rreq.PromptCacheKey = req.CacheConfig.Key
-		rreq.PromptCacheRetention = openaiCacheRetention(req.CacheConfig)
 		// canonical: CacheConfig.Instructions/Tools/History dropped — OpenAI
 		// caches prefixes automatically; the breakpoint flags have no wire form.
 	}

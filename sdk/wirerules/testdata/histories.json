@@ -239,5 +239,35 @@
         {"type": "message", "role": "system", "content": [{"type": "input_text", "text": "Answer in French."}]}
       ]
     }
+  },
+  {
+    "name": "cache_lifetime_5m",
+    "request": {
+      "model": "m",
+      "cache_config": {"key": "conv-1", "ttl": "5m"},
+      "input": [
+        {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "Hello."}]}
+      ]
+    }
+  },
+  {
+    "name": "cache_lifetime_1h",
+    "request": {
+      "model": "m",
+      "cache_config": {"ttl": "1h"},
+      "input": [
+        {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "Hello."}]}
+      ]
+    }
+  },
+  {
+    "name": "cache_lifetime_24h",
+    "request": {
+      "model": "m",
+      "cache_config": {"ttl": "24h"},
+      "input": [
+        {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "Hello."}]}
+      ]
+    }
   }
 ]
