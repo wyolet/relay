@@ -1,0 +1,80 @@
+[
+  {
+    "data": {
+      "id": "chatcmpl-write",
+      "object": "chat.completion.chunk",
+      "created": "<now>",
+      "model": "gpt-5.6-sol",
+      "choices": [
+        {
+          "index": 0,
+          "delta": {
+            "role": "assistant"
+          },
+          "finish_reason": null
+        }
+      ]
+    }
+  },
+  {
+    "data": {
+      "id": "chatcmpl-write",
+      "object": "chat.completion.chunk",
+      "created": "<now>",
+      "model": "gpt-5.6-sol",
+      "choices": [
+        {
+          "index": 0,
+          "delta": {
+            "content": "Twenty days"
+          },
+          "finish_reason": null
+        }
+      ]
+    }
+  },
+  {
+    "data": {
+      "id": "chatcmpl-write",
+      "object": "chat.completion.chunk",
+      "created": "<now>",
+      "model": "gpt-5.6-sol",
+      "choices": [
+        {
+          "index": 0,
+          "delta": {
+            "content": " a year."
+          },
+          "finish_reason": null
+        }
+      ]
+    }
+  },
+  {
+    "data": {
+      "id": "chatcmpl-write",
+      "object": "chat.completion.chunk",
+      "created": "<now>",
+      "model": "gpt-5.6-sol",
+      "choices": [
+        {
+          "index": 0,
+          "delta": {},
+          "finish_reason": "stop"
+        }
+      ],
+      "usage": {
+        "prompt_tokens": 12000,
+        "completion_tokens": 100,
+        "total_tokens": 12100,
+        "prompt_tokens_details": {
+          "cached_tokens": 4000,
+          "cache_write_tokens": 7000
+        }
+      }
+    }
+  },
+  {
+    "data": "[DONE]"
+  }
+]

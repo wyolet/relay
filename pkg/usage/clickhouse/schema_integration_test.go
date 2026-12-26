@@ -75,6 +75,10 @@ ORDER BY (ts, model_id, policy_id)`
 		t.Fatalf("create table without attribution columns: %v", err)
 	}
 
+	if err := conn.Exec(ctx, "INSERT INTO "+chTable+" (request_id, ts, status) VALUES ('old-1', now64(9), 200)"); err != nil {
+		t.Fatalf("insert old row: %v", err)
+	}
+
 	if err := ensureSchema(ctx, conn, 30); err != nil {
 		t.Fatalf("ensureSchema on a pre-attribution table: %v", err)
 	}
@@ -98,19 +102,28 @@ ORDER BY (ts, model_id, policy_id)`
 		"principal_kind", "principal_id", "principal",
 		"credential_kind", "credential_id", "relay_key",
 		"pool_id", "account_id", "refusal", "lane_account_id", "via_account_id",
+		"session_id", "response_id", "last_message_id", "seq", "request_shape",
 	} {
 		if !have[c] {
 			t.Fatalf("column %q missing after ensureSchema", c)
 		}
 	}
 
+	old, err := (&Sink{conn: conn}).Events(ctx, usage.EventQuery{RequestID: "old-1"})
+	if err != nil || len(old) != 1 {
+		t.Fatalf("read the old row: %+v, %v", old, err)
+	}
+	if ev := old[0]; ev.SessionID != "" || ev.ResponseID != "" || ev.LastMessageID != "" || ev.Seq != nil || ev.RequestShape != "" {
+		t.Fatalf("old row has session fields: %+v", ev)
+	}
+
 	var indexes uint64
 	if err := conn.QueryRow(ctx,
-		"SELECT count() FROM system.data_skipping_indices WHERE database = ? AND table = ? AND name = 'idx_lane_account_id' AND type = 'bloom_filter'", db, chTable).Scan(&indexes); err != nil {
+		"SELECT count() FROM system.data_skipping_indices WHERE database = ? AND table = ? AND name IN ('idx_lane_account_id', 'idx_response_id') AND type = 'bloom_filter'", db, chTable).Scan(&indexes); err != nil {
 		t.Fatalf("describe indexes: %v", err)
 	}
-	if indexes != 1 {
-		t.Fatal("idx_lane_account_id missing after ensureSchema")
+	if indexes != 2 {
+		t.Fatal("idx_lane_account_id or idx_response_id missing after ensureSchema")
 	}
 }
 

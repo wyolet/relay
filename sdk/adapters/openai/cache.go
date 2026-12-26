@@ -1,25 +1,42 @@
 package openai
 
 import (
+	"fmt"
 	"time"
 
 	v1 "github.com/wyolet/relay/sdk/v1"
 )
 
-// openaiCacheRetention maps canonical CacheConfig.TTL to OpenAI's
-// prompt_cache_retention tier. OpenAI offers exactly two: "in_memory"
-// (~5–10 min) and "24h" (KV offload to GPU-local storage). Anything beyond
-// the in-memory window upgrades to "24h"; unset/unparseable emits nothing
-// (vendor default). Shared by the CC and Responses translators.
-func openaiCacheRetention(cfg *v1.CacheConfig) string {
+const (
+	shortCacheOption = "30m"
+	longCacheOption  = "12h" // Responses only
+)
+
+// openaiCacheLifetime maps cfg.TTL to the one setting that carries it in form: prompt_cache_retention, which has the tiers "in_memory" (5 to 10 minutes) and "24h", or prompt_cache_options, whose longest TTL in the shape is longestOption. A TTL that is unset or does not parse sends neither.
+func openaiCacheLifetime(cfg *v1.CacheConfig, form v1.CacheLifetimeForm, longestOption string) (retention string, options *PromptCacheOptions, err error) {
 	d, ok := cfg.TTLDuration()
-	if !ok {
-		return ""
+	switch form {
+	case "", v1.CacheLifetimeLongOnly:
+		switch {
+		case !ok:
+		case d > 10*time.Minute:
+			retention = "24h"
+		case form == "":
+			retention = "in_memory"
+			// canonical: CacheConfig.TTL up to 10 minutes dropped under CacheLifetimeLongOnly — the model takes "24h" only.
+		}
+	case v1.CacheLifetimeOptions:
+		switch {
+		case !ok:
+		case d > time.Hour:
+			options = &PromptCacheOptions{TTL: longestOption}
+		default:
+			options = &PromptCacheOptions{TTL: shortCacheOption}
+		}
+	default:
+		return "", nil, fmt.Errorf("unsupported cache lifetime %q", form)
 	}
-	if d > 10*time.Minute {
-		return "24h"
-	}
-	return "in_memory"
+	return retention, options, nil
 }
 
 // openaiRetentionTTL maps an inbound prompt_cache_retention value to the

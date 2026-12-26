@@ -24,17 +24,16 @@ var (
 )
 
 func TestRequestKeysPerShape(t *testing.T) {
-	for name, got := range map[string]v1.RequestKeys{
-		"chat":      productionSpec(adapters.OpenAI).RequestKeys(),
-		"responses": productionSpec(adapters.OpenAIResponses).RequestKeys(),
-		"messages":  productionSpec(adapters.Anthropic).RequestKeys(),
+	for name, want := range map[adapters.Name]v1.RequestKeys{
+		adapters.Canonical:       {Stream: "output_mode", StreamOn: "stream", Messages: "input"},
+		adapters.OpenAI:          {Stream: "stream", Messages: "messages"},
+		adapters.OpenAIResponses: {Stream: "stream", Messages: "input", PreviousResponse: "previous_response_id", StoredConversation: "conversation"},
+		adapters.Anthropic:       {Stream: "stream", Messages: "messages"},
+		adapters.Gemini:          {Messages: "contents"},
 	} {
-		if got != (v1.RequestKeys{Stream: "stream"}) {
-			t.Errorf("%s: %+v, want the stream bool", name, got)
+		if got := productionSpec(name).RequestKeys(); got != want {
+			t.Errorf("%s: %+v, want %+v", name, got, want)
 		}
-	}
-	if canonicalKeys != (v1.RequestKeys{Stream: "output_mode", StreamOn: "stream"}) {
-		t.Errorf("canonical: %+v", canonicalKeys)
 	}
 }
 

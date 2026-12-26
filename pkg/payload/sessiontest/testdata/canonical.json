@@ -1,0 +1,261 @@
+{
+ "shape": "canonical",
+ "answered_in": "openai",
+ "turns": [
+  {
+   "request": {
+    "model": "test-model",
+    "instructions": "You are a coding agent.",
+    "tools": {
+     "definitions": [
+      {
+       "type": "function",
+       "name": "read",
+       "description": "Read a file.",
+       "parameters": {
+        "type": "object",
+        "properties": {
+         "path": {
+          "type": "string"
+         }
+        }
+       }
+      }
+     ]
+    },
+    "input": "Fix the login redirect."
+   },
+   "response": {
+    "id": "chatcmpl-1",
+    "object": "chat.completion",
+    "created": 1789958566,
+    "model": "test-model",
+    "choices": [
+     {
+      "index": 0,
+      "finish_reason": "tool_calls",
+      "message": {
+       "role": "assistant",
+       "content": "Let me look at it.",
+       "tool_calls": [
+        {
+         "id": "call_1",
+         "type": "function",
+         "function": {
+          "name": "read",
+          "arguments": "{\"path\":\"login.go\"}"
+         }
+        }
+       ]
+      }
+     }
+    ],
+    "usage": {
+     "prompt_tokens": 900,
+     "completion_tokens": 30,
+     "total_tokens": 930
+    }
+   },
+   "new": [
+    0
+   ],
+   "new_after_gap": [
+    0
+   ]
+  },
+  {
+   "request": {
+    "model": "test-model",
+    "instructions": "You are a coding agent.",
+    "tools": {
+     "definitions": [
+      {
+       "type": "function",
+       "name": "read",
+       "description": "Read a file.",
+       "parameters": {
+        "type": "object",
+        "properties": {
+         "path": {
+          "type": "string"
+         }
+        }
+       }
+      }
+     ]
+    },
+    "input": [
+     {
+      "type": "message",
+      "role": "user",
+      "content": "Fix the login redirect."
+     },
+     {
+      "type": "message",
+      "role": "assistant",
+      "content": "Let me look at it."
+     },
+     {
+      "type": "function_call",
+      "id": "fc_1",
+      "call_id": "call_1",
+      "name": "read",
+      "arguments": "{\"path\":\"login.go\"}"
+     },
+     {
+      "type": "function_call_output",
+      "call_id": "call_1",
+      "output": "func login() {}",
+      "cache_config": {
+       "anchor": true
+      }
+     }
+    ]
+   },
+   "response": {
+    "id": "chatcmpl-2",
+    "object": "chat.completion",
+    "created": 1789958566,
+    "model": "test-model",
+    "choices": [
+     {
+      "index": 0,
+      "finish_reason": "stop",
+      "message": {
+       "role": "assistant",
+       "content": "It sent people to /home. Shall I keep the query?"
+      }
+     }
+    ],
+    "usage": {
+     "prompt_tokens": 900,
+     "completion_tokens": 30,
+     "total_tokens": 930
+    }
+   },
+   "new": [
+    3
+   ],
+   "new_after_gap": [
+    3
+   ]
+  },
+  {
+   "request": {
+    "model": "test-model",
+    "instructions": "You are a coding agent.",
+    "tools": {
+     "definitions": [
+      {
+       "type": "function",
+       "name": "read",
+       "description": "Read a file.",
+       "parameters": {
+        "type": "object",
+        "properties": {
+         "path": {
+          "type": "string"
+         }
+        }
+       }
+      }
+     ]
+    },
+    "input": [
+     {
+      "type": "message",
+      "role": "user",
+      "content": [
+       {
+        "type": "input_text",
+        "text": "Fix the login redirect."
+       }
+      ]
+     },
+     {
+      "type": "message",
+      "role": "assistant",
+      "content": [
+       {
+        "type": "output_text",
+        "text": "Let me look at it."
+       }
+      ]
+     },
+     {
+      "type": "function_call",
+      "id": "fc_1",
+      "call_id": "call_1",
+      "name": "read",
+      "arguments": "{\"path\":\"login.go\"}",
+      "cache_config": {
+       "anchor": true
+      }
+     },
+     {
+      "type": "function_call_output",
+      "call_id": "call_1",
+      "content": [
+       {
+        "type": "input_text",
+        "text": "func login() {}"
+       }
+      ]
+     },
+     {
+      "type": "message",
+      "role": "assistant",
+      "content": [
+       {
+        "type": "output_text",
+        "text": "It sent people to /home. Shall I keep the query?"
+       }
+      ]
+     },
+     {
+      "type": "message",
+      "role": "user",
+      "content": [
+       {
+        "type": "input_text",
+        "text": "yes"
+       }
+      ],
+      "cache_config": {
+       "anchor": true
+      }
+     }
+    ]
+   },
+   "response": {
+    "id": "chatcmpl-3",
+    "object": "chat.completion",
+    "created": 1789958566,
+    "model": "test-model",
+    "choices": [
+     {
+      "index": 0,
+      "finish_reason": "stop",
+      "message": {
+       "role": "assistant",
+       "content": "Kept."
+      }
+     }
+    ],
+    "usage": {
+     "prompt_tokens": 900,
+     "completion_tokens": 30,
+     "total_tokens": 930
+    }
+   },
+   "new": [
+    5
+   ],
+   "new_after_gap": [
+    3,
+    4,
+    5
+   ]
+  }
+ ]
+}

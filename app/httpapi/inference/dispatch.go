@@ -104,6 +104,7 @@ func Dispatch(d Deps, w http.ResponseWriter, r *http.Request, in DispatchInput) 
 	}
 	lc := mintLifecycle(ctx, sourceForMode(cls.Mode), cls.ClientIP)
 	lc.RequestedModel = in.ModelName
+	lc.RequestShape = string(in.Inbound)
 	applyObsHeaders(lc, r.Header, d.TrustEventTime)
 	applyProfile(lc, profile, r.Header)
 	// The body itself is retained on lc only once payload capture is decided
@@ -155,6 +156,16 @@ func Dispatch(d Deps, w http.ResponseWriter, r *http.Request, in DispatchInput) 
 	if principal == nil {
 		d.fireUsageFailure(ctx, "unauthenticated", "missing relay key")
 		writeAPIError(w, http.StatusUnauthorized, "invalid_request_error", "unauthenticated", "missing relay key")
+		return
+	}
+
+	session, err := sessionConfigOf(in)
+	if session != nil || err != nil {
+		lc.Session = session
+	}
+	if err != nil {
+		d.fireUsageFailure(ctx, "translate_request", err.Error())
+		writeAPIError(w, http.StatusBadRequest, "invalid_request_error", "translate_request", err.Error())
 		return
 	}
 
@@ -251,10 +262,32 @@ func Dispatch(d Deps, w http.ResponseWriter, r *http.Request, in DispatchInput) 
 		if canon == nil {
 			return
 		}
+		if lc.PayloadLog {
+			lc.Metadata[usagelog.ExtrasKeyResponseShape] = string(shape)
+		}
 	}
 	applyRouteIdentity(lc, route, hops, principal)
 	lc.Translator = upstreamSpec.Translator
 	serveResponse(d, w, r, in, req, canon, hideUsage)
+}
+
+// sessionConfigOf reads session_config from a canonical request, nil when it carries none. No other shape has the field.
+func sessionConfigOf(in DispatchInput) (*v1.SessionConfig, error) {
+	if in.Inbound != adapters.Canonical {
+		return nil, nil
+	}
+	req := in.Request
+	if req == nil {
+		// Unparseable bytes are left for the translation to refuse.
+		if req, _ = parseRequest(in.Body, v1.RequestKeys{}); req == nil {
+			return nil, nil
+		}
+	}
+	raw := req.memberFold("session_config")
+	if raw == nil {
+		return nil, nil
+	}
+	return v1.ParseSessionConfig(raw)
 }
 
 // runPreFlight runs the lifecycle pre-flight phase (the in-flight cap among it) for a request in inbound's shape whose lc is already on ctx. Every path past a true return must end in a Finalize — success and runner failures fire it themselves; pre-runner rejections go through fireUsageFailure — so pre-flight and post-flight stay paired. A shed is the one false return with no Finalize. On false the response is written.
@@ -368,10 +401,18 @@ func effectiveModelOpts(req *v1.Request) *v1.ModelOpts {
 	return o
 }
 
+// What a usage record says when a translation fails. A translator's own error can quote values of the body it read, so only the caller and the server log get that one.
+const (
+	recordRequestUnparsed      = "the request could not be read in its wire shape"
+	recordRequestUnserialized  = "the request could not be written in the upstream's wire shape"
+	recordResponseUnparsed     = "the upstream response could not be read in its wire shape"
+	recordResponseUnserialized = "the response could not be written in the caller's wire shape"
+)
+
 func prepareCanonical(ctx context.Context, d Deps, w http.ResponseWriter, body []byte, req *pipeline.Request, inboundV1, upstreamV1 v1.Translator) *v1.Request {
 	canonReq, err := inboundV1.ParseRequest(body)
 	if err != nil {
-		d.fireUsageFailure(ctx, "translate_request", err.Error())
+		d.fireUsageFailure(ctx, "translate_request", recordRequestUnparsed)
 		writeAPIError(w, http.StatusBadRequest, "invalid_request_error", "translate_request", err.Error())
 		return nil
 	}
@@ -384,7 +425,7 @@ func prepareCanonical(ctx context.Context, d Deps, w http.ResponseWriter, body [
 	rules := hopWireRules(d.Specs, &req.Hops[0])
 	wireBody, err := serializeWithRules(upstreamV1, canonReq, rules)
 	if err != nil {
-		d.fireUsageFailure(ctx, "marshal_request", err.Error())
+		d.fireUsageFailure(ctx, "marshal_request", recordRequestUnserialized)
 		if errors.Is(err, v1.ErrUnsupportedRequest) {
 			writeAPIError(w, http.StatusBadRequest, "invalid_request_error", "unsupported_request", err.Error())
 			return nil
@@ -417,6 +458,9 @@ func serveResponse(d Deps, w http.ResponseWriter, r *http.Request, in DispatchIn
 		w.WriteHeader(result.Status)
 		dst, stop := keepAliveWriter(d, w, r, in)
 		defer stop()
+		sess := lc.StreamSession()
+		received := &receivedIDWriter{w: dst, ctx: r.Context(), readID: func([]byte) string { return sess.ResponseID() }}
+		dst = received
 		var filter *frameDropWriter
 		if hideUsage {
 			// The pipeline tee has already counted the relay-requested usage.
@@ -428,12 +472,16 @@ func serveResponse(d Deps, w http.ResponseWriter, r *http.Request, in DispatchIn
 		} else if filter != nil {
 			failure = writeFailure(filter.writeHeld())
 		}
+		if received.cutOff {
+			lc.SetClientResponseID(received.id)
+		}
 	} else if result.Status >= 400 {
 		// Preserve the provider's diagnostic, even for translated streams.
 		failure = forwardUpstreamError(w, result.Body, result.Status)
 	} else {
 		w.Header().Del("Content-Encoding")
 		w.Header().Del("Content-Length")
+		lc.SetClientResponseID("")
 		canonical := in.Inbound == adapters.Canonical
 		echo := canonical && usageEchoRequested(r)
 		if in.Stream {
@@ -441,7 +489,9 @@ func serveResponse(d Deps, w http.ResponseWriter, r *http.Request, in DispatchIn
 			dst, stop := keepAliveWriter(d, w, r, in)
 			defer stop()
 			shapes := streamShapes{upstream: req.BodyShape, inbound: in.Inbound}
-			failure = streamCanonical(d, dst, r, result.Body, echo, canonical, shapes, lc.Translator.NewToCanonicalStream(), fromCanonicalStream(spec.Translator, canon))
+			received := &receivedIDWriter{w: dst, ctx: r.Context(), readID: wireResponseID(spec.Translator)}
+			failure = streamCanonical(d, received, r, result.Body, echo, canonical, shapes, lc.Translator.NewToCanonicalStream(), fromCanonicalStream(spec.Translator, canon))
+			lc.SetClientResponseID(received.id)
 		} else {
 			failure = bufferCanonical(d, w, r, result.Body, result.Status, echo, canon, lc.Translator, spec.Translator)
 		}
@@ -670,10 +720,10 @@ func bufferCanonical(d Deps, w http.ResponseWriter, r *http.Request, body io.Rea
 	canResp, perr := upstreamV1.ParseResponse(raw)
 	if perr != nil {
 		writeAPIError(w, http.StatusBadGateway, "upstream_error", "translate_response", perr.Error())
-		return &lifecycle.PostFlightEvent{Status: http.StatusBadGateway, ErrorKind: "translate_response", ErrorMessage: perr.Error()}
+		return &lifecycle.PostFlightEvent{Status: http.StatusBadGateway, ErrorKind: "translate_response", ErrorMessage: recordResponseUnparsed}
 	}
 	// The translation already decoded raw in full; post-flight reuses its Summary instead of reading the tee'd copy again.
-	lifecycle.FromContext(ctx).SetResponseSummary(v1.Summary{Tokens: canResp.Usage, FinishReason: canResp.FinishReason, ServiceTier: canResp.ServiceTier})
+	lifecycle.FromContext(ctx).SetResponseSummary(v1.Summary{Tokens: canResp.Usage, FinishReason: canResp.FinishReason, ServiceTier: canResp.ServiceTier, ResponseID: canResp.ID})
 	if echo {
 		setRelayUsage(d, r, status, raw, canResp)
 	}
@@ -683,12 +733,19 @@ func bufferCanonical(d Deps, w http.ResponseWriter, r *http.Request, body io.Rea
 	out, serr := inboundV1.SerializeResponse(canResp, canonReq)
 	if serr != nil {
 		writeAPIError(w, http.StatusInternalServerError, "server_error", "serialize_response", serr.Error())
-		return &lifecycle.PostFlightEvent{Status: http.StatusInternalServerError, ErrorKind: "serialize_response", ErrorMessage: serr.Error()}
+		return &lifecycle.PostFlightEvent{Status: http.StatusInternalServerError, ErrorKind: "serialize_response", ErrorMessage: recordResponseUnserialized}
 	}
 
 	w.Header().Del("Content-Length") // body length changed by translation
 	w.WriteHeader(status)
-	return writeFailure(writeResponse(w, out))
+	gone := ctx.Err() != nil
+	if err := writeResponse(w, out); err != nil {
+		return writeFailure(err)
+	}
+	if !gone {
+		lifecycle.FromContext(ctx).SetClientResponseID(canResp.ID)
+	}
+	return nil
 }
 
 // usageEchoRequested reports whether the caller opted into the inline

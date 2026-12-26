@@ -38,9 +38,16 @@ var extractTokensDiffers = map[string]string{
 	"openai-responses": "the shape shares the Chat Completions ExtractTokens, which reads prompt_tokens/completion_tokens; Responses usage is input_tokens/output_tokens, so it finds none",
 }
 
-// fullSummary is ExtractSummary without the shape's narrow decoder or stream predicate: ParseResponse, or every frame translated.
+// madeUpID is how the id ParseResponse makes up for a body without one starts.
+const madeUpID = "gemini-"
+
+// fullSummary is ExtractSummary without the shape's narrow decoder or stream predicate: ParseResponse, or every frame translated. An id ParseResponse made up is dropped, as the body has none.
 func fullSummary(tr v1.Translator, body []byte) (v1.Summary, error) {
-	return v1.ExtractSummary(unfilteredTranslator{tr}, body)
+	sum, err := v1.ExtractSummary(unfilteredTranslator{tr}, body)
+	if strings.HasPrefix(sum.ResponseID, madeUpID) {
+		sum.ResponseID = ""
+	}
+	return sum, err
 }
 
 // decodeInput is one body the narrow decoders are checked on.
@@ -422,4 +429,20 @@ func plainBody(body []byte) []byte {
 		return body
 	}
 	return out.Bytes()
+}
+
+// TestSummaryKeepsUsageBesideAMistypedID: an answer whose id is not a string has no response id, and its usage and finish reason still count.
+func TestSummaryKeepsUsageBesideAMistypedID(t *testing.T) {
+	want := v1.Summary{Tokens: usage.Tokens{"input": 5}, FinishReason: v1.FinishReasonStop}
+	for name, body := range map[string]string{
+		"anthropic":        `{"id":7,"stop_reason":"end_turn","usage":{"input_tokens":5}}`,
+		"openai-chat":      `{"id":7,"choices":[{"finish_reason":"stop"}],"usage":{"prompt_tokens":5}}`,
+		"openai-responses": `{"id":7,"status":"completed","usage":{"input_tokens":5}}`,
+		"gemini":           `{"responseId":7,"candidates":[{"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":5}}`,
+	} {
+		got, err := v1.ExtractSummary(shapeByName(name).tr, []byte(body))
+		if diff := cmp.Diff(want, got); diff != "" || err != nil {
+			t.Errorf("%s: err %v (-want +got):\n%s", name, err, diff)
+		}
+	}
 }

@@ -72,7 +72,7 @@ func TestUsageSummaryDistinct(t *testing.T) {
 
 // Every dimension the docs list reaches the store on both endpoints.
 func TestUsageDistinctReachesTheStore(t *testing.T) {
-	for _, dim := range []string{"relay_key_hash", "relay_key", "principal_id", "credential_id", "pool_id", "account_id", "lane_account_id", "via_account_id", "project_id", "team_id", "model_id", "host_id"} {
+	for _, dim := range []string{"relay_key_hash", "relay_key", "principal_id", "credential_id", "pool_id", "account_id", "lane_account_id", "via_account_id", "project_id", "team_id", "model_id", "host_id", "session_id"} {
 		for _, path := range []string{"/usage/summary?group_by=none&distinct=" + dim, "/usage/timeseries?interval=1h&distinct=" + dim} {
 			reader := &fakeUsageReader{}
 			h := newUsageHarness(t, testRBAC(), reader)

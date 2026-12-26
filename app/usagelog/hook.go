@@ -59,6 +59,11 @@ const ExtrasKeyClientRequestID = "client_request_id"
 // serving, the one the cost was priced at. Absent when the upstream names none.
 const ExtrasKeyServiceTier = "service_tier"
 
+// ExtrasKeyResponseShape carries the wire shape the upstream answered in,
+// which is the shape a captured response body is stored in. Recorded for a
+// captured request only, and absent when it is the request's own shape.
+const ExtrasKeyResponseShape = "response_shape"
+
 // stampInstance records which relay instance emitted the event. Stamped
 // here rather than per runner so every source (pipeline/proxy/ws)
 // carries it without each runner knowing the config.
@@ -136,6 +141,11 @@ func buildEventWithSummary(lc *lifecycle.Context, status int, errKind, errMsg st
 		Provider:       lc.ProviderName,
 		RelayKey:       lc.RelayKeyName,
 		Pricing:        lc.PricingName,
+		RequestShape:   lc.RequestShape,
+	}
+	if s := lc.Session; s != nil {
+		out.SessionID, out.LastMessageID, out.Seq = s.ID, s.LastMessageID, s.Seq
+		out.SessionParentID, out.SessionTitle, out.SessionMetadata = s.ParentID, s.Title, s.Metadata
 	}
 	if !lc.EventTime.IsZero() {
 		out.Timestamp = lc.EventTime
@@ -165,6 +175,13 @@ func buildEventWithSummary(lc *lifecycle.Context, status int, errKind, errMsg st
 
 	out.Tokens = sum.Tokens
 	out.FinishReason = string(sum.FinishReason)
+	if lc.ClientResponseID != nil {
+		sum.ResponseID = *lc.ClientResponseID
+	}
+	// An error body may carry an id of its own; it names no response.
+	if status < 400 {
+		out.SetResponseID(sum.ResponseID)
+	}
 
 	// Emit-time cost: priced only when a rate sheet was stamped AND tokens
 	// matched its meters — anything else stays unpriced (CostNanos nil),

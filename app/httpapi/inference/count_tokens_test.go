@@ -16,10 +16,12 @@ import (
 	"github.com/wyolet/relay/app/catalog"
 	"github.com/wyolet/relay/app/httpapi"
 	"github.com/wyolet/relay/app/tokencount"
+	"github.com/wyolet/relay/app/usagelog"
 	"github.com/wyolet/relay/pkg/adapters"
 	"github.com/wyolet/relay/pkg/clientprofile"
 	"github.com/wyolet/relay/pkg/httpheader"
 	"github.com/wyolet/relay/pkg/kv"
+	"github.com/wyolet/relay/pkg/lifecycle"
 )
 
 // countProfile is stubProfile (anthropic shape, no User-Agent match) plus the count-tokens route, a session marker and a "counting/" model prefix it strips.
@@ -198,8 +200,15 @@ func TestCountTokens_UpstreamCountIsMetered(t *testing.T) {
 	limitCaller(t, cat, 1)
 	d := buildRunnableDeps(t, cat)
 	useSpecs(&d, countingRegistry())
+	events := make(usageCapture, 4)
+	d.Pipeline.Lifecycle = lifecycle.New()
+	d.Pipeline.Lifecycle.RegisterHook(usagelog.NewUsageHook(nil, ""))
+	d.Pipeline.Lifecycle.RegisterCollector(events)
 
 	wantTokenCount(t, countRequest(d, rk, strings.NewReader(countBody), nil), "7", "exact")
+	if ev := events.next(t); ev.Source != sourceCount || ev.RequestShape != string(adapters.Anthropic) {
+		t.Errorf("count event source %q shape %q, want count and anthropic", ev.Source, ev.RequestShape)
+	}
 	w := countRequest(d, rk, strings.NewReader(countBody), nil)
 	if w.Code != http.StatusTooManyRequests || envelopeOf(t, w).Code != "rate_limit_exceeded" {
 		t.Fatalf("second count = %d %s, want 429 rate_limit_exceeded", w.Code, w.Body)

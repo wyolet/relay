@@ -39,11 +39,18 @@ type FullChatRequest struct {
 	Store                *bool           `json:"store,omitempty"`
 	PromptCacheKey       string          `json:"prompt_cache_key,omitempty"`
 	PromptCacheRetention string          `json:"prompt_cache_retention,omitempty"` // "in_memory" | "24h"
-	ResponseFormat       *ResponseFormat `json:"response_format,omitempty"`
+	// PromptCacheOptions is written only under v1.WireRules.CacheLifetime; never read on parse.
+	PromptCacheOptions *PromptCacheOptions `json:"prompt_cache_options,omitempty"`
+	ResponseFormat     *ResponseFormat     `json:"response_format,omitempty"`
 
 	Tools             []Tool          `json:"tools,omitempty"`
 	ToolChoice        json.RawMessage `json:"tool_choice,omitempty"` // "none" | "auto" | "required" | object
 	ParallelToolCalls *bool           `json:"parallel_tool_calls,omitempty"`
+}
+
+// PromptCacheOptions is how GPT-5.6 and later take a cache lifetime.
+type PromptCacheOptions struct {
+	TTL string `json:"ttl,omitempty"` // "30m", or "12h" on Responses
 }
 
 // ChatMessage is a single message in the conversation (request side).
@@ -277,8 +284,16 @@ type Usage struct {
 }
 
 type PromptTokenDetails struct {
-	CachedTokens int `json:"cached_tokens,omitempty"`
-	AudioTokens  int `json:"audio_tokens,omitempty"`
+	CachedTokens      int                `json:"cached_tokens,omitempty"`
+	CacheWriteTokens  int                `json:"cache_write_tokens,omitempty"`
+	CacheWriteDetails *CacheWriteDetails `json:"cache_write_tokens_details,omitempty"`
+	AudioTokens       int                `json:"audio_tokens,omitempty"`
+}
+
+// CacheWriteDetails splits cache_write_tokens by the lifetime of the write.
+type CacheWriteDetails struct {
+	TTL30mTokens int `json:"ttl_30m_tokens"`
+	TTL12hTokens int `json:"ttl_12h_tokens"`
 }
 
 type CompletionTokenDetails struct {

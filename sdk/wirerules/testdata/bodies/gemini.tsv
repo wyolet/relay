@@ -18,3 +18,6 @@ later_system_after_tool_output	{"contents":[{"role":"user","parts":[{"text":"Wea
 system_only	error: relay client: serialize request: gemini serialize_request: not supported by the upstream API: no contents to send
 system_messages_only	error: relay client: serialize request: gemini serialize_request: not supported by the upstream API: no contents to send
 instructions_and_system_only	error: relay client: serialize request: gemini serialize_request: not supported by the upstream API: no contents to send
+cache_lifetime_5m	{"contents":[{"role":"user","parts":[{"text":"Hello."}]}]}
+cache_lifetime_1h	{"contents":[{"role":"user","parts":[{"text":"Hello."}]}]}
+cache_lifetime_24h	{"contents":[{"role":"user","parts":[{"text":"Hello."}]}]}

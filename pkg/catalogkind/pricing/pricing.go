@@ -41,7 +41,7 @@ type Spec struct {
 // to responses the upstream reports as served in that tier, under the
 // upstream's own tier name.
 type Rate struct {
-	Meter       Meter   `json:"meter"                 yaml:"meter"                 validate:"required,oneof=tokens.input tokens.output tokens.cache_read tokens.cache_creation tokens.cache_creation_1h tokens.reasoning tokens.audio_input tokens.audio_output tokens.accepted_prediction tokens.rejected_prediction tokens.server_tool_use_input tokens.server_tool_use_output" enum:"tokens.input,tokens.output,tokens.cache_read,tokens.cache_creation,tokens.cache_creation_1h,tokens.reasoning,tokens.audio_input,tokens.audio_output,tokens.accepted_prediction,tokens.rejected_prediction,tokens.server_tool_use_input,tokens.server_tool_use_output" doc:"Usage counter this rate prices."`
+	Meter       Meter   `json:"meter"                 yaml:"meter"                 validate:"required,oneof=tokens.input tokens.output tokens.cache_read tokens.cache_creation tokens.cache_creation_1h tokens.cache_creation_12h tokens.reasoning tokens.audio_input tokens.audio_output tokens.accepted_prediction tokens.rejected_prediction tokens.server_tool_use_input tokens.server_tool_use_output" enum:"tokens.input,tokens.output,tokens.cache_read,tokens.cache_creation,tokens.cache_creation_1h,tokens.cache_creation_12h,tokens.reasoning,tokens.audio_input,tokens.audio_output,tokens.accepted_prediction,tokens.rejected_prediction,tokens.server_tool_use_input,tokens.server_tool_use_output" doc:"Usage counter this rate prices."`
 	Unit        Unit    `json:"unit"                  yaml:"unit"                  validate:"required,oneof=per_million per_unit" enum:"per_million,per_unit" doc:"per_million prices a million units of the meter; per_unit prices one."`
 	Amount      float64 `json:"amount"                yaml:"amount"                validate:"gte=0" doc:"Price per unit, in the sheet's currency. 0 is an explicit free meter, not a missing rate."`
 	AboveTokens int     `json:"aboveTokens,omitempty" yaml:"aboveTokens,omitempty" validate:"gte=0" doc:"Context tier: the rate applies once the request's prompt reaches this many tokens; the largest qualifying tier wins. 0 is the base tier."`
@@ -58,6 +58,7 @@ const (
 	MeterTokensCacheRead           Meter = "tokens.cache_read"
 	MeterTokensCacheCreation       Meter = "tokens.cache_creation"
 	MeterTokensCacheCreation1h     Meter = "tokens.cache_creation_1h"
+	MeterTokensCacheCreation12h    Meter = "tokens.cache_creation_12h"
 	MeterTokensReasoning           Meter = "tokens.reasoning"
 	MeterTokensAudioInput          Meter = "tokens.audio_input"
 	MeterTokensAudioOutput         Meter = "tokens.audio_output"
@@ -82,6 +83,8 @@ func MeterForUsageKey(k string) (Meter, bool) {
 		return MeterTokensCacheCreation, true
 	case "cache_creation_1h":
 		return MeterTokensCacheCreation1h, true
+	case "cache_creation_12h":
+		return MeterTokensCacheCreation12h, true
 	case "reasoning":
 		return MeterTokensReasoning, true
 	case "audio_input":
@@ -197,6 +200,7 @@ func (p *Pricing) CostForServiceTier(tokens usage.Tokens, serviceTier string) fl
 		return 0
 	}
 	tier := int(tokens.PromptTokens())
+	tokens = p.withUnratedWritesAsInput(tokens, tier, serviceTier)
 	var total float64
 	for key := range tokens {
 		rate, ok := p.rateForKey(key, tier, serviceTier)

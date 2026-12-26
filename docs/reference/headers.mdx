@@ -18,6 +18,8 @@ Relay reads a small set of `X-WR-*` request headers to control routing and recor
 | `X-WR-Usage` | `full` adds a `relay_usage` block (request id, tokens, attempts, timing) to the response. Canonical-shape requests only. |
 | `X-WR-Request-Tags` | Tags recorded on the usage event: a flat JSON object of strings, for example `{"team":"search","job":"nightly"}`. At most 16 keys, keys up to 64 characters, values up to 256, the whole header up to 2,048 bytes. A value that breaks any rule is dropped whole and the request proceeds. Query them with the `tag` filter and `tags.<key>` grouping of the [usage API](/concepts/usage#request-tags). |
 | `X-WR-Client` | Names the calling client (`claude-code`, `codex`, `opencode`) when it uses neither the client's path prefix nor its usual `User-Agent`. The client is recorded on the usage event. An unknown value is ignored. |
+| `X-WR-Session` | The [session](/reference/inference-api#sessions-from-headers) the request belongs to, for example `01a2b0c4-8f1e-7b52-9c3d-5e6f70819a2b`: 1 to 256 bytes, a unique id made once per session. It wins over the session headers of Claude Code, Codex and OpenCode; a `session_config` in the body wins over it. A longer value, or one that is not valid UTF-8, makes no session and the request proceeds. |
+| `X-WR-Parent-Session` | The session that `X-WR-Session` was started from, for example `01a2b073-3cd3-7aaa-b43f-7bed65f0006b`. Ignored without `X-WR-Session`, over 256 bytes, or when it is not valid UTF-8. |
 | `X-Request-ID` | Your own correlation id (printable ASCII, 1 to 128 characters; otherwise ignored). Relay echoes it and records it on the usage event as `extras.client_request_id`. It never replaces the id Relay generates. |
 
 ### How Relay finds your relay key

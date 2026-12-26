@@ -5,7 +5,7 @@ description: "Capture full request and response bodies, choose where they are st
 
 Payload logging stores the full request and response bodies of a request and attaches them to its [usage event](/concepts/usage) by request id. Use it to see exactly what a client sent and what the provider returned. It is off by default, and nothing is captured until both an operator switch and the request's account allow it.
 
-Bodies are stored as Relay received and sent them, after decompression. Streamed responses are captured as the stream of frames the upstream sent. Capture happens after the response, in the background; captured bodies wait in a queue bounded by bytes (`RELAY_PAYLOAD_QUEUE_BYTES`, 1/16 of `GOMEMLIMIT` by default; see [Configuration](/configuration)), and when it is full new captures are dropped and counted in `relay_records_lost_total{kind="payload"}`. Requests refused before reaching an upstream keep their captures in a small queue of their own (`RELAY_PAYLOAD_REFUSED_QUEUE_BYTES`, 2 MiB), written after the served ones and counted as `kind="payload_refused"` when dropped.
+Bodies are stored as Relay received and sent them, after decompression. Streamed responses are captured as the stream of frames the upstream sent. When a request failed on every key, the response body is the provider's last error answer, up to 64 KiB. Capture happens after the response, in the background; captured bodies wait in a queue bounded by bytes (`RELAY_PAYLOAD_QUEUE_BYTES`, 1/16 of `GOMEMLIMIT` by default; see [Configuration](/configuration)), and when it is full new captures are dropped and counted in `relay_records_lost_total{kind="payload"}`. Requests refused before reaching an upstream keep their captures in a small queue of their own (`RELAY_PAYLOAD_REFUSED_QUEUE_BYTES`, 2 MiB), written after the served ones and counted as `kind="payload_refused"` when dropped.
 
 <Warning>
 Bodies hold prompts and completions, which are often sensitive. Turn capture on for the accounts you need, set a `maxBytes` cap, and set a retention.
@@ -63,6 +63,14 @@ The settings write replaces the whole section: `enabled`, `backend`, `maxBytes`,
 - Usage events themselves: `/api/usage/*` and `/api/logs` never carry bodies, only the detail endpoint below does.
 
 Message content reported over OpenTelemetry follows its own switch; see [Message content](/concepts/otlp-receiver#message-content).
+
+## What is stored with capture off
+
+Every request leaves a [usage event](/concepts/usage) with its ids, numbers and timing, whether or not its bodies are captured. With it Relay stores what the caller says about the session in [`session_config`](/reference/inference-api#sessions): its id and parent, `last_message_id`, `seq`, the title and the metadata. A session named by [headers](/reference/inference-api#sessions-from-headers) has its id and parent stored. The caller's [request tags](/concepts/usage#request-tags) are stored too. So nothing sensitive belongs in any of them: turning capture off does not keep them out, and everyone who can see a part of a session can read its title and metadata.
+
+Relay stores no message text, tool arguments or tool output outside a captured body.
+
+The title and metadata of a session can be [erased](#erasing-captured-bodies); the ids, `seq` and the tags stay with the usage event.
 
 ## Backends
 
@@ -123,7 +131,7 @@ curl -H "Authorization: Bearer $RELAY_ADMIN_TOKEN" \
 
 ## Erasing captured bodies
 
-An admin can delete the bodies captured for a project, for a principal (a user or service account), or for one principal within one project:
+An admin can delete the bodies captured for a project, for a principal (a user or service account), or for one principal within one project. The same call clears the title and metadata of their sessions, whether or not bodies were ever captured:
 
 ```bash
 curl -X POST http://localhost:8081/api/logs/erase \
@@ -132,10 +140,20 @@ curl -X POST http://localhost:8081/api/logs/erase \
   -d '{"projectId": "<project id>", "principalId": "<principal id>"}'
 ```
 
-At least one of `projectId` and `principalId` is required. The response, `{"requests": N}`, counts the requests whose bodies were deleted. The call is recorded in the [audit log](/concepts/audit).
+At least one of `projectId` and `principalId` is required. The response, `{"requests": N, "sessions": M}`, counts the requests whose bodies were deleted and the sessions that lost a title or metadata. The call is recorded in the [audit log](/concepts/audit) with both numbers. When a backend cannot erase what it holds, the rest is erased all the same and the answer is a `501` that names what is left.
+
+Bodies:
 
 - The call returns once ClickHouse has rewritten the data that held them, so they can no longer be read; ClickHouse deletes the replaced files from disk after `old_parts_lifetime` (8 minutes by default).
 - Usage events (tokens, cost, timing, ids) are kept.
 - Bodies a relay has captured but not yet delivered to ClickHouse are not affected; repeat the call after the traffic has stopped.
 - With `clickhouse.dedup`, a request of the same project that another relay stores while the erase runs can be left pointing at a deleted piece. Reading it fails with an error, never returns different bytes, until a later request of that project carries the piece again.
 - Only the `clickhouse` backend supports erasure, and only for the backend `payload-logging` currently names; `file` and `s3` answer `501`.
+
+Session titles and metadata:
+
+- The call does not name a session: to clear one, erase the principal that used it.
+- A session is cleared when at least one of its stored usage events matches the selection, also when others took part in it. Its numbers, ids and parent stay.
+- A request that started before the erase cannot set a title again, even when it is recorded later; one that starts afterwards can.
+- Sessions whose first events are not yet delivered to the usage backend are not reached; repeat the call after the traffic has stopped.
+- The `clickhouse` and `postgres` usage backends can clear them. They stop returning the old values at once, and drop them from disk when ClickHouse next merges the `usage_sessions` table or Postgres vacuums its own. `file` and `valkey` cannot: the call answers `501` when a matching session has a title or metadata.

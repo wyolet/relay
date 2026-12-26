@@ -7,7 +7,7 @@ import (
 	v1 "github.com/wyolet/relay/sdk/v1"
 )
 
-// DecodeSummary implements v1.SummaryDecoder: ParseResponse's usage, service tier and finish reason, read in one pass that only shape-checks content.
+// DecodeSummary implements v1.SummaryDecoder: ParseResponse's usage, service tier, finish reason and id, read in one pass that only shape-checks content.
 func (AnthropicTranslator) DecodeSummary(body []byte) (v1.Summary, error) {
 	if sum, ok := anthropicScanSummary(body); ok {
 		return sum, nil
@@ -19,7 +19,7 @@ func (AnthropicTranslator) DecodeSummary(body []byte) (v1.Summary, error) {
 func anthropicScanSummary(body []byte) (v1.Summary, bool) {
 	r := jsonscan.Read(body)
 	var (
-		stop, tier             []byte
+		stop, tier, id         []byte
 		u                      anthropicFullUsage
 		seenContent, seenUsage bool
 	)
@@ -32,6 +32,8 @@ func anthropicScanSummary(body []byte) (v1.Summary, bool) {
 			return first && r.SliceField(func(int) bool {
 				return anthropicScanBlock(&r)
 			})
+		case jsonscan.KeyIs(key, "id"):
+			return r.LenientStringField(&id)
 		case jsonscan.KeyIs(key, "stop_reason"):
 			return r.StringField(&stop)
 		case jsonscan.KeyIs(key, "usage"):
@@ -47,7 +49,9 @@ func anthropicScanSummary(body []byte) (v1.Summary, bool) {
 	reason, _ := jsonscan.String(stop)
 	_, finish, _ := anthropicStopReasonToCanonical(reason)
 	u.ServiceTier, _ = jsonscan.String(tier)
-	return v1.Summary{Tokens: anthropicUsageToCanonical(&u), FinishReason: finish, ServiceTier: u.ServiceTier}, true
+	sum := v1.Summary{Tokens: anthropicUsageToCanonical(&u), FinishReason: finish, ServiceTier: u.ServiceTier}
+	sum.ResponseID, _ = jsonscan.String(id)
+	return sum, true
 }
 
 // anthropicScanBlock checks one content block's type and name are strings.
@@ -96,6 +100,7 @@ func anthropicScanUsage(r *jsonscan.Reader, u *anthropicFullUsage, tier *[]byte)
 // anthropicUnmarshalSummary is DecodeSummary by encoding/json, for the bodies the one-pass read cannot settle.
 func anthropicUnmarshalSummary(body []byte) (v1.Summary, error) {
 	var ar struct {
+		ID      jsonscan.LenientString `json:"id"`
 		Content []struct {
 			Type string `json:"type"`
 			Name string `json:"name,omitempty"`
@@ -107,5 +112,5 @@ func anthropicUnmarshalSummary(body []byte) (v1.Summary, error) {
 		return v1.Summary{}, err
 	}
 	_, finish, _ := anthropicStopReasonToCanonical(ar.StopReason)
-	return v1.Summary{Tokens: anthropicUsageToCanonical(&ar.Usage), FinishReason: finish, ServiceTier: ar.Usage.ServiceTier}, nil
+	return v1.Summary{Tokens: anthropicUsageToCanonical(&ar.Usage), FinishReason: finish, ServiceTier: ar.Usage.ServiceTier, ResponseID: string(ar.ID)}, nil
 }

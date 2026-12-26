@@ -98,12 +98,18 @@ func (claudeCode) Routes() []Route {
 	}
 }
 
+const (
+	claudeSessionHeader     = "x-claude-code-session-id"
+	claudeAgentHeader       = "x-claude-code-agent-id"
+	claudeParentAgentHeader = "x-claude-code-parent-agent-id"
+)
+
 // attributionHeaders are the client's own request markers. The last four
 // only ship when the client sets CLAUDE_CODE_GATEWAY_HINT_HEADERS=1.
 var attributionHeaders = []string{
-	"x-claude-code-session-id",
-	"x-claude-code-agent-id",
-	"x-claude-code-parent-agent-id",
+	claudeSessionHeader,
+	claudeAgentHeader,
+	claudeParentAgentHeader,
 	"x-claude-code-request-class",
 	"x-claude-code-agent-type",
 	"x-claude-code-compaction",
@@ -115,5 +121,18 @@ func (claudeCode) AttributionHeaders() []string { return attributionHeaders }
 // TokenCountPath is the endpoint the client polls to size a prompt before sending it; unserved, it falls back to counting characters.
 func (claudeCode) TokenCountPath() string { return "/v1/messages/count_tokens" }
 
-// SessionKey reads the per-conversation marker the client sends on every request of one session — attributionHeaders[0], named once so the two uses cannot drift apart.
-func (claudeCode) SessionKey(h http.Header) string { return h.Get(attributionHeaders[0]) }
+// SessionKey reads the per-conversation marker the client sends on every request of one session, its subagents' included.
+func (claudeCode) SessionKey(h http.Header) string { return h.Get(claudeSessionHeader) }
+
+// Session joins a subagent's id to its session's: a named teammate has the same agent id in every session.
+func (claudeCode) Session(h http.Header) (id, parentID string) {
+	session, agent := h.Get(claudeSessionHeader), h.Get(claudeAgentHeader)
+	if session == "" || agent == "" {
+		return session, ""
+	}
+	parentID = session
+	if parent := h.Get(claudeParentAgentHeader); parent != "" {
+		parentID = session + "/" + parent
+	}
+	return session + "/" + agent, parentID
+}

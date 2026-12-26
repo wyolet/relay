@@ -17,7 +17,8 @@ import "time"
 //     retention tiers; Key is ignored (their caching needs no routing hint).
 //   - Vendors that cache automatically with shard routing (OpenAI) ignore
 //     the flags and emit Key as the wire cache key (prompt_cache_key) and
-//     TTL as the retention tier (prompt_cache_retention).
+//     TTL as the lifetime setting the model takes (prompt_cache_retention,
+//     or prompt_cache_options.ttl under WireRules.CacheLifetime).
 //   - Vendors with neither (Gemini implicit cache) ignore CacheConfig
 //     entirely — it is a no-op, never an error.
 //
@@ -40,6 +41,9 @@ type CacheConfig struct {
 	// including the last input item, whatever its type, is stable. It is the
 	// rolling anchor of an agent loop without placing per-item anchors — the
 	// next turn reads this prefix back and writes only what it appended.
+	// An adapter may also mark where the previous request's input ended, when
+	// the vendor's breakpoint budget has a place left after the anchors, so a
+	// turn that appended many blocks still finds that prefix.
 	History bool `json:"history,omitempty"`
 	// Key is an optional stable cache identity for the request's prefix
 	// lineage — typically a conversation or session id, identical across
@@ -58,8 +62,7 @@ type CacheConfig struct {
 	// each vendor clamps to its nearest supported retention tier —
 	// Anthropic breakpoints upgrade to their 1-hour tier when TTL exceeds
 	// the default 5 minutes (note: 1h writes cost 2× vs 1.25×); OpenAI maps
-	// TTL over ~10 minutes to prompt_cache_retention "24h", at or under to
-	// "in_memory". Unset means the vendor default. Unparseable values are
+	// TTL to the lifetimes of the model it is sent to. Unset means the vendor default. Unparseable values are
 	// treated as unset.
 	TTL string `json:"ttl,omitempty"`
 }

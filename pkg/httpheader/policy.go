@@ -2,7 +2,9 @@
 package httpheader
 
 import (
+	"errors"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strings"
 )
@@ -48,6 +50,10 @@ const (
 	// HeaderAccount names the account (id or name) a request runs in and is charged to, instead of the credential's default. Stripped from the upstream request by the X-WR-* denylist.
 	HeaderAccount = "X-Wr-Account"
 
+	// HeaderSession names the session a request belongs to, ahead of the client's own session header; HeaderParentSession names the session that one was started from and counts only beside it. Stripped from the upstream request by the X-WR-* denylist.
+	HeaderSession       = "X-Wr-Session"
+	HeaderParentSession = "X-Wr-Parent-Session"
+
 	// HeaderWarnings is a response header carrying non-fatal request
 	// adjustments the relay made (e.g. params stripped because the routed
 	// model declares them unsupported) so drops are surfaced, never silent.
@@ -86,6 +92,21 @@ func SafeUpstreamError(providerName string, err error) string {
 		return providerName + ": upstream connection failed"
 	}
 	return providerName + ": " + msg
+}
+
+// UnquotedError is err's text for a stored record. net/http quotes an answer it cannot parse in the error it returns, and such an answer can hold the request's text, so a failed upstream call's cause is cut at its first quote.
+func UnquotedError(err error) string {
+	msg := err.Error()
+	call, ok := errors.AsType[*url.Error](err)
+	if !ok {
+		return msg
+	}
+	cause := call.Err.Error()
+	before, _, quoted := strings.Cut(cause, `"`)
+	if !quoted {
+		return msg
+	}
+	return strings.Replace(msg, cause, strings.TrimSpace(before), 1)
 }
 
 // HopByHop is the canonical RFC 7230 hop-by-hop header set.

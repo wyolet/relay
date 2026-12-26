@@ -24,6 +24,10 @@ type (
 	// the control plane imports just payloadlog.
 	Reader = payload.Reader
 
+	// BatchReader is the optional bulk-read path a Reader may implement.
+	BatchReader = payload.BatchReader
+	BatchResult = payload.BatchResult
+
 	Eraser      = payload.Eraser
 	EraseFilter = payload.EraseFilter
 	EraseResult = payload.EraseResult
@@ -32,6 +36,9 @@ type (
 // ErrNotFound is re-exported so control handlers can map an absent capture
 // to 404 without importing pkg/payload directly.
 var ErrNotFound = payload.ErrNotFound
+
+// ErrBatchUnsupported is re-exported so a session read can say that the backend returns no messages.
+var ErrBatchUnsupported = payload.ErrBatchUnsupported
 
 // ErrEraseUnsupported is re-exported so the erase handler can answer 501.
 var ErrEraseUnsupported = payload.ErrEraseUnsupported

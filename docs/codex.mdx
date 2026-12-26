@@ -99,9 +99,14 @@ If you would rather hand-write the file, this is a complete minimal entry — ev
 
 - **Usage**: every turn appears in `GET /api/logs` and the `/api/usage/*` endpoints of the control API, attributed to your relay key, with token counts, cost and timing.
 - **Payloads**: with payload logging enabled, the full request and response bodies are readable at `GET /api/logs/{request_id}`.
-- **Attribution**: the client's `session-id`, `thread-id`, `x-client-request-id`, `x-codex-installation-id`, `x-codex-window-id`, `x-codex-parent-thread-id`, `x-openai-subagent` and `originator` headers are recorded on the usage event as `extras`, alongside `client=codex`. That is what lets you cost one session, or one sub-agent turn inside it.
+- **Attribution**: the client's `session-id`, `thread-id`, `x-client-request-id`, `x-codex-installation-id`, `x-codex-window-id`, `x-codex-parent-thread-id`, `x-openai-subagent` and `originator` headers are recorded on the usage event as `extras`, alongside `client=codex`.
+- **Sessions**: each conversation, and each subagent in it, is a session with its own cost, cache hit share and turns. See [Sessions](#sessions).
 
 See [Usage](/concepts/usage) for reading it back and [Payload logging](/concepts/payload-logging) for capture.
+
+## Sessions
+
+Relay reads the session from the headers Codex sends, with nothing to configure: the id is `thread-id`, or `session-id` when that is missing, and the parent is `x-codex-parent-thread-id`. A subagent runs in a thread of its own, so it is a session of its own, with the thread that started it as parent. Read them with [`GET /api/sessions`](/reference/control-api#sessions). A subagent's numbers are not part of its parent's: the usage filter `parent_id` finds every request of the subagents a session started.
 
 ## Known limits
 

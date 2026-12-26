@@ -126,6 +126,15 @@ func (r *Reader) StringField(raw *[]byte) bool {
 	return false
 }
 
+// LenientStringField is StringField for a LenientString: a value that is not a
+// string leaves *raw as is.
+func (r *Reader) LenientStringField(raw *[]byte) bool {
+	if v := r.Value(); len(v) > 0 && v[0] == '"' {
+		*raw = v
+	}
+	return true
+}
+
 // StructField reads the value at the cursor the way encoding/json decodes it
 // into a struct field: an object member by member, as Object does, or null.
 // It returns false for any other value and once a member returns false,

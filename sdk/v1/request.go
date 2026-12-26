@@ -42,6 +42,9 @@ type Request struct {
 	// adapters emit breakpoints; others ignore it. See CacheConfig type.
 	CacheConfig *CacheConfig `json:"cache_config,omitempty"`
 
+	// SessionConfig names the session the request belongs to. Relay records it; no adapter emits it. See SessionConfig type.
+	SessionConfig *SessionConfig `json:"session_config,omitempty"`
+
 	OutputMode string `json:"output_mode,omitempty"` // "sync" | "stream"
 
 	User       string                     `json:"user,omitempty"`
@@ -69,28 +72,30 @@ func (r *Request) ModelOptsFor(model string) *ModelOpts {
 // compatible with minimal `{"model": string}` probes on the receiving side.
 func (r *Request) MarshalJSON() ([]byte, error) {
 	type wire struct {
-		Model        ModelRefs                  `json:"model"`
-		Instructions string                     `json:"instructions,omitempty"`
-		Input        []Item                     `json:"input"`
-		ModelConfig  map[string]*ModelOpts      `json:"model_config,omitempty"`
-		Tools        *ToolsConfig               `json:"tools,omitempty"`
-		CacheConfig  *CacheConfig               `json:"cache_config,omitempty"`
-		OutputMode   string                     `json:"output_mode,omitempty"`
-		User         string                     `json:"user,omitempty"`
-		Metadata     map[string]string          `json:"metadata,omitempty"`
-		Extensions   map[string]json.RawMessage `json:"extensions,omitempty"`
+		Model         ModelRefs                  `json:"model"`
+		Instructions  string                     `json:"instructions,omitempty"`
+		Input         []Item                     `json:"input"`
+		ModelConfig   map[string]*ModelOpts      `json:"model_config,omitempty"`
+		Tools         *ToolsConfig               `json:"tools,omitempty"`
+		CacheConfig   *CacheConfig               `json:"cache_config,omitempty"`
+		SessionConfig *SessionConfig             `json:"session_config,omitempty"`
+		OutputMode    string                     `json:"output_mode,omitempty"`
+		User          string                     `json:"user,omitempty"`
+		Metadata      map[string]string          `json:"metadata,omitempty"`
+		Extensions    map[string]json.RawMessage `json:"extensions,omitempty"`
 	}
 	return json.Marshal(wire{
-		Model:        r.Model,
-		Instructions: r.Instructions,
-		Input:        r.Input,
-		ModelConfig:  r.ModelConfig,
-		Tools:        r.Tools,
-		CacheConfig:  r.CacheConfig,
-		OutputMode:   r.OutputMode,
-		User:         r.User,
-		Metadata:     r.Metadata,
-		Extensions:   r.Extensions,
+		Model:         r.Model,
+		Instructions:  r.Instructions,
+		Input:         r.Input,
+		ModelConfig:   r.ModelConfig,
+		Tools:         r.Tools,
+		CacheConfig:   r.CacheConfig,
+		SessionConfig: r.SessionConfig,
+		OutputMode:    r.OutputMode,
+		User:          r.User,
+		Metadata:      r.Metadata,
+		Extensions:    r.Extensions,
 	})
 }
 

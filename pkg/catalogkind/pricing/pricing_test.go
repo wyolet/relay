@@ -41,6 +41,14 @@ func TestValidate_ZeroAmountOK(t *testing.T) {
 	}
 }
 
+func TestValidate_CacheCreation12hMeter(t *testing.T) {
+	p := valid()
+	p.Spec.Rates = append(p.Spec.Rates, Rate{Meter: MeterTokensCacheCreation12h, Unit: UnitPerMillion, Amount: 2.5})
+	if err := p.Validate(); err != nil {
+		t.Fatalf("cache_creation_12h meter: %v", err)
+	}
+}
+
 func TestValidate_CacheCreation1hMeter(t *testing.T) {
 	p := valid()
 	p.Spec.Rates = append(p.Spec.Rates, Rate{Meter: MeterTokensCacheCreation1h, Unit: UnitPerMillion, Amount: 2})
@@ -115,6 +123,7 @@ func TestMeterForUsageKey(t *testing.T) {
 		"cache_read":             MeterTokensCacheRead,
 		"cache_creation":         MeterTokensCacheCreation,
 		"cache_creation_1h":      MeterTokensCacheCreation1h,
+		"cache_creation_12h":     MeterTokensCacheCreation12h,
 		"reasoning":              MeterTokensReasoning,
 		"audio_input":            MeterTokensAudioInput,
 		"audio_output":           MeterTokensAudioOutput,

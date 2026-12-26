@@ -3,12 +3,15 @@ package control
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/google/go-cmp/cmp"
 
 	"github.com/wyolet/relay/app/usagelog"
 	"github.com/wyolet/relay/pkg/payload"
@@ -160,5 +163,44 @@ func TestLogsPayloadWithoutOwnerOnlyForUnrestrictedReader(t *testing.T) {
 	}
 	if code, out := getLog(t, h, "root", id); code != http.StatusOK || out.Payload == nil || out.Payload.RequestBody != "OLD" {
 		t.Fatalf("unrestricted reader: code=%d payload=%+v, want the stored body", code, out.Payload)
+	}
+}
+
+// Requests of one second, some of one instant, are each on one page of the log list and the usage records.
+func TestEventLists_PagesWithinOneSecond(t *testing.T) {
+	reader := &fakeUsageReader{}
+	start := time.Now().UTC().Truncate(time.Second).Add(-time.Minute)
+	want := []string{}
+	for i := range 40 {
+		id := fmt.Sprintf("r-%02d", i)
+		want = append([]string{id}, want...)
+		reader.events = append(reader.events, usagelog.Event{RequestID: id, Timestamp: start.Add(time.Duration(i/2) * time.Millisecond), Status: 200, Source: "pipeline"})
+	}
+	r, api := testAPI(t, scopeActors)
+	d := Deps{Authz: testRBAC(), UsageReader: reader}
+	registerLogs(api, d, nil)
+	registerUsage(api, d, nil)
+	for _, path := range []string{"/logs", "/usage/events"} {
+		got := []string{}
+		for cursor := ""; len(got) <= len(want); {
+			w := scopeReq(t, r, "root", http.MethodGet, path+"?limit=7&since=1h"+cursor, "")
+			var page struct {
+				Logs, Events []usagelog.Event
+				NextCursor   string `json:"next_cursor"`
+			}
+			if err := json.Unmarshal(w.Body.Bytes(), &page); err != nil || w.Code != http.StatusOK {
+				t.Fatalf("%s: %d (%v): %s", path, w.Code, err, w.Body)
+			}
+			for _, ev := range append(page.Logs, page.Events...) {
+				got = append(got, ev.RequestID)
+			}
+			if page.NextCursor == "" {
+				break
+			}
+			cursor = "&cursor=" + page.NextCursor
+		}
+		if diff := cmp.Diff(want, got); diff != "" {
+			t.Errorf("%s over all pages (-want +got):\n%s", path, diff)
+		}
 	}
 }

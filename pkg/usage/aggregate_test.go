@@ -142,6 +142,9 @@ func TestGroupDimensionsReadTheirOwnField(t *testing.T) {
 		return b.String()
 	}
 	for _, dim := range ValidGroupBy {
+		if BySession(dim) {
+			continue // two fields, see TestGroupBySessionReadsAccountAndID
+		}
 		ev := Event{Status: 200}
 		reflect.ValueOf(&ev).Elem().FieldByName(field(dim)).SetString("value")
 		res, err := SummarizeWithDistinct([]Event{ev}, dim, "", true)
@@ -163,6 +166,21 @@ func TestGroupDimensionsReadTheirOwnField(t *testing.T) {
 		if diff := cmp.Diff([]string{want}, requestsByGroup(res)); diff != "" || err != nil {
 			t.Errorf("%s: %v (-want +got):\n%s", dim, err, diff)
 		}
+	}
+}
+
+func TestGroupBySessionReadsAccountAndID(t *testing.T) {
+	events := []Event{{Status: 200, LaneAccountID: "a", SessionID: "s"}, {Status: 200, LaneAccountID: "a"}, {Status: 200, SessionID: "s"}}
+	res, err := Summarize(events, "session_id")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var groups []map[string]string
+	for _, row := range res.Rows {
+		groups = append(groups, row.Group)
+	}
+	if diff := cmp.Diff([]map[string]string{{"lane_account_id": "a", "session_id": "s"}}, groups); diff != "" {
+		t.Errorf("groups (-want +got):\n%s", diff)
 	}
 }
 

@@ -2,6 +2,7 @@ package usagelog
 
 import (
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -34,6 +35,9 @@ func (stubTranslator) SerializeResponse(*v1.Response, *v1.Request) ([]byte, erro
 }
 func (stubTranslator) NewToCanonicalStream() func([]byte) ([]byte, error)   { return nil }
 func (stubTranslator) NewFromCanonicalStream() func([]byte) ([]byte, error) { return nil }
+func (stubTranslator) StreamResponseID(chunk []byte) string {
+	return v1.IdentityTranslator{}.StreamResponseID(chunk)
+}
 
 // testPricer prices "pr-1": input 5, output 25 USD per million, input 10 on the priority tier.
 func testPricer() *Pricer {
@@ -68,10 +72,12 @@ func fullContext() *lifecycle.Context {
 	lc.PrincipalKind, lc.PrincipalID, lc.PrincipalName = "serviceaccount", "sa1", "indexer"
 	lc.CredentialKind, lc.CredentialID = "key", "k1"
 	lc.PricingID, lc.PricingName = "pr-1", "opus-sheet"
+	lc.RequestShape = "canonical"
+	lc.Session = &v1.SessionConfig{ID: "sess-1", ParentID: "sess-0", LastMessageID: "resp-1", Seq: new(int64(21)), Title: new("title"), Metadata: map[string]string{"k": "v"}}
 	lc.Metadata["client_ip"] = "10.0.0.1"
 	lc.Metadata["attempt_count"] = 3 // not a string: never an extra
 	lc.Metadata[MetadataKeyRequestTags] = `{"session_id":"s1"}`
-	lc.SetResponseSummary(v1.Summary{Tokens: sdkusage.Tokens{"input": 1000, "output": 200}, FinishReason: v1.FinishReasonStop, ServiceTier: "priority"})
+	lc.SetResponseSummary(v1.Summary{Tokens: sdkusage.Tokens{"input": 1000, "output": 200}, FinishReason: v1.FinishReasonStop, ServiceTier: "priority", ResponseID: "resp-2"})
 	return lc
 }
 
@@ -94,7 +100,9 @@ func fullEvent() Event {
 		Extras:    map[string]string{"client_ip": "10.0.0.1", ExtrasKeyServiceTier: "priority", ExtrasKeyInstance: "relay-0"},
 		Tags:      map[string]string{"session_id": "s1"},
 		CostNanos: &cost, CostBreakdown: map[string]int64{"tokens.input": 10_000_000, "tokens.output": 5_000_000},
-		Pricing: "opus-sheet",
+		Pricing:   "opus-sheet",
+		SessionID: "sess-1", ResponseID: "resp-2", LastMessageID: "resp-1", Seq: new(int64(21)), RequestShape: "canonical",
+		SessionParentID: "sess-0", SessionTitle: new("title"), SessionMetadata: map[string]string{"k": "v"},
 	}
 }
 
@@ -298,6 +306,35 @@ func TestUsageHook_ErrorStatusCarriesUpstreamErrorKind(t *testing.T) {
 		if got.Status != tc.ev.Status || got.ErrorKind != tc.wantKind || got.ErrorMessage != tc.wantMsg || got.LogOnly() != tc.logOnly {
 			t.Errorf("%s: status=%d kind=%q message=%q logOnly=%v, want status=%d kind=%q message=%q logOnly=%v",
 				tc.name, got.Status, got.ErrorKind, got.ErrorMessage, got.LogOnly(), tc.ev.Status, tc.wantKind, tc.wantMsg, tc.logOnly)
+		}
+	}
+}
+
+func TestUsageHook_ResponseID(t *testing.T) {
+	made := "resp_1"
+	for name, tc := range map[string]struct {
+		status   int
+		upstream string
+		client   *string
+		want     string
+	}{
+		"the upstream's own answer":               {200, "c1", nil, "c1"},
+		"a translated stream":                     {200, "c1", &made, "resp_1"},
+		"a translated stream that sent no id":     {200, "c1", new(string), ""},
+		"an error answer that carries an id":      {400, "c1", nil, ""},
+		"an id some usage stores cannot hold":     {200, "c\x001", nil, ""},
+		"the longest id a request can name":       {200, strings.Repeat("x", 1024), nil, strings.Repeat("x", 1024)},
+		"an id too long for a request to name it": {200, strings.Repeat("x", 1025), nil, ""},
+	} {
+		lc := lifecycle.NewContext("req-1", "pipeline", eventStart)
+		lc.SetResponseSummary(v1.Summary{ResponseID: tc.upstream})
+		lc.ClientResponseID = tc.client
+		got, err := NewUsageHook(nil, "").Fill(lc, &lifecycle.PostFlightEvent{Status: tc.status})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if id := got.(*Event).ResponseID; id != tc.want {
+			t.Errorf("%s: response id %q, want %q", name, id, tc.want)
 		}
 	}
 }

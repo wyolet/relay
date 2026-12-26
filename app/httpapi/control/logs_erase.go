@@ -1,6 +1,4 @@
-// Captured-body erasure: deletes the request/response bodies payload logging
-// stored for a project and/or principal. Log (usage) events are left alone;
-// they hold numbers and ids, not content.
+// Log erasure: deletes the request/response bodies payload logging stored for a project and/or principal, and clears the title and metadata of their sessions. Usage events are left alone; they hold numbers and ids, not content.
 //
 //	POST /logs/erase   {"projectId": "...", "principalId": "..."}
 
@@ -9,46 +7,56 @@ package control
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
+	"strings"
+	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/wyolet/relay/app/audit"
 	"github.com/wyolet/relay/app/authz"
 	"github.com/wyolet/relay/app/payloadlog"
+	"github.com/wyolet/relay/app/usagelog"
 	"github.com/wyolet/relay/pkg/meta"
 )
 
 type logsEraseInput struct {
 	Body struct {
-		ProjectID   string `json:"projectId,omitempty" doc:"Erase bodies captured for this project id."`
-		PrincipalID string `json:"principalId,omitempty" doc:"Erase bodies captured for this principal (user or service account) id. With projectId, only that principal's bodies in that project."`
+		ProjectID   string `json:"projectId,omitempty" doc:"Erase what was logged for this project id."`
+		PrincipalID string `json:"principalId,omitempty" doc:"Erase what was logged for this principal (user or service account) id. With projectId, only that principal's requests in that project."`
 	}
 }
 
 type logsEraseOutput struct {
 	Body struct {
 		Requests uint64 `json:"requests" doc:"Captured requests matched and erased."`
+		Sessions int64  `json:"sessions" doc:"Sessions whose title or metadata was cleared; ones that had neither are not counted."`
 	}
 }
 
 func registerLogsErase(api huma.API, d Deps, protect huma.Middlewares) {
-	if d.PayloadReader == nil {
+	if d.PayloadReader == nil && d.UsageReader == nil {
 		return
 	}
 	huma.Register(api, huma.Operation{
 		OperationID: "logs_erase",
 		Method:      http.MethodPost,
 		Path:        "/logs/erase",
-		Summary:     "Erase captured bodies by project and/or principal",
+		Summary:     "Erase captured bodies and session titles by project and/or principal",
 		Description: "Deletes the captured request/response bodies of a project, " +
 			"a principal, or one principal within a project, and returns once the " +
-			"backend has deleted them. Log records (usage, cost, timing) are kept. " +
-			"Admin only. 501 when the payload backend cannot erase.",
+			"backend has deleted them. Clears the title and metadata of every " +
+			"session with a kept usage record of that selection, also when other " +
+			"principals or projects took part in it; a request that started before " +
+			"the erase cannot set them again. Usage records (tokens, cost, timing, " +
+			"ids) are kept. Admin only. 501 when a backend cannot erase what it " +
+			"holds: the message names what is left, and the rest is erased.",
 		Tags:        []string{"logs"},
 		Middlewares: protect,
 		Errors:      []int{400, 401, 403, 500, 501},
 	}, func(ctx context.Context, in *logsEraseInput) (*logsEraseOutput, error) {
+		started := time.Now()
 		f := payloadlog.EraseFilter{ProjectID: in.Body.ProjectID, PrincipalID: in.Body.PrincipalID}
 		res := eraseResource(f)
 		if err := d.Authz.Authorize(ctx, "logs.erase", authz.Resource{Kind: res.Kind, ID: res.ID, Owner: res.Owner}); err != nil {
@@ -58,29 +66,86 @@ func registerLogsErase(api huma.API, d Deps, protect huma.Middlewares) {
 		// another tenant's captures stays an operator action.
 		if !authz.IsAdmin(ctx) {
 			audit.Record(ctx, "logs.erase", res, audit.StatusDenied)
-			return nil, huma.Error403Forbidden("captured bodies may only be erased by an admin")
+			return nil, huma.Error403Forbidden("logs may only be erased by an admin")
 		}
 		if f.ProjectID == "" && f.PrincipalID == "" {
 			return nil, huma.Error400BadRequest("projectId or principalId is required")
 		}
-		eraser, ok := d.PayloadReader.(payloadlog.Eraser)
-		if !ok {
-			return nil, huma.Error501NotImplemented("the payload backend cannot erase captured bodies")
+
+		// Each is erased whatever became of the other. Titles go first, because rewriting the bodies can outlast the client.
+		sessions, titlesErr := eraseTitles(ctx, d.UsageReader, usagelog.SessionErase{ProjectID: f.ProjectID, PrincipalID: f.PrincipalID, At: started})
+		requests, bodiesErr := eraseBodies(ctx, d.PayloadReader, f)
+
+		// A failed erase may have done all, some or nothing, so only the other's number is stated.
+		counts := map[string]int64{}
+		var erased []string
+		if eraseUnsupported(bodiesErr) {
+			counts["requests"] = int64(requests)
+			if requests > 0 {
+				erased = append(erased, fmt.Sprintf("the bodies of %d requests", requests))
+			}
 		}
-		erased, err := eraser.Erase(ctx, f)
-		switch {
-		case errors.Is(err, payloadlog.ErrEraseUnsupported):
-			return nil, huma.Error501NotImplemented(err.Error())
-		case err != nil:
-			// Some bodies may already be gone, so the attempt is recorded.
+		if eraseUnsupported(titlesErr) {
+			counts["sessions"] = sessions
+			if sessions > 0 {
+				erased = append(erased, fmt.Sprintf("the title and metadata of %d sessions", sessions))
+			}
+		}
+		audit.Counted(ctx, counts)
+		if titlesErr == nil && bodiesErr == nil {
+			audit.Record(ctx, "logs.erase", res, audit.StatusAllowed)
+			out := &logsEraseOutput{}
+			out.Body.Requests, out.Body.Sessions = requests, sessions
+			return out, nil
+		}
+		msg := joinErrors("; ", titlesErr, bodiesErr)
+		if len(erased) > 0 {
+			msg += "; erased " + strings.Join(erased, " and ")
+		}
+		if !eraseUnsupported(titlesErr) || !eraseUnsupported(bodiesErr) {
+			// Some of it may already be gone, so the attempt is recorded.
 			audit.Record(ctx, "logs.erase", res, audit.StatusError)
-			return nil, huma.Error500InternalServerError(err.Error())
+			return nil, huma.Error500InternalServerError(msg)
 		}
-		audit.Record(ctx, "logs.erase", res, audit.StatusAllowed)
-		out := &logsEraseOutput{}
-		out.Body.Requests = erased.Requests
-		return out, nil
+		if len(erased) > 0 {
+			audit.Record(ctx, "logs.erase", res, audit.StatusAllowed)
+		}
+		return nil, huma.Error501NotImplemented(msg)
 	})
+}
+
+func eraseTitles(ctx context.Context, r usagelog.Reader, e usagelog.SessionErase) (int64, error) {
+	if r == nil {
+		return 0, nil
+	}
+	return r.EraseSessions(ctx, e)
+}
+
+func eraseBodies(ctx context.Context, r payloadlog.Reader, f payloadlog.EraseFilter) (uint64, error) {
+	if r == nil {
+		return 0, nil
+	}
+	eraser, ok := r.(payloadlog.Eraser)
+	if !ok {
+		return 0, payloadlog.ErrEraseUnsupported
+	}
+	erased, err := eraser.Erase(ctx, f)
+	return erased.Requests, err
+}
+
+func joinErrors(sep string, errs ...error) string {
+	var msgs []string
+	for _, err := range errs {
+		if err != nil {
+			msgs = append(msgs, err.Error())
+		}
+	}
+	return strings.Join(msgs, sep)
+}
+
+// eraseUnsupported reports whether err is nothing worse than a backend that cannot erase.
+func eraseUnsupported(err error) bool {
+	return err == nil || errors.Is(err, payloadlog.ErrEraseUnsupported) || errors.Is(err, usagelog.ErrSessionEraseUnsupported)
 }
 
 // eraseResource carries the filter into the audit row: the project as the

@@ -27,7 +27,9 @@ func (h *PayloadHook) Fill(lc *lifecycle.Context, ev *lifecycle.PostFlightEvent)
 	if lc == nil || !lc.PayloadLog || !h.c.Enabled() {
 		return nil, nil
 	}
-	return buildRecord(lc, ev.ResponseBody, h.c.MaxBytes()), nil
+	rec := buildRecord(lc, ev.ResponseBody, h.c.MaxBytes())
+	rec.ResponseTruncated = rec.ResponseTruncated || ev.ResponseBodyTruncated
+	return rec, nil
 }
 
 // buildRecord assembles the Record: bodies, truncation flags, and the owner

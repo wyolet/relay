@@ -31,6 +31,13 @@ func Run(t *testing.T, open Open) {
 	t.Run("labels", func(t *testing.T) { runLabels(t, r) })
 	t.Run("labels with distinct and compare", func(t *testing.T) { runLabelsWithDistinctAndCompare(t, r) })
 	t.Run("refusals in a window", func(t *testing.T) { runRefusalWindow(t, open) })
+	t.Run("sessions", func(t *testing.T) { runSessions(t, open) })
+	t.Run("session groups", func(t *testing.T) { runSessionGroups(t, open) })
+	t.Run("events within one second", func(t *testing.T) { runEventsWithinOneSecond(t, open) })
+	t.Run("session turns", func(t *testing.T) { runSessionTurns(t, open) })
+	t.Run("turns before and turns answered", func(t *testing.T) { runEarlierTurns(t, open) })
+	t.Run("session list", func(t *testing.T) { runSessionList(t, open) })
+	t.Run("session stats", func(t *testing.T) { runSessionStats(t, open) })
 }
 
 func flat(ms int64) usage.DurationStats {

@@ -11,7 +11,7 @@ import (
 )
 
 // parseOnlyTranslator hides a shape's narrow decoder but keeps its stream predicate: ExtractSummary as it ran before the decoder.
-type parseOnlyTranslator struct{ v1.Translator }
+type parseOnlyTranslator struct{ unfilteredTranslator }
 
 func (p parseOnlyTranslator) NewSummaryStream() (func([]byte) ([]byte, error), func([]byte) bool) {
 	return p.Translator.(v1.SummaryStream).NewSummaryStream()
@@ -56,7 +56,7 @@ func BenchmarkResponseUsage(b *testing.B) {
 				b.SetBytes(int64(len(in.body)))
 				for b.Loop() {
 					_ = extractTokens[c.shape](in.body)
-					_, _ = v1.ExtractSummary(parseOnlyTranslator{s.tr}, in.body)
+					_, _ = v1.ExtractSummary(parseOnlyTranslator{unfilteredTranslator{s.tr}}, in.body)
 				}
 			})
 			b.Run(c.shape+"/"+in.name+"/after", func(b *testing.B) {

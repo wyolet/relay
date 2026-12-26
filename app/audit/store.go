@@ -2,6 +2,7 @@ package audit
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"time"
 
@@ -94,7 +95,11 @@ func (s *Store) Events(ctx context.Context, q Query) ([]Event, error) {
 	}
 	out := make([]Event, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, fromRow(r))
+		ev, err := fromRow(r)
+		if err != nil {
+			return nil, fmt.Errorf("audit.Events: %w", err)
+		}
+		out = append(out, ev)
 	}
 	return out, nil
 }
@@ -137,10 +142,13 @@ func insertParams(ev Event) gen.InsertAuditEventParams {
 	if ev.Change != nil {
 		p.ChangedFields = nonNil(ev.Change.Fields)
 	}
+	if len(ev.Counts) > 0 {
+		p.Counts, _ = json.Marshal(ev.Counts) // a map of numbers always encodes
+	}
 	return p
 }
 
-func fromRow(r gen.AuditEvent) Event {
+func fromRow(r gen.AuditEvent) (Event, error) {
 	ev := Event{
 		ID: r.ID,
 		TS: r.Ts.Time,
@@ -167,7 +175,12 @@ func fromRow(r gen.AuditEvent) Event {
 	if r.ChangedFields != nil {
 		ev.Change = &Change{Fields: r.ChangedFields}
 	}
-	return ev
+	if len(r.Counts) > 0 {
+		if err := json.Unmarshal(r.Counts, &ev.Counts); err != nil {
+			return Event{}, fmt.Errorf("counts of event %q: %w", r.ID, err)
+		}
+	}
+	return ev, nil
 }
 
 func text(s string) pgtype.Text {

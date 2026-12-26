@@ -1,0 +1,68 @@
+[
+  {
+    "event": "generation.created",
+    "data": {
+      "id": "chatcmpl-write",
+      "model": "gpt-5.6-sol"
+    }
+  },
+  {
+    "event": "item.started",
+    "data": {
+      "item_id": "msg_0",
+      "item_type": "message",
+      "index": 0
+    }
+  },
+  {
+    "event": "item.delta",
+    "data": {
+      "item_id": "msg_0",
+      "index": 0,
+      "kind": "text",
+      "delta": "Twenty days"
+    }
+  },
+  {
+    "event": "item.delta",
+    "data": {
+      "item_id": "msg_0",
+      "index": 0,
+      "kind": "text",
+      "delta": " a year."
+    }
+  },
+  {
+    "event": "item.completed",
+    "data": {
+      "item_id": "msg_0",
+      "index": 0,
+      "item": {
+        "type": "message",
+        "id": "msg_0",
+        "status": "completed",
+        "role": "assistant",
+        "content": [
+          {
+            "type": "output_text",
+            "text": "Twenty days a year."
+          }
+        ]
+      }
+    }
+  },
+  {
+    "event": "generation.completed",
+    "data": {
+      "id": "chatcmpl-write",
+      "status": "completed",
+      "finish_reason": "stop",
+      "usage": {
+        "cache_creation": 7000,
+        "cache_read": 4000,
+        "input": 1000,
+        "output": 100
+      }
+    }
+  }
+]

@@ -1,0 +1,14 @@
+{
+  "model": "gpt-5.6-sol",
+  "messages": [
+    {
+      "role": "system",
+      "content": "Policy handbook, version 9."
+    },
+    {
+      "role": "user",
+      "content": "How many vacation days do I get?"
+    }
+  ],
+  "prompt_cache_key": "handbook-v9"
+}

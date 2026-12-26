@@ -87,7 +87,7 @@ func (sk *Sink) Events(ctx context.Context, q usage.EventQuery) ([]usage.Event, 
 	if err != nil {
 		return nil, err
 	}
-	return usage.SortAndLimit(usage.FilterEvents(all, q), q.Limit), nil
+	return usage.WithoutSessionFields(usage.SortAndLimit(usage.FilterEvents(all, q), q)), nil
 }
 
 // Count returns how many events Events would match, up to limit.
@@ -130,6 +130,33 @@ func (sk *Sink) Facet(ctx context.Context, q usage.FacetQuery) ([]usage.FacetVal
 		return nil, err
 	}
 	return usage.TopValues(usage.FilterEvents(all, q.EventQuery), q.Dim, q.Limit, usage.CountsRefused(q.EventQuery, q.Dim))
+}
+
+// Sessions builds the matching sessions from the events still in the store: a title whose event has expired is gone with it.
+func (sk *Sink) Sessions(ctx context.Context, q usage.SessionQuery) ([]usage.Session, error) {
+	all, err := sk.scan(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return usage.Sessions(all, q)
+}
+
+// SessionStats works out the figures across the matching sessions from the events still in the store.
+func (sk *Sink) SessionStats(ctx context.Context, q usage.EventQuery) (usage.SessionStats, error) {
+	all, err := sk.scan(ctx)
+	if err != nil {
+		return usage.SessionStats{}, err
+	}
+	return usage.SessionStatsOf(all, q), nil
+}
+
+// EraseSessions refuses when a reached session has a title or metadata: they are on the events, which are not rewritten.
+func (sk *Sink) EraseSessions(ctx context.Context, e usage.SessionErase) (int64, error) {
+	all, err := sk.scan(ctx)
+	if err != nil {
+		return 0, err
+	}
+	return 0, usage.RefuseSessionErase(all, e)
 }
 
 // scan fetches and decodes all events from the store, skipping malformed

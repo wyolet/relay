@@ -16,6 +16,7 @@ type summaryGolden struct {
 	Tokens       usage.Tokens    `json:"tokens"`
 	FinishReason v1.FinishReason `json:"finish_reason"`
 	ServiceTier  string          `json:"service_tier"`
+	ResponseID   string          `json:"response_id"`
 }
 
 // runStreamSummary pins the Summary ExtractSummary harvests from the buffered
@@ -55,6 +56,10 @@ func runStreamSummary(t *testing.T, s shape, dir string, body []byte, known map[
 // unfilteredTranslator hides a translator's v1.SummaryStream, so summarizers
 // built on it translate every frame.
 type unfilteredTranslator struct{ v1.Translator }
+
+func (u unfilteredTranslator) StreamResponseID(chunk []byte) string {
+	return u.Translator.(v1.StreamResponseID).StreamResponseID(chunk)
+}
 
 // everyFrameMatters lists the recorded streams in which no frame can be
 // skipped, keyed by case dir.

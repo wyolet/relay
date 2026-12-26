@@ -2,6 +2,7 @@ package usagelog
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"sync"
 
@@ -208,4 +209,37 @@ func (r *reloadableReader) Facet(ctx context.Context, q FacetQuery) ([]FacetValu
 		return nil, nil
 	}
 	return cur.Facet(ctx, q)
+}
+
+func (r *reloadableReader) Sessions(ctx context.Context, q SessionQuery) ([]Session, error) {
+	r.mu.RLock()
+	cur := r.cur
+	r.mu.RUnlock()
+	if cur == nil {
+		return nil, nil
+	}
+	return cur.Sessions(ctx, q)
+}
+
+func (r *reloadableReader) SessionStats(ctx context.Context, q EventQuery) (SessionStats, error) {
+	r.mu.RLock()
+	cur := r.cur
+	r.mu.RUnlock()
+	if cur == nil {
+		return SessionStats{}, nil
+	}
+	return cur.SessionStats(ctx, q)
+}
+
+// errNoBackend keeps an erase from reading as done before a backend is there to do it.
+var errNoBackend = errors.New("usagelog: no usage backend is running")
+
+func (r *reloadableReader) EraseSessions(ctx context.Context, e SessionErase) (int64, error) {
+	r.mu.RLock()
+	cur := r.cur
+	r.mu.RUnlock()
+	if cur == nil {
+		return 0, errNoBackend
+	}
+	return cur.EraseSessions(ctx, e)
 }

@@ -18,6 +18,12 @@ var upstreams = []upstream{
 	{name: "moonshotai", urlHosts: []string{"api.moonshot.ai"}},
 	{name: "ollama-cloud", urlHosts: []string{"ollama.com"}},
 	{name: "ollama-self"},
+	{name: "openai", urlHosts: []string{
+		"api.openai.com",
+		// The data residency regions: https://developers.openai.com/api/docs/guides/data-residency
+		"us.api.openai.com", "eu.api.openai.com", "au.api.openai.com", "ca.api.openai.com", "jp.api.openai.com",
+		"in.api.openai.com", "sg.api.openai.com", "kr.api.openai.com", "gb.api.openai.com", "ae.api.openai.com",
+	}},
 	{name: "xiaomi", urlHosts: []string{"api.xiaomimimo.com"}},
 }
 

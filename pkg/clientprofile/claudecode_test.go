@@ -289,4 +289,8 @@ func TestClaudeCode_SessionKey(t *testing.T) {
 	if got := keyer.SessionKey(h); got != "sess-42" {
 		t.Errorf("SessionKey = %q, want sess-42", got)
 	}
+	h.Set("X-Claude-Code-Agent-Id", "agent-1")
+	if got := keyer.SessionKey(h); got != "sess-42" {
+		t.Errorf("a subagent's SessionKey = %q, want sess-42", got)
+	}
 }

@@ -4,5 +4,6 @@
     "output": 7
   },
   "finish_reason": "refusal",
-  "service_tier": ""
+  "service_tier": "",
+  "response_id": "msg_refuse"
 }

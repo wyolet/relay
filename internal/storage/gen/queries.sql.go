@@ -1187,6 +1187,7 @@ type InsertAuditEventParams struct {
 	Method        pgtype.Text        `db:"method" json:"method"`
 	Path          pgtype.Text        `db:"path" json:"path"`
 	ChangedFields []string           `db:"changed_fields" json:"changed_fields"`
+	Counts        []byte             `db:"counts" json:"counts"`
 }
 
 const insertManagedAccount = `-- name: InsertManagedAccount :execrows
@@ -1614,7 +1615,7 @@ func (q *Queries) ListAccounts(ctx context.Context) ([]Account, error) {
 const listAuditEvents = `-- name: ListAuditEvents :many
 SELECT id, ts, actor_kind, actor_id, actor_name, session_id, ip,
        action, resource_kind, resource_id, resource_name, owner_kind, owner_id,
-       scope, status, code, request_id, method, path, changed_fields
+       scope, status, code, request_id, method, path, changed_fields, counts
 FROM audit_events
 WHERE ($1::text IS NULL OR actor_id = $1::text)
   AND ($2::text IS NULL OR actor_name = $2::text)
@@ -1689,6 +1690,7 @@ func (q *Queries) ListAuditEvents(ctx context.Context, arg ListAuditEventsParams
 			&i.Method,
 			&i.Path,
 			&i.ChangedFields,
+			&i.Counts,
 		); err != nil {
 			return nil, err
 		}

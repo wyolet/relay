@@ -33,7 +33,7 @@ func (r *Reader) Events(_ context.Context, q usage.EventQuery) ([]usage.Event, e
 	if err != nil {
 		return nil, err
 	}
-	return usage.SortAndLimit(usage.FilterEvents(all, q), q.Limit), nil
+	return usage.WithoutSessionFields(usage.SortAndLimit(usage.FilterEvents(all, q), q)), nil
 }
 
 // Count streams the file and counts the events Events would match, up to limit.
@@ -77,6 +77,33 @@ func (r *Reader) Facet(_ context.Context, q usage.FacetQuery) ([]usage.FacetValu
 		return nil, err
 	}
 	return usage.TopValues(usage.FilterEvents(all, q.EventQuery), q.Dim, q.Limit, usage.CountsRefused(q.EventQuery, q.Dim))
+}
+
+// Sessions streams the file and builds the matching sessions from its events.
+func (r *Reader) Sessions(_ context.Context, q usage.SessionQuery) ([]usage.Session, error) {
+	all, err := r.scan()
+	if err != nil {
+		return nil, err
+	}
+	return usage.Sessions(all, q)
+}
+
+// SessionStats streams the file and works out the figures across the matching sessions.
+func (r *Reader) SessionStats(_ context.Context, q usage.EventQuery) (usage.SessionStats, error) {
+	all, err := r.scan()
+	if err != nil {
+		return usage.SessionStats{}, err
+	}
+	return usage.SessionStatsOf(all, q), nil
+}
+
+// EraseSessions refuses when a reached session has a title or metadata: the file is only appended to.
+func (r *Reader) EraseSessions(_ context.Context, e usage.SessionErase) (int64, error) {
+	all, err := r.scan()
+	if err != nil {
+		return 0, err
+	}
+	return 0, usage.RefuseSessionErase(all, e)
 }
 
 // scan reads every event in the file (no filter/limit; callers evaluate

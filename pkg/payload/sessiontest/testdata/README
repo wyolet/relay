@@ -1,0 +1,3 @@
+One coding session per wire shape: every request with the answer it got, three turns with a tool call in the first and a reply sent back in each.
+
+The bodies are written by hand after the requests recorded in pkg/clientprofile/testdata, whose texts are left out there. messages.json follows Claude Code, chat.json OpenCode, responses.json Codex, each with a cache mark that moves to the newest message. canonical.json and gemini.json have no recorded client; Gemini has no cache marks on messages. responses-stored.json leaves the history to the provider with previous_response_id.

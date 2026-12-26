@@ -40,8 +40,8 @@ type Closer interface {
 // ClickHouse, valkey, in-memory for tests. Consumers (HTTP endpoints,
 // CLI) depend on the interface, not the backend.
 type Reader interface {
-	// Events returns raw events matching q, in reverse-chronological
-	// order (newest first), capped at q.Limit.
+	// Events returns raw events matching q, newest first or, with
+	// q.OldestFirst, oldest first, capped at q.Limit.
 	Events(ctx context.Context, q EventQuery) ([]Event, error)
 
 	// Count returns how many events Events would match without a page limit, LogOnly events included; q.Limit and the cursor are ignored. Counting stops past limit (<= 0 counts all), so a caller passes cap+1 and reads n > cap as "more than cap".
@@ -64,6 +64,15 @@ type Reader interface {
 
 	// Facet returns the most frequent values of q.Dim over the filtered set with their request counts, requests desc then value asc, capped at FacetLimit(q.Limit). It counts what Summary counts (LogOnly excluded) and nothing else; the empty value is a value like any other.
 	Facet(ctx context.Context, q FacetQuery) ([]FacetValue, error)
+
+	// Sessions returns the sessions with a request matching q, log-only requests included, the one with the newest matching request first. One session alone is the query for its account and its id.
+	Sessions(ctx context.Context, q SessionQuery) ([]Session, error)
+
+	// SessionStats returns figures across every session Sessions finds for q with Requests above 0; q.Limit is ignored. Backends agree exactly on the same records.
+	SessionStats(ctx context.Context, q EventQuery) (SessionStats, error)
+
+	// EraseSessions clears what e reaches and returns how many of those sessions had a title or metadata. A backend that cannot returns ErrSessionEraseUnsupported when there is something to clear.
+	EraseSessions(ctx context.Context, e SessionErase) (int64, error)
 }
 
 // EventQuery filters the raw event stream. All fields are optional;
@@ -98,6 +107,14 @@ type EventQuery struct {
 	FinishReason  []string
 	ErrorKind     []string
 	Refusal       []string
+	SessionID     []string
+	ResponseID    []string
+
+	// NotSource leaves out the events of the listed sources.
+	NotSource []string
+
+	// ParentID matches every request of the sessions whose stored parent is listed, whichever of their requests named it. An empty value matches the sessions without a parent.
+	ParentID []string
 
 	// StatusMin / StatusMax restrict by HTTP status. Zero values mean
 	// unbounded on that side. StatusMin=400 picks errors only;
@@ -165,10 +182,14 @@ type EventQuery struct {
 	// CursorTS / CursorID implement keyset pagination for Events. When
 	// CursorTS is non-zero, only events strictly older than the cursor are
 	// returned — i.e. (ts, request_id) < (CursorTS, CursorID) under the
-	// (ts DESC, request_id DESC) ordering. Set only on the Events path;
-	// ignored by Summary / TimeSeries.
+	// (ts DESC, request_id DESC) ordering; with OldestFirst, only strictly
+	// newer ones. Set only on the Events path; ignored by Summary /
+	// TimeSeries.
 	CursorTS time.Time
 	CursorID string
+
+	// OldestFirst reverses the order of Events, and with it the side of the cursor a page is read from.
+	OldestFirst bool
 }
 
 // SummaryQuery is EventQuery + group dimension. The filter fields are
@@ -182,12 +203,13 @@ type SummaryQuery struct {
 	// "model", "host", "policy", "provider", "project", "team",
 	// "principal", "relay_key" (event-time slugs), "project_id", "team_id",
 	// "principal_id", "credential_id",
+	// "session_id" (one group per lane_account_id and session_id, without the events that lack either),
 	// or "tags.<key>" (dynamic, groups on a caller tag's value).
 	// GroupByNone → one row over the whole filtered slice, Group {}.
 	// Empty → "source".
 	GroupBy string
 
-	// Distinct, when set, is a ValidDistinct dimension whose distinct non-empty values each row counts in SummaryRow.Distinct.
+	// Distinct, when set, is a ValidDistinct dimension whose distinct non-empty values each row counts in SummaryRow.Distinct. "session_id" counts an id once per lane_account_id.
 	Distinct string
 }
 

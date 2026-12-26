@@ -1,4 +1,4 @@
-// Package wirerules returns the v1.WireRules of upstreams that read the Chat Completions or Anthropic Messages shape differently from the shape's definition. Each rule comes from a polyfill with its own list: the form of a later system message from polyfill.SystemMessage, the field that carries prior reasoning back from polyfill.ReasoningField, and the added user turn from polyfill.UserTurn. Relay's server and the SDK client both read them here, so a call made through relay and one made straight to the upstream send the same bytes.
+// Package wirerules returns the v1.WireRules of upstreams that read the Chat Completions, Responses or Anthropic Messages shape differently from the shape's definition. Each rule comes from a polyfill with its own list: the form of a later system message from polyfill.SystemMessage, the field that carries prior reasoning back from polyfill.ReasoningField, the added user turn from polyfill.UserTurn, the setting of a cache lifetime from polyfill.CacheLifetime, and the place of the system prompt from polyfill.SystemPrompt. Relay's server and the SDK client both read them here, so a call made through relay and one made straight to the upstream send the same bytes.
 //
 // An upstream not listed gets zero rules. On Chat Completions a system message past the start of the conversation then goes out as a system message where it stands, as OpenAI defines it. On Messages such a system message goes out as a wrapped user turn, which every model accepts, while Anthropic takes a system message in place only on the models it lists. Out of scope: other wire shapes and applying the rules (v1.ApplyCanonicalRules and a v1.WireRulesSerializer do that).
 package wirerules
@@ -27,6 +27,13 @@ func For(shape polyfill.Shape, t polyfill.Target) v1.WireRules {
 		rules.ReasoningField = "reasoning"
 	}
 	rules.UserTurnRequired = polyfill.UserTurn.Version(shape, t) == polyfill.UserTurnAdded
+	switch polyfill.CacheLifetime.Version(shape, t) {
+	case polyfill.CacheRetention24h:
+		rules.CacheLifetime = v1.CacheLifetimeLongOnly
+	case polyfill.CacheOptions:
+		rules.CacheLifetime = v1.CacheLifetimeOptions
+	}
+	rules.InstructionsAsMessage = polyfill.SystemPrompt.Version(shape, t) == polyfill.SystemPromptFirstMessage
 	return rules
 }
 

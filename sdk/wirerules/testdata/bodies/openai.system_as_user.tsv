@@ -18,3 +18,6 @@ later_system_after_tool_output	{"model":"{model}","messages":[{"role":"system","
 system_only	{"model":"{model}","messages":[{"role":"system","content":"Be brief."}]}
 system_messages_only	{"model":"{model}","messages":[{"role":"system","content":"Be brief."},{"role":"user","content":"\u003csystem\u003e\nNow in French.\n\u003c/system\u003e"}]}
 instructions_and_system_only	{"model":"{model}","messages":[{"role":"system","content":"Be brief."},{"role":"user","content":"\u003csystem\u003e\nAnswer in French.\n\u003c/system\u003e"}]}
+cache_lifetime_5m	{"model":"{model}","messages":[{"role":"user","content":"Hello."}],"prompt_cache_key":"conv-1","prompt_cache_retention":"in_memory"}
+cache_lifetime_1h	{"model":"{model}","messages":[{"role":"user","content":"Hello."}],"prompt_cache_retention":"24h"}
+cache_lifetime_24h	{"model":"{model}","messages":[{"role":"user","content":"Hello."}],"prompt_cache_retention":"24h"}
