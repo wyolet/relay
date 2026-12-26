@@ -159,6 +159,29 @@ func responsesInputItemFromCanonical(item v1.Item, custom *responsesCustomLoweri
 	return ritem
 }
 
+// responsesDropRepeatedID takes the id off a message or a call when an earlier item, noted in sent, has it. The other adapters number the items of each response from 0, so their ids repeat within a conversation, and the API refuses a request with two items of one id. The first keeps it, so what was sent before stays the same.
+//
+// canonical: a repeated item id dropped — ids are optional on input, and call_id links a call to its outputs.
+func responsesDropRepeatedID(item ResponsesItem, sent map[string]bool) {
+	var id *string
+	switch v := item.(type) {
+	case *ResponsesMessage:
+		id = &v.ID
+	case *ResponsesFunctionCall:
+		id = &v.ID
+	case *ResponsesCustomToolCall:
+		id = &v.ID
+	default:
+		return
+	}
+	if sent[*id] {
+		*id = ""
+	}
+	if *id != "" {
+		sent[*id] = true
+	}
+}
+
 // responsesItemFromCanonical converts a canonical v1.Item to a ResponsesItem.
 // custom decides which function calls go back out as freeform custom_tool_call items; it may be nil when the caller has no request to read tool definitions from, in which case every call stays a function_call.
 func responsesItemFromCanonical(item v1.Item, custom *responsesCustomLowering) ResponsesItem {

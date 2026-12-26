@@ -57,6 +57,7 @@ type Client struct {
 	// wireRules, when wireRulesSet, replaces the sdk/wirerules rules serializeRequest looks up per request (WithWireRules).
 	wireRules    v1.WireRules
 	wireRulesSet bool
+	asyncTools   v1.AsyncTools // default for v1.TranslationConfig.AsyncTools (WithAsyncTools)
 
 	telemetry     *telemetry.Emitter // nil = calls are not reported
 	ownsTelemetry bool               // Close closes the emitter (ForMode built it)
@@ -93,6 +94,9 @@ func WithHeader(k, v string) Option {
 		c.headers[k] = v
 	}
 }
+
+// WithAsyncTools sets the form in which the outputs of running calls reach the model for every request that does not set v1.TranslationConfig.AsyncTools itself, v1.AsyncToolsAuto included. The model gets the same messages, system prompt and tools through relay and from a client that calls the provider. Like the field on a request, it has the history checked (v1.Request.Validate).
+func WithAsyncTools(form v1.AsyncTools) Option { return func(c *Client) { c.asyncTools = form } }
 
 // New builds a client for an arbitrary translator/target — the extension point
 // for future adapters. Defaults to Authorization: Bearer auth.

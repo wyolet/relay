@@ -115,6 +115,7 @@ func (c *Client) roundTrip(ctx context.Context, req *v1.Request, mode string, re
 	}
 	r := *req // shallow copy: don't mutate the caller's request
 	r.OutputMode = mode
+	r.RequestConfig = c.requestConfig(req.RequestConfig)
 	if c.target.upstream != "" {
 		if len(r.Model) == 0 {
 			r.Model = v1.ModelRefs{c.target.upstream}
@@ -145,6 +146,27 @@ func (c *Client) roundTrip(ctx context.Context, req *v1.Request, mode string, re
 	resp.reader = reader
 	resp.warnings = append(resp.warnings, warnings...)
 	return resp, nil
+}
+
+// requestConfig returns asked with the client's own async_tools where it names none. asked is not modified.
+func (c *Client) requestConfig(asked *v1.RequestConfig) *v1.RequestConfig {
+	if c.asyncTools == "" {
+		return asked
+	}
+	var config v1.RequestConfig
+	if asked != nil {
+		config = *asked
+	}
+	var translation v1.TranslationConfig
+	if config.Translation != nil {
+		translation = *config.Translation
+	}
+	if translation.AsyncTools != "" {
+		return asked
+	}
+	translation.AsyncTools = c.asyncTools
+	config.Translation = &translation
+	return &config
 }
 
 // host returns the authority of the client's base URL, used to attribute
