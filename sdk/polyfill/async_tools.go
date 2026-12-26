@@ -5,6 +5,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/wyolet/relay/sdk/internal/calltext"
 	v1 "github.com/wyolet/relay/sdk/v1"
@@ -42,7 +44,7 @@ const (
 
 var (
 	// relayPhrases and relayTag are what tells the texts below from tool output: output that holds one is quoted.
-	relayPhrases = []string{strings.ToLower(strings.TrimSpace(fromTools)), strings.ToLower(hasStarted), strings.ToLower(finalOutput), strings.ToLower(strings.TrimSpace(stillOut))}
+	relayPhrases = phrasesByFirstByte(strings.TrimSpace(fromTools), hasStarted, finalOutput, strings.TrimSpace(stillOut))
 	relayTag     = regexp.MustCompile(`<\s*/?\s*(?i:call_(?:time|result))\b`)
 	lineBreak    = regexp.MustCompile(`\r\n|[\n\r\v\f\x{85}\x{2028}\x{2029}]`)
 )
@@ -427,12 +429,47 @@ func outputSoFar(output string) string {
 
 // quoteImitation returns output, quoted when it holds marks of the texts this file writes, so that nothing a tool prints reads as one of them.
 func quoteImitation(output string) string {
-	lower := strings.ToLower(output)
-	holds := func(phrase string) bool { return strings.Contains(lower, phrase) }
-	if !relayTag.MatchString(output) && !slices.ContainsFunc(relayPhrases, holds) {
+	if !holdsRelayPhrase(output) && !relayTag.MatchString(output) {
 		return output
 	}
 	return quoteNote + "> " + lineBreak.ReplaceAllString(output, "${0}> ")
+}
+
+// holdsRelayPhrase reports whether strings.ToLower(output) contains one of relayPhrases, without the copy.
+func holdsRelayPhrase(output string) bool {
+	for i := range len(output) {
+		for _, phrase := range relayPhrases[output[i]] {
+			if hasPrefixLower(output[i:], phrase) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// hasPrefixLower reports whether s in lower case starts with prefix.
+func hasPrefixLower(s, prefix string) bool {
+	for _, want := range prefix {
+		r, size := utf8.DecodeRuneInString(s)
+		if unicode.ToLower(r) != want {
+			return false
+		}
+		s = s[size:]
+	}
+	return true
+}
+
+// phrasesByFirstByte returns phrases in lower case under both cases of their first byte.
+func phrasesByFirstByte(phrases ...string) (byFirst [256][]string) {
+	for _, phrase := range phrases {
+		lower := strings.ToLower(phrase)
+		first := lower[0]
+		byFirst[first] = append(byFirst[first], lower)
+		if upper := strings.ToUpper(lower)[0]; upper != first {
+			byFirst[upper] = append(byFirst[upper], lower)
+		}
+	}
+	return byFirst
 }
 
 // describeCall names call by its id, name and arguments, the arguments cut after maxArguments characters.
