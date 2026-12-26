@@ -136,7 +136,7 @@ type UsageFilterInput struct {
 	ErrorKind     []string `query:"error_kind,explode" doc:"Match any of the given error_kind values."`
 	Refusal       []string `query:"refusal,explode" enum:"model_not_allowed,host_not_reachable,no_capacity" doc:"Match requests relay refused itself, by any of the given classes: model_not_allowed, host_not_reachable, no_capacity."`
 	SessionID     []string `query:"session_id,explode" doc:"Match any of the given session ids, in every account and on records without one; add lane_account_id for the session of one account."`
-	ParentID      []string `query:"parent_id,explode" doc:"Match every request of the sessions started from any of the given session ids, also the requests that did not repeat the parent. An empty value matches the sessions without a parent."`
+	ParentID      []string `query:"parent_id,explode" doc:"Match every request of the sessions started from any of the given session ids, also the requests that did not repeat the parent."`
 	StatusMin     int      `query:"status_min" doc:"Minimum HTTP status to include."`
 	StatusMax     int      `query:"status_max" doc:"Maximum HTTP status to include."`
 
