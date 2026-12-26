@@ -110,17 +110,15 @@ type result struct {
 // directories it was given.
 func (r repo) run(base string) result {
 	r.t.Helper()
-	stub := r.t.TempDir()
-	lintLog := filepath.Join(stub, "linted")
-	linter := filepath.Join(stub, "linter")
-	stubScript := "#!/bin/sh\nshift\nfor d in \"$@\"; do echo \"$(basename \"$PWD\")/${d#./}\" >>'" + lintLog + "'; done\n"
-	if err := os.WriteFile(linter, []byte(stubScript), 0o755); err != nil {
+	linter, err := filepath.Abs("testdata/linter")
+	if err != nil {
 		r.t.Fatal(err)
 	}
+	lintLog := filepath.Join(r.t.TempDir(), "linted")
 
 	cmd := exec.Command("bash", filepath.Join(r.dir, "scripts/test-changed.sh"))
 	cmd.Dir = r.dir
-	cmd.Env = append(environ(), "GOWORK=", "GOFLAGS=", "GO_TEST=go test", "GOLANGCI_LINT="+linter, "CHANGED_FROM="+base)
+	cmd.Env = append(environ(), "GOWORK=", "GOFLAGS=", "GO_TEST=go test", "GOLANGCI_LINT="+linter, "LINT_LOG="+lintLog, "CHANGED_FROM="+base)
 	out, err := cmd.CombinedOutput()
 	if _, exited := err.(*exec.ExitError); err != nil && !exited {
 		r.t.Fatal(err)
