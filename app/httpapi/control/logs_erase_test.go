@@ -177,9 +177,9 @@ func TestLogsEraseTitles(t *testing.T) {
 		{"both left", fileUsage(titled), fileBodies(), http.StatusNotImplemented, []string{titles, bodies}, nil, ""},
 		{"no titles to leave", fileUsage(untitled), erases(3), http.StatusOK, nil, map[string]int64{"requests": 3, "sessions": 0}, audit.StatusAllowed},
 		{"no titles to leave, bodies left", fileUsage(untitled), fileBodies(), http.StatusNotImplemented, []string{bodies}, nil, ""},
-		{"titles fail", &titleEraser{err: errors.New("usage store down")}, erases(3), http.StatusInternalServerError, []string{"usage store down", "3 requests"}, map[string]int64{"requests": 3, "sessions": 0}, audit.StatusError},
-		{"titles fail, bodies left", &titleEraser{err: errors.New("usage store down")}, fileBodies(), http.StatusInternalServerError, []string{"usage store down", bodies}, map[string]int64{"requests": 0, "sessions": 0}, audit.StatusError},
-		{"bodies fail", &titleEraser{cleared: 2}, &fakeEraser{err: errors.New("disk full")}, http.StatusInternalServerError, []string{"disk full", "2 sessions"}, map[string]int64{"requests": 0, "sessions": 2}, audit.StatusError},
+		{"titles fail", &titleEraser{err: errors.New("usage store down")}, erases(3), http.StatusInternalServerError, []string{"usage store down", "3 requests"}, map[string]int64{"requests": 3}, audit.StatusError},
+		{"titles fail, bodies left", &titleEraser{err: errors.New("usage store down")}, fileBodies(), http.StatusInternalServerError, []string{"usage store down", bodies}, map[string]int64{"requests": 0}, audit.StatusError},
+		{"bodies fail", &titleEraser{cleared: 2}, &fakeEraser{res: payloadlog.EraseResult{Requests: 3}, err: errors.New("disk full")}, http.StatusInternalServerError, []string{"disk full; erased the title and metadata of 2 sessions"}, map[string]int64{"sessions": 2}, audit.StatusError},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			sink := &auditSink{}

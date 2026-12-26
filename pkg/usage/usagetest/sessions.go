@@ -192,7 +192,10 @@ func eraseEvents() []usage.Event {
 			by("u-1", "p-2", "")(ev)
 			ev.SessionTitle, ev.SessionMetadata = new(""), map[string]string{}
 		}),
-		sessionEvent("acct-1", "theirs", "t-1", at(0), by("u-2", "p-1", "Theirs")),
+		sessionEvent("acct-1", "theirs", "t-1", at(0), func(ev *usage.Event) {
+			by("u-2", "p-1", "Theirs")(ev)
+			ev.SessionParentID = "mine"
+		}),
 		sessionEvent("acct-2", "mine", "o-1", at(0), by("u-2", "p-2", "Another account's")),
 	}
 }
@@ -239,6 +242,14 @@ func RunSessionErase(t *testing.T, r usage.Reader, write func([]usage.Event)) {
 	erase(usage.SessionErase{PrincipalID: "u-1", At: at(10)}, 3)
 	for _, k := range keys {
 		assertEqual(t, "session "+k[1]+" of "+k[0]+" after the erase", read(k[0], k[1]), want[k])
+	}
+	for name, q := range map[string]usage.EventQuery{
+		"parent":     {ParentID: []string{"parent"}},
+		"session id": {SessionID: []string{"mine"}, PrincipalID: []string{"u-1"}},
+	} {
+		if n, err := r.Count(t.Context(), q, 0); err != nil || n != 1 {
+			t.Errorf("records found by %s after the erase = %d, %v, want 1", name, n, err)
+		}
 	}
 
 	write([]usage.Event{

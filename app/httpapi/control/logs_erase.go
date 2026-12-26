@@ -76,24 +76,38 @@ func registerLogsErase(api huma.API, d Deps, protect huma.Middlewares) {
 		sessions, titlesErr := eraseTitles(ctx, d.UsageReader, usagelog.SessionErase{ProjectID: f.ProjectID, PrincipalID: f.PrincipalID, At: started})
 		requests, bodiesErr := eraseBodies(ctx, d.PayloadReader, f)
 
-		audit.Counted(ctx, map[string]int64{"requests": int64(requests), "sessions": sessions})
+		// A failed erase may have done all, some or nothing, so only the other's number is stated.
+		counts := map[string]int64{}
+		var erased []string
+		if eraseUnsupported(bodiesErr) {
+			counts["requests"] = int64(requests)
+			if requests > 0 {
+				erased = append(erased, fmt.Sprintf("the bodies of %d requests", requests))
+			}
+		}
+		if eraseUnsupported(titlesErr) {
+			counts["sessions"] = sessions
+			if sessions > 0 {
+				erased = append(erased, fmt.Sprintf("the title and metadata of %d sessions", sessions))
+			}
+		}
+		audit.Counted(ctx, counts)
 		if titlesErr == nil && bodiesErr == nil {
 			audit.Record(ctx, "logs.erase", res, audit.StatusAllowed)
 			out := &logsEraseOutput{}
 			out.Body.Requests, out.Body.Sessions = requests, sessions
 			return out, nil
 		}
-		erasedSome := requests > 0 || sessions > 0
 		msg := joinErrors("; ", titlesErr, bodiesErr)
-		if erasedSome {
-			msg += fmt.Sprintf("; erased the bodies of %d requests and the title and metadata of %d sessions", requests, sessions)
+		if len(erased) > 0 {
+			msg += "; erased " + strings.Join(erased, " and ")
 		}
 		if !eraseUnsupported(titlesErr) || !eraseUnsupported(bodiesErr) {
 			// Some of it may already be gone, so the attempt is recorded.
 			audit.Record(ctx, "logs.erase", res, audit.StatusError)
 			return nil, huma.Error500InternalServerError(msg)
 		}
-		if erasedSome {
+		if len(erased) > 0 {
 			audit.Record(ctx, "logs.erase", res, audit.StatusAllowed)
 		}
 		return nil, huma.Error501NotImplemented(msg)

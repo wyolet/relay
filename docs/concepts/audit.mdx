@@ -18,7 +18,7 @@ One row per HTTP request against the control API, when the request earns one:
 | Login (successful or failed) and logout | Yes |
 | A read that succeeded | No |
 
-Each row carries the actor (user id and name, session id, client IP, or `anonymous` with the attempted username for a failed login), the action, the target resource with its owner and project or team scope, the outcome (`allowed`, `denied` or `error`, plus the HTTP status), and the request's method, path and id. An apply records one row per change it made, and [erasing logs](/concepts/payload-logging#erasing-captured-bodies) records in `counts` how many requests and sessions it erased.
+Each row carries the actor (user id and name, session id, client IP, or `anonymous` with the attempted username for a failed login), the action, the target resource with its owner and project or team scope, the outcome (`allowed`, `denied` or `error`, plus the HTTP status), and the request's method, path and id. An apply records one row per change it made, and [erasing logs](/concepts/payload-logging#erasing-captured-bodies) records in `counts` how many requests and sessions it erased; a part that failed has no number.
 
 The `relay secret` commands, which change the [secret key ring](/concepts/secret-keys) directly in Postgres, write rows too: the actor kind is `cli`, its name the operating-system user, the status the one the control API would have answered, and the path the command (`relay secret rotate`). They write synchronously and fail the command when the write fails. Writes made by a [SCIM](/concepts/scim) client carry the actor kind `scim-client` and the client's name.
 

@@ -103,7 +103,7 @@ func (s *Sink) EraseSessions(ctx context.Context, e usage.SessionErase) (int64, 
 	if err != nil {
 		return 0, err
 	}
-	where, args := querysql.ClickHouse.Events(q)
+	where, args := chQuery.Events(q)
 	reached := " FROM " + chTable + where + " AND lane_account_id != '' AND session_id != ''"
 	at := usage.SessionField{At: e.At}.AtNanos()
 

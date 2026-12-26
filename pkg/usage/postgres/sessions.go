@@ -232,7 +232,7 @@ func (s *Sink) EraseSessions(ctx context.Context, e usage.SessionErase) (int64, 
 	if err != nil {
 		return 0, err
 	}
-	where, args := querysql.Postgres.Events(q)
+	where, args := s.query().Events(q)
 	args = append(args, usage.SessionField{At: e.At}.AtNanos())
 	at := fmt.Sprintf("$%d::bigint", len(args))
 	sessions := sessionsTable(s.cfg.Table)
