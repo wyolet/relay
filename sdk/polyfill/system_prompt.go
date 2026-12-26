@@ -7,14 +7,13 @@ const (
 	SystemPromptFirstMessage Version = "first_message"
 )
 
-// SystemPrompt decides where Responses carries the system prompt: a request's instructions and the text of its hoisted system messages. From GPT-6.2 on OpenAI places top-level instructions after the input, where they are never cached, and says to put lasting ones in a developer message at the beginning of the input. So its host gets that message and the list names the older models; any other host keeps instructions, the default. https://developers.openai.com/api/docs/guides/prompt-caching
+// SystemPrompt decides where Responses carries the system prompt: a request's instructions and the text of its hoisted system messages. From GPT-6.2 on OpenAI places top-level instructions after the input, where they are never cached, and says to put lasting ones in a developer message at the beginning of the input. That form has not been tried on OpenAI's API, so no entry chooses it and every model keeps instructions, the default. The list names the older models, which keep instructions under an entry for the whole host too. https://developers.openai.com/api/docs/guides/prompt-caching
 var SystemPrompt = mustDefine(definition{
 	name:     "system_prompt",
 	shapes:   []Shape{Responses},
 	versions: []Version{SystemPromptInstructions, SystemPromptFirstMessage},
 	def:      SystemPromptInstructions,
 	list: []listed{
-		{"@openai", SystemPromptFirstMessage},
 		{"openai/gpt-3*@openai", SystemPromptInstructions},
 		{"openai/gpt-4*@openai", SystemPromptInstructions},
 		{"openai/chatgpt-4o*@openai", SystemPromptInstructions},

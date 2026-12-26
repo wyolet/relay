@@ -40,7 +40,8 @@ func TestResponsesWireRules(t *testing.T) {
 		want                 relayv1.WireRules
 	}{
 		{"openai", "https://api.openai.com", "gpt-5.6-sol", relayv1.WireRules{CacheLifetime: relayv1.CacheLifetimeOptions}},
-		{"my-openai", "https://api.openai.com/v1", "gpt-9", relayv1.WireRules{CacheLifetime: relayv1.CacheLifetimeOptions, InstructionsAsMessage: true}},
+		{"my-openai", "https://api.openai.com/v1", "gpt-9", relayv1.WireRules{CacheLifetime: relayv1.CacheLifetimeOptions}},
+		{"openai", "https://api.openai.com", "gpt-6.2-sol", relayv1.WireRules{CacheLifetime: relayv1.CacheLifetimeOptions}},
 		{"openai", "https://api.openai.com", "gpt-5.5", relayv1.WireRules{CacheLifetime: relayv1.CacheLifetimeLongOnly}},
 		{"openai", "https://api.openai.com", "gpt-5.4", relayv1.WireRules{}},
 		{"my-gateway", "https://gateway.example", "gpt-5.6-sol", relayv1.WireRules{}},
