@@ -37,7 +37,15 @@ reached() {
   awk -F'|' -v root="$PWD" -v dependents="$dependents" '
     function relative(dir) { return dir == root ? "." : "./" substr(dir, length(root) + 2) }
     FILENAME == ARGV[1] { files["./" $0]; next }
-    $3 ~ / \[/ { next }
+    # "<package> [<owner>.test]" is a package rebuilt for the tests of owner. Only this row tells
+    # that an import in one of those tests does not resolve.
+    $3 ~ / \[/ {
+      owner = $3
+      sub(/^.* \[/, "", owner)
+      sub(/\.test\]$/, "", owner)
+      if ($5 == "true") unresolved[owner]
+      next
+    }
     {
       path = $3
       if (sub(/\.test$/, "", path) == 0) {

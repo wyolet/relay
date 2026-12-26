@@ -15,6 +15,8 @@ import (
 //	lib/core  <-  lib/client  <-  server (in the root module)
 //	lib/core  <-  checks (from its test only)
 //	lib/core  <-  e2e (from an integration-tagged test only)
+//	lib/probe <-  checks (from its external test only)
+//	lib/fake  <-  server (from its test only)
 //	lib/other
 var fixture = map[string]string{
 	"go.work":      "go 1.27.0\n\nuse .\nuse ./lib\n",
@@ -31,6 +33,10 @@ var fixture = map[string]string{
 	"lib/other/other.go":         "package other\n",
 	"server/server.go":           "package main\n\nimport \"example.com/repo/lib/client\"\n\nfunc main() { println(client.Two()) }\n",
 	"checks/checks_test.go":      "package checks\n\nimport (\n\t\"testing\"\n\n\t\"example.com/repo/lib/core\"\n)\n\nfunc TestCore(t *testing.T) { core.One() }\n",
+	"lib/probe/probe.go":         "package probe\n",
+	"checks/external_test.go":    "package checks_test\n\nimport _ \"example.com/repo/lib/probe\"\n",
+	"lib/fake/fake.go":           "package fake\n",
+	"server/server_test.go":      "package main\n\nimport _ \"example.com/repo/lib/fake\"\n",
 	"e2e/e2e_test.go":            "//go:build integration\n\npackage e2e\n\nimport (\n\t\"testing\"\n\n\t\"example.com/repo/lib/core\"\n)\n\nfunc TestCore(t *testing.T) { t.Fatal(core.One()) }\n",
 }
 
@@ -305,6 +311,18 @@ func TestChangedFails(t *testing.T) {
 				r.git("rm", "--quiet", "-r", "lib/client")
 			},
 			output: "example.com/repo/lib/client",
+		},
+		{
+			name:   "deleted package only an external test imports",
+			base:   "dev",
+			change: func(r repo) { r.git("rm", "--quiet", "-r", "lib/probe") },
+			output: "example.com/repo/lib/probe",
+		},
+		{
+			name:   "deleted package only a test imports",
+			base:   "dev",
+			change: func(r repo) { r.git("rm", "--quiet", "-r", "lib/fake") },
+			output: "example.com/repo/lib/fake",
 		},
 		{
 			name: "codebase rule",
