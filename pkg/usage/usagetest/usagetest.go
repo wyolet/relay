@@ -33,6 +33,7 @@ func Run(t *testing.T, open Open) {
 	t.Run("refusals in a window", func(t *testing.T) { runRefusalWindow(t, open) })
 	t.Run("sessions", func(t *testing.T) { runSessions(t, open) })
 	t.Run("session groups", func(t *testing.T) { runSessionGroups(t, open) })
+	t.Run("session list", func(t *testing.T) { runSessionList(t, open) })
 }
 
 func flat(ms int64) usage.DurationStats {

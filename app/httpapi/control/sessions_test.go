@@ -1,15 +1,31 @@
 package control
 
 import (
+	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"net/http"
+	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/go-cmp/cmp"
 
+	"github.com/wyolet/relay/app/actor"
 	"github.com/wyolet/relay/app/authz"
+	appcatalog "github.com/wyolet/relay/app/catalog"
+	"github.com/wyolet/relay/app/catalog/catalogtest"
+	"github.com/wyolet/relay/app/project"
+	"github.com/wyolet/relay/app/role"
+	"github.com/wyolet/relay/app/rolebinding"
+	"github.com/wyolet/relay/app/serviceaccount"
+	"github.com/wyolet/relay/app/team"
 	"github.com/wyolet/relay/app/usagelog"
+	"github.com/wyolet/relay/pkg/ids"
+	"github.com/wyolet/relay/pkg/meta"
+	usagefile "github.com/wyolet/relay/pkg/usage/file"
 )
 
 func sessionsHarness(t *testing.T, authzr authz.Authorizer, reader *fakeUsageReader) http.Handler {
@@ -85,14 +101,226 @@ func TestSessionGet(t *testing.T) {
 	})
 }
 
-// A reader of a part of the usage gets the answer of a session that does not exist, without the store being asked.
-func TestSessionGet_ScopedReaderFindsNone(t *testing.T) {
-	reader := &fakeUsageReader{events: []usagelog.Event{{RequestID: "r-1", Timestamp: time.Now(), Status: 200, PrincipalID: "u-alice", LaneAccountID: "acct", SessionID: "s"}}}
-	for _, who := range []string{"alice", "nobody"} {
-		w := scopeReq(t, sessionsHarness(t, testRBAC(), reader), who, http.MethodGet, "/sessions/acct/s", "")
-		wantAPIError(t, w, http.StatusNotFound, "", "no session s in account acct")
+// A caller with no scope at all gets the answer of a session that does not exist, without the store being asked.
+func TestSessions_NoScopeNeverReachesTheStore(t *testing.T) {
+	reader := &fakeUsageReader{events: []usagelog.Event{{RequestID: "r-1", Timestamp: time.Now(), Status: 200, LaneAccountID: "acct", SessionID: "s"}}}
+	h := sessionsHarness(t, testRBAC(), reader)
+	wantAPIError(t, scopeReq(t, h, "nobody", http.MethodGet, "/sessions/acct/s", ""), http.StatusNotFound, "", "no session s in account acct")
+	if ids, _ := listSessions(t, h, "nobody", ""); len(ids) != 0 {
+		t.Errorf("sessions = %v, want none", ids)
 	}
 	if reader.calls != 0 {
 		t.Errorf("the store was read %d times", reader.calls)
+	}
+}
+
+// listSessions reads one page: its sessions as account/id, and the cursor of the next.
+func listSessions(t *testing.T, h http.Handler, who, query string) (ids []string, next string) {
+	t.Helper()
+	w := scopeReq(t, h, who, http.MethodGet, "/sessions?"+query, "")
+	var out struct {
+		Sessions   []usagelog.Session `json:"sessions"`
+		NextCursor string             `json:"next_cursor"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil || w.Code != http.StatusOK || out.Sessions == nil {
+		t.Fatalf("%s: GET /sessions?%s = %d (%v): %s", who, query, w.Code, err, w.Body)
+	}
+	for _, s := range out.Sessions {
+		ids = append(ids, s.AccountID+"/"+s.ID)
+	}
+	return ids, out.NextCursor
+}
+
+// The sessions of a policy in a month: a row counts the matching requests alone.
+func TestSessionList(t *testing.T) {
+	request := func(id string, day time.Time, policy string, edit func(*usagelog.Event)) usagelog.Event {
+		ev := usagelog.Event{RequestID: id, Timestamp: day, Status: 200, PolicyID: policy, Model: "model-a", LaneAccountID: "acct", SessionID: "s", Source: "pipeline"}
+		if edit != nil {
+			edit(&ev)
+		}
+		return ev
+	}
+	december := time.Date(2026, 12, 10, 9, 0, 0, 0, time.UTC)
+	reader := &fakeUsageReader{events: []usagelog.Event{
+		request("november", december.AddDate(0, -1, 0), "p", func(ev *usagelog.Event) {
+			ev.SessionTitle, ev.SessionParentID = new("Fix the login redirect"), "parent"
+		}),
+		request("december", december, "p", func(ev *usagelog.Event) {
+			ev.Tokens, ev.CostNanos = map[string]int64{"input": 25, "cache_read": 75, "output": 3}, new(int64(500))
+		}),
+		request("counting", december.Add(time.Minute), "p", func(ev *usagelog.Event) { ev.Source, ev.Tokens = "count", map[string]int64{"input": 1000} }),
+		request("other policy", december.Add(time.Hour), "q", nil),
+		request("other session", december, "q", func(ev *usagelog.Event) { ev.SessionID = "t" }),
+	}}
+	h := sessionsHarness(t, testRBAC(), reader)
+	const query = "policy_id=p&from=2026-12-01T00:00:00Z&to=2026-12-31T23:59:59Z"
+
+	w := scopeReq(t, h, "root", http.MethodGet, "/sessions?"+query, "")
+	var got map[string]any
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || w.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", w.Code, w.Body)
+	}
+	delete(got, "$schema")
+	want := map[string]any{"sessions": []any{map[string]any{
+		"account_id": "acct", "id": "s", "parent_id": "parent", "title": "Fix the login redirect",
+		"first_seen": "2026-12-10T09:00:00Z", "last_seen": "2026-12-10T09:01:00Z",
+		"requests": 1.0, "error_count": 0.0, "tokens": map[string]any{"input": 25.0, "cache_read": 75.0, "output": 3.0},
+		"cache_hit_share": 0.75, "cost_nanos": 500.0, "unpriced": 0.0, "models": []any{"model-a"},
+	}}}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("sessions (-want +got):\n%s", diff)
+	}
+}
+
+func TestSessionList_PagesReturnEachSessionOnce(t *testing.T) {
+	at := time.Date(2026, 12, 10, 9, 0, 0, 123456789, time.UTC)
+	reader := &fakeUsageReader{}
+	for i := range 250 {
+		reader.events = append(reader.events, usagelog.Event{RequestID: fmt.Sprint(i), Timestamp: at, Status: 200, LaneAccountID: fmt.Sprintf("acct-%d", i%3), SessionID: fmt.Sprintf("s/%d:é", i/3)})
+	}
+	h := sessionsHarness(t, testRBAC(), reader)
+	seen := map[string]int{}
+	query, sizes := "from=2026-12-01T00:00:00Z", []int{}
+	for cursor := "start"; cursor != ""; {
+		var ids []string
+		ids, cursor = listSessions(t, h, "root", query)
+		for _, id := range ids {
+			seen[id]++
+		}
+		sizes = append(sizes, len(ids))
+		query = "from=2026-12-01T00:00:00Z&cursor=" + cursor
+	}
+	if diff := cmp.Diff([]int{100, 100, 50}, sizes); diff != "" {
+		t.Errorf("page sizes (-want +got):\n%s", diff)
+	}
+	if len(seen) != 250 {
+		t.Errorf("%d sessions, want 250", len(seen))
+	}
+	for id, n := range seen {
+		if n != 1 {
+			t.Errorf("%s returned %d times", id, n)
+		}
+	}
+}
+
+func TestSessionList_RefusesWhatItCannotRead(t *testing.T) {
+	encode := func(s string) string { return base64.RawURLEncoding.EncodeToString([]byte(s)) }
+	for query, want := range map[string]string{
+		"since=soon":                 "invalid `since` value: soon",
+		"cursor=!!":                  "invalid cursor",
+		"cursor=" + encode("5:acct"): "invalid cursor",
+		"cursor=" + encode(`{"at":5,"account_id":"acct"}`): "invalid cursor",
+	} {
+		reader := &fakeUsageReader{}
+		wantAPIError(t, scopeReq(t, sessionsHarness(t, testRBAC(), reader), "root", http.MethodGet, "/sessions?"+query, ""), http.StatusBadRequest, "", want)
+		if reader.calls != 0 {
+			t.Errorf("%s: reached the store", query)
+		}
+	}
+}
+
+// Whoever reads a session's usage records reads the session, for every kind of account: the list has the sessions of the records /usage/events shows the same reader, and the read of any other is a 404.
+func TestSessions_ReadersOfTheUsageRecords(t *testing.T) {
+	builtins, err := role.Builtins()
+	if err != nil {
+		t.Fatal(err)
+	}
+	viewer := ""
+	for _, r := range builtins {
+		r.Meta.ID, r.Spec.Enabled = ids.New(), new(true)
+		if r.Meta.Name == "viewer" {
+			viewer = r.Meta.ID
+		}
+	}
+	teamID, projectID := ids.New(), ids.New()
+	ofTeam, ofProject := meta.Owner{Kind: meta.OwnerTeam, ID: teamID}, meta.Owner{Kind: meta.OwnerProject, ID: projectID}
+	proj := &project.Project{Meta: meta.Metadata{ID: projectID, Name: "p1"}, Spec: project.Spec{TeamID: teamID, Enabled: new(true)}}
+	proj.StampOwner()
+	bot := func(name string, spec serviceaccount.Spec, owner meta.Owner) *serviceaccount.ServiceAccount {
+		sa := &serviceaccount.ServiceAccount{Meta: meta.Metadata{ID: ids.New(), Name: name, Owner: owner}, Spec: spec}
+		sa.StampOwner()
+		return sa
+	}
+	projectBot := bot("project-bot", serviceaccount.Spec{ProjectID: projectID}, ofProject)
+	teamBot := bot("team-bot", serviceaccount.Spec{}, ofTeam)
+	userBot := bot("user-bot", serviceaccount.Spec{}, meta.Owner{Kind: meta.OwnerUser, ID: "u-user"})
+	bind := func(scope meta.Owner, userID string) *rolebinding.RoleBinding {
+		b := &rolebinding.RoleBinding{Meta: meta.Metadata{ID: ids.New(), Name: "viewer-" + userID}}
+		b.Spec.RoleID, b.Spec.Scope, b.Spec.Enabled = viewer, scope, new(true)
+		b.Spec.Subjects = []rolebinding.Subject{{Kind: rolebinding.SubjectUser, ID: userID}}
+		b.StampOwner()
+		return b
+	}
+	cat := catalogtest.Catalog{
+		Teams:    []*team.Team{{Meta: meta.Metadata{ID: teamID, Name: "t1", Owner: meta.Global}, Spec: team.Spec{Enabled: new(true)}}},
+		Projects: []*project.Project{proj}, ServiceAccounts: []*serviceaccount.ServiceAccount{projectBot, teamBot, userBot},
+		Roles: builtins, RoleBindings: []*rolebinding.RoleBinding{bind(ofTeam, "u-team"), bind(ofProject, "u-project")},
+	}.Load(t)
+	actors := map[string]*actor.Actor{"admin": scopeActors["root"]}
+	for _, who := range []string{"user", "project", "team", "stranger"} {
+		actors[who] = &actor.Actor{UserID: "u-" + who, Subjects: appcatalog.UserSubjects("u-"+who, nil, nil)}
+	}
+
+	path := filepath.Join(t.TempDir(), "usage.jsonl")
+	sink, err := usagefile.NewSink(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	for account, ev := range map[string]usagelog.Event{
+		"member":      {PrincipalID: "u-user", ProjectID: projectID, TeamID: teamID},
+		"project-bot": {PrincipalID: projectBot.Meta.ID, ProjectID: projectID, TeamID: teamID},
+		"team-bot":    {PrincipalID: teamBot.Meta.ID, TeamID: teamID},
+		"user-bot":    {PrincipalID: userBot.Meta.ID},
+		"personal":    {PrincipalID: "u-user"},
+	} {
+		ev.RequestID, ev.Timestamp, ev.Status, ev.LaneAccountID, ev.SessionID = account, now, 200, account, "chat"
+		if err := sink.Write(ev); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	r, api := testAPI(t, actors)
+	d := Deps{Authz: authz.RBAC{Snap: func() authz.Snapshot { return cat.Current() }}, Catalog: cat, UsageReader: usagefile.NewReader(path)}
+	registerSessions(api, d, nil)
+	registerUsage(api, d, nil)
+	all := []string{"member", "personal", "project-bot", "team-bot", "user-bot"}
+	for who, want := range map[string][]string{
+		"user":     {"member", "personal", "user-bot"},
+		"project":  {"member", "project-bot"},
+		"team":     {"member", "project-bot", "team-bot"},
+		"stranger": {},
+		"admin":    all,
+	} {
+		t.Run(who, func(t *testing.T) {
+			var records struct{ Events []usagelog.Event }
+			w := scopeReq(t, r, who, http.MethodGet, "/usage/events", "")
+			if err := json.Unmarshal(w.Body.Bytes(), &records); err != nil || w.Code != http.StatusOK {
+				t.Fatalf("usage events: %d (%v): %s", w.Code, err, w.Body)
+			}
+			ofRecords := []string{}
+			for _, ev := range records.Events {
+				ofRecords = append(ofRecords, ev.LaneAccountID)
+			}
+			listed, _ := listSessions(t, r, who, "")
+			accounts := []string{}
+			for _, id := range listed {
+				accounts = append(accounts, strings.TrimSuffix(id, "/chat"))
+			}
+			slices.Sort(ofRecords)
+			slices.Sort(accounts)
+			if !slices.Equal(ofRecords, want) || !slices.Equal(accounts, want) {
+				t.Errorf("usage records of %v, sessions of %v, want %v for both", ofRecords, accounts, want)
+			}
+			for _, account := range all {
+				code := http.StatusNotFound
+				if slices.Contains(want, account) {
+					code = http.StatusOK
+				}
+				if w := scopeReq(t, r, who, http.MethodGet, "/sessions/"+account+"/chat", ""); w.Code != code {
+					t.Errorf("session of %s: %d, want %d: %s", account, w.Code, code, w.Body)
+				}
+			}
+		})
 	}
 }

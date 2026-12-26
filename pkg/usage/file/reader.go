@@ -79,13 +79,13 @@ func (r *Reader) Facet(_ context.Context, q usage.FacetQuery) ([]usage.FacetValu
 	return usage.TopValues(usage.FilterEvents(all, q.EventQuery), q.Dim, q.Limit, usage.CountsRefused(q.EventQuery, q.Dim))
 }
 
-// Session streams the file and builds the session from its events.
-func (r *Reader) Session(_ context.Context, accountID, id string) (*usage.Session, error) {
+// Sessions streams the file and builds the matching sessions from its events.
+func (r *Reader) Sessions(_ context.Context, q usage.SessionQuery) ([]usage.Session, error) {
 	all, err := r.scan()
 	if err != nil {
 		return nil, err
 	}
-	return usage.SessionOf(all, accountID, id)
+	return usage.Sessions(all, q)
 }
 
 // scan reads every event in the file (no filter/limit; callers evaluate

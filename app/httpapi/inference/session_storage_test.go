@@ -82,7 +82,7 @@ func TestSessionConfig_BlockedUsageBackend(t *testing.T) {
 		var s *usage.Session
 		eventually(t, "the records to be written", func() bool {
 			var err error
-			if s, err = usagefile.NewReader(path).Session(t.Context(), account, "s"); err != nil {
+			if s, err = usage.ReadSession(t.Context(), usagefile.NewReader(path), account, "s", usage.EventQuery{}); err != nil {
 				t.Fatal(err)
 			}
 			return s != nil && s.Requests == requests

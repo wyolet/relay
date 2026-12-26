@@ -44,7 +44,7 @@ func (f *filteringUsageReader) Facet(context.Context, usagelog.FacetQuery) ([]us
 	return nil, nil
 }
 
-func (f *filteringUsageReader) Session(context.Context, string, string) (*usagelog.Session, error) {
+func (f *filteringUsageReader) Sessions(context.Context, usagelog.SessionQuery) ([]usagelog.Session, error) {
 	return nil, nil
 }
 

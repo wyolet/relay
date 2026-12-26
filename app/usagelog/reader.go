@@ -25,6 +25,8 @@ type (
 	FacetQuery       = usage.FacetQuery
 	FacetValue       = usage.FacetValue
 	Session          = usage.Session
+	SessionQuery     = usage.SessionQuery
+	SessionCursor    = usage.SessionCursor
 )
 
 const (

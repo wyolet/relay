@@ -70,7 +70,7 @@ func runSessions(t *testing.T, open Open) {
 	r := open(t, sessionEvents())
 	read := func(t *testing.T, account, id string) *usage.Session {
 		t.Helper()
-		s, err := r.Session(t.Context(), account, id)
+		s, err := usage.ReadSession(t.Context(), r, account, id, usage.EventQuery{})
 		if err != nil {
 			t.Fatalf("Session(%q, %q): %v", account, id, err)
 		}
@@ -145,7 +145,7 @@ func RunSessionRetention(t *testing.T, r usage.Reader, write func([]usage.Event)
 
 	read := func(id string) *usage.Session {
 		t.Helper()
-		s, err := r.Session(t.Context(), "acct-1", id)
+		s, err := usage.ReadSession(t.Context(), r, "acct-1", id, usage.EventQuery{})
 		if err != nil {
 			t.Fatalf("Session(%q): %v", id, err)
 		}

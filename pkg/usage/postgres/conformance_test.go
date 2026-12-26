@@ -98,7 +98,7 @@ func TestIntegration_ConcurrentSessionWrites(t *testing.T) {
 		})
 	}
 	wg.Wait()
-	got, err := s.Session(t.Context(), "acct", "s-07")
+	got, err := usage.ReadSession(t.Context(), s, "acct", "s-07", usage.EventQuery{})
 	if err != nil || got == nil || got.Requests != writers*rounds || got.Title != fmt.Sprintf("round %d", rounds-1) {
 		t.Fatalf("session = %+v, %v", got, err)
 	}
@@ -159,7 +159,7 @@ func TestIntegration_SessionIndexBuildHoldsNothingBack(t *testing.T) {
 		if err := s.insertBatch([]usage.Event{ev}); err != nil {
 			t.Fatalf("insertBatch during the build: %v", err)
 		}
-		if got, err := s.Session(ctx, "acct", "s"); err != nil || got == nil || got.Requests != int64(i+1) {
+		if got, err := usage.ReadSession(ctx, s, "acct", "s", usage.EventQuery{}); err != nil || got == nil || got.Requests != int64(i+1) {
 			t.Fatalf("session during the build = %+v, %v", got, err)
 		}
 	}
