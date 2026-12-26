@@ -9,7 +9,7 @@ import (
 	sdkusage "github.com/wyolet/relay/sdk/usage"
 )
 
-// sessionStatsEvents holds 101 sessions of the policy "pol-stats", numbered 0 to 100 and stored in a mixed order, the odd ones in "acct-1". Session i costs i*1000 and has 100 prompt tokens, i of them read from a cache, and i output tokens. Sessions 0 to 90 have 1 request, 91 to 99 have 2 and session 100 has 5. The sessions 0, 95 and 100 each have one request without a price.
+// sessionStatsEvents holds 101 sessions of the policy "pol-stats", numbered 0 to 100 and stored in a mixed order, the odd ones in "acct-1". Session i costs i*1000 and has 100 prompt tokens, i of them read from a cache, and i output tokens. Sessions 0 to 90 have 1 request, 91 to 99 have 2 and session 100 has 5. The sessions 0, 95 and 100 each have one request without a price. Two more sessions of the policy have no request that ran: "refused" and "counted". The only request of the one in "pol-failed" failed at the provider.
 func sessionStatsEvents() []usage.Event {
 	var events []usage.Event
 	add := func(i, request int, edit func(*usage.Event)) {
@@ -42,7 +42,17 @@ func sessionStatsEvents() []usage.Event {
 	}
 	add(50, 1, func(ev *usage.Event) { ev.Source, ev.Tokens = "count", sdkusage.Tokens{"input": 5000} })
 	add(50, 2, func(ev *usage.Event) { ev.Status, ev.ErrorKind, ev.Refusal = 429, "rate_limited", "no_capacity" })
-	return events
+	return append(events,
+		sessionEvent("acct-1", "refused", "refused-1", at(2), func(ev *usage.Event) {
+			ev.PolicyID, ev.Status, ev.ErrorKind, ev.Refusal = "pol-stats", 429, "rate_limited", "no_capacity"
+		}),
+		sessionEvent("acct-1", "counted", "counted-1", at(2), func(ev *usage.Event) {
+			ev.PolicyID, ev.Source, ev.Tokens = "pol-stats", "count", sdkusage.Tokens{"input": 5000}
+		}),
+		sessionEvent("acct-1", "failed", "failed-1", at(2), func(ev *usage.Event) {
+			ev.PolicyID, ev.Status, ev.ErrorKind = "pol-failed", 502, "upstream_error"
+		}),
+	)
 }
 
 func runSessionStats(t *testing.T, open Open) {
@@ -67,13 +77,20 @@ func runSessionStats(t *testing.T, open Open) {
 			Requests:      usage.SessionFigures{Avg: 1.1, P50: 1, P95: 2, Max: 2},
 			CacheHitShare: &usage.SessionFigures{Avg: 0.5, P50: 0.49, P95: 0.95, Max: 0.99},
 		}},
-		{"a session that only counted tokens is one with 0 requests and no share", func(q *usage.EventQuery) { q.PolicyID = []string{"pol-p"} }, usage.SessionStats{
-			Sessions: 3, UnpricedSessions: 1,
-			CostNanos:     usage.SessionFigures{Avg: 101.0 / 3, P50: 1, P95: 100, Max: 100},
-			Tokens:        usage.SessionFigures{Avg: 107.0 / 3, P50: 4, P95: 103, Max: 103},
-			Requests:      usage.SessionFigures{Avg: 1, P50: 1, P95: 2, Max: 2},
+		{"a session that only counted tokens is left out", func(q *usage.EventQuery) { q.PolicyID = []string{"pol-p"} }, usage.SessionStats{
+			Sessions: 2, UnpricedSessions: 1,
+			CostNanos:     usage.SessionFigures{Avg: 50.5, P50: 1, P95: 100, Max: 100},
+			Tokens:        usage.SessionFigures{Avg: 53.5, P50: 4, P95: 103, Max: 103},
+			Requests:      usage.SessionFigures{Avg: 1.5, P50: 1, P95: 2, Max: 2},
 			CacheHitShare: &usage.SessionFigures{Avg: 0.15, P50: 0, P95: 0.3, Max: 0.3},
 		}},
+		{"a session whose request failed at the provider counts", func(q *usage.EventQuery) { q.PolicyID = []string{"pol-failed"} }, usage.SessionStats{
+			Sessions: 1, UnpricedSessions: 1, Requests: same(1),
+		}},
+		{"a filter by refusal counts the refused requests", func(q *usage.EventQuery) { q.PolicyID, q.Refusal = []string{"pol-stats"}, []string{"no_capacity"} }, usage.SessionStats{
+			Sessions: 2, UnpricedSessions: 2, Requests: same(1),
+		}},
+		{"only sessions without a request that ran", func(q *usage.EventQuery) { q.PolicyID, q.Source = []string{"pol-stats"}, []string{"count"} }, usage.SessionStats{}},
 		{"a read scope", func(q *usage.EventQuery) { q.ScopePrincipalID = []string{"person"} }, usage.SessionStats{
 			Sessions: 1, UnpricedSessions: 1, Tokens: same(62), Requests: same(1), CacheHitShare: new(same(0)),
 		}},
@@ -93,4 +110,17 @@ func runSessionStats(t *testing.T, open Open) {
 			assertEqual(t, "stats", got, tc.want)
 		})
 	}
+	t.Run("the list keeps the sessions left out of the figures", func(t *testing.T) {
+		q := Window()
+		q.PolicyID, q.Limit = []string{"pol-stats"}, 1000
+		without := []string{}
+		found := listSessions(t, r, usage.SessionQuery{EventQuery: q})
+		for _, s := range found {
+			if s.Requests == 0 {
+				without = append(without, s.AccountID+"/"+s.ID)
+			}
+		}
+		assertEqual(t, "listed sessions", len(found), 103)
+		assertEqual(t, "sessions with 0 requests", without, []string{"acct-1/refused", "acct-1/counted"})
+	})
 }
