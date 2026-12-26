@@ -17,7 +17,8 @@ import "time"
 //     retention tiers; Key is ignored (their caching needs no routing hint).
 //   - Vendors that cache automatically with shard routing (OpenAI) ignore
 //     the flags and emit Key as the wire cache key (prompt_cache_key) and
-//     TTL as the retention tier (prompt_cache_retention).
+//     TTL as the lifetime setting the model takes (prompt_cache_retention,
+//     or prompt_cache_options.ttl under WireRules.CacheLifetime).
 //   - Vendors with neither (Gemini implicit cache) ignore CacheConfig
 //     entirely — it is a no-op, never an error.
 //
@@ -61,8 +62,7 @@ type CacheConfig struct {
 	// each vendor clamps to its nearest supported retention tier —
 	// Anthropic breakpoints upgrade to their 1-hour tier when TTL exceeds
 	// the default 5 minutes (note: 1h writes cost 2× vs 1.25×); OpenAI maps
-	// TTL over ~10 minutes to prompt_cache_retention "24h", at or under to
-	// "in_memory". Unset means the vendor default. Unparseable values are
+	// TTL to the lifetimes of the model it is sent to. Unset means the vendor default. Unparseable values are
 	// treated as unset.
 	TTL string `json:"ttl,omitempty"`
 }

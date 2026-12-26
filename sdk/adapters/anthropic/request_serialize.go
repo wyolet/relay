@@ -14,9 +14,9 @@ func (t AnthropicTranslator) SerializeRequest(req *v1.Request) ([]byte, error) {
 	return t.SerializeRequestWithRules(req, v1.WireRules{})
 }
 
-// SerializeRequestWithRules is SerializeRequest for an upstream model that reads Messages under rules. Only rules.SystemInPlace changes the body; rules.SystemAsUser is the form without it, and the reasoning and user-turn rules are errors, since Messages carries thinking back in its own blocks.
+// SerializeRequestWithRules is SerializeRequest for an upstream model that reads Messages under rules. Only rules.SystemInPlace changes the body; rules.SystemAsUser is the form without it, and the reasoning, user-turn and cache-lifetime rules are errors, since Messages carries thinking back in its own blocks and has one form of cache lifetime.
 func (AnthropicTranslator) SerializeRequestWithRules(req *v1.Request, rules v1.WireRules) ([]byte, error) {
-	if rules.ReasoningField != "" || rules.EmptyReasoning || rules.UserTurnRequired {
+	if rules.ReasoningField != "" || rules.EmptyReasoning || rules.UserTurnRequired || rules.CacheLifetime != "" {
 		return nil, fmt.Errorf("anthropic serialize_request: wire rules %+v do not apply to Messages", rules)
 	}
 	if rules.SystemInPlace && rules.SystemAsUser {

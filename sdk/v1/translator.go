@@ -44,7 +44,19 @@ type WireRules struct {
 	UserTurnRequired bool
 	// SystemInPlace sends every system or developer message past the start of the conversation as the shape's own system message where it stands, for an upstream model that takes one in a shape whose definition has none: Anthropic Messages without it sends the message as a user turn in the WrapSystemMarker form. The form depends only on the upstream model, so it never changes for a message already sent; a position the upstream refuses is its error to return. Chat Completions keeps such a message in place without it. Contradicts SystemAsUser.
 	SystemInPlace bool
+	// CacheLifetime is the form CacheConfig.TTL is sent in, for an upstream model that does not take the one the shape's translator uses by itself. Empty keeps that one.
+	CacheLifetime CacheLifetimeForm
 }
+
+// CacheLifetimeForm is a value of WireRules.CacheLifetime.
+type CacheLifetimeForm string
+
+const (
+	// CacheLifetimeLongOnly is the translator's own form for a model that takes only its longest lifetime: a shorter TTL is not sent.
+	CacheLifetimeLongOnly CacheLifetimeForm = "long_only"
+	// CacheLifetimeOptions sends the TTL inside the shape's object of cache options.
+	CacheLifetimeOptions CacheLifetimeForm = "options"
+)
 
 // WireRulesSerializer is an optional companion to Translator for shapes whose request rendering depends on WireRules. A rule the shape cannot apply is an error, never ignored. SerializeRequestWithRules with zero rules equals SerializeRequest.
 type WireRulesSerializer interface {

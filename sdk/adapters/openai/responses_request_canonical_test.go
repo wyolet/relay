@@ -396,6 +396,38 @@ func TestResponsesSerializeRequest_Rejected(t *testing.T) {
 	}
 }
 
+func TestResponsesSerializeRequestWithRules(t *testing.T) {
+	system := func(text string) *v1.Message {
+		return &v1.Message{Role: v1.RoleSystem, Content: []v1.Part{&v1.TextPart{Text: text}}}
+	}
+	req := &v1.Request{Model: v1.ModelRefs{"m"}, Input: []v1.Item{respUserText("hi"), system("now in French")}}
+	wrapped := &v1.Request{Model: v1.ModelRefs{"m"}, Input: []v1.Item{respUserText("hi"), respUserText(v1.WrapSystemMarker("now in French"))}}
+	for _, tc := range []struct {
+		rules v1.WireRules
+		as    *v1.Request
+	}{
+		{v1.WireRules{}, req},
+		{v1.WireRules{SystemInPlace: true}, req},
+		{v1.WireRules{SystemAsUser: true}, wrapped},
+	} {
+		got, err := ResponsesTranslator{}.SerializeRequestWithRules(req, tc.rules)
+		if err != nil {
+			t.Fatalf("%+v: %v", tc.rules, err)
+		}
+		respJSONEq(t, got, string(respSerializeRequest(t, tc.as)))
+	}
+	for _, rules := range []v1.WireRules{
+		{ReasoningField: "reasoning"},
+		{EmptyReasoning: true},
+		{SystemInPlace: true, SystemAsUser: true},
+		{CacheLifetime: "forever"},
+	} {
+		if _, err := (ResponsesTranslator{}).SerializeRequestWithRules(req, rules); err == nil {
+			t.Errorf("%+v: no error", rules)
+		}
+	}
+}
+
 // A prior response's output is the next turn's input: reasoning must keep its id and blob so the function_call keeps its required sibling, and no item may carry the output-only status.
 func TestResponsesResponseOutputReplaysAsInput(t *testing.T) {
 	resp := respParseResponse(t, `{"id":"r","object":"response","status":"completed","model":"m","output":[

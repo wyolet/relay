@@ -35,9 +35,12 @@ func (CCTranslator) SerializeRequestWithRules(req *v1.Request, rules v1.WireRule
 	}
 	if req.CacheConfig != nil {
 		out.PromptCacheKey = req.CacheConfig.Key
-		out.PromptCacheRetention = openaiCacheRetention(req.CacheConfig)
 		// canonical: CacheConfig.Instructions/Tools/History dropped — OpenAI
 		// caches prefixes automatically; the breakpoint flags have no wire form.
+	}
+	var err error
+	if out.PromptCacheRetention, out.PromptCacheOptions, err = openaiCacheLifetime(req.CacheConfig, rules.CacheLifetime, shortCacheOption); err != nil {
+		return nil, fmt.Errorf("cc serialize_request: %w", err)
 	}
 	// canonical: SessionConfig dropped — it names the session in relay's records and never reaches a provider.
 	// canonical: Extensions keys outside the "openai." prefix dropped — rule 7:

@@ -325,8 +325,22 @@ A session turns no caching on, and its id is never sent as a cache key: set `cac
 Each upstream applies what it can express:
 
 - **Anthropic**: each flag and anchor becomes a `cache_control` breakpoint. A `ttl` over 5 minutes selects the 1-hour tier. Anthropic allows 4 breakpoints; when anchors exceed that, the oldest anchors are dropped. When a place is left, `history` also marks the end of the previous request, right before the last assistant message, so a turn that added many tool results still reads the earlier history from the cache. `key` is ignored.
-- **OpenAI**: caching is automatic, so the flags and anchors are ignored. `key` becomes `prompt_cache_key`; a `ttl` over 10 minutes becomes `prompt_cache_retention: "24h"`, otherwise `"in_memory"`.
+- **OpenAI**: caching is automatic, so the flags and anchors are ignored. `key` becomes `prompt_cache_key`; what a `ttl` becomes depends on the model, as in the table below.
 - **Gemini**: `cache_config` is ignored.
+
+On the host `openai`, or a host at OpenAI's own address, a `ttl` is sent in the setting the model takes. Without a `ttl` neither setting is sent, and a request never has both:
+
+| Model | `ttl` | Sent |
+| --- | --- | --- |
+| GPT-5.6 and later, on Responses | up to 1 hour | `prompt_cache_options.ttl: "30m"` |
+| GPT-5.6 and later, on Responses | over 1 hour | `prompt_cache_options.ttl: "12h"` |
+| GPT-5.6 and later, on Chat Completions | any | `prompt_cache_options.ttl: "30m"` |
+| GPT-5.5 | over 10 minutes | `prompt_cache_retention: "24h"` |
+| GPT-5.5 | up to 10 minutes | nothing |
+| Earlier models | over 10 minutes | `prompt_cache_retention: "24h"` |
+| Earlier models | up to 10 minutes | `prompt_cache_retention: "in_memory"` |
+
+A model of OpenAI's that Relay does not know yet is sent what GPT-5.6 is. Any other host that speaks an OpenAI shape is sent what earlier models are, whatever the model.
 
 Inbound Anthropic `cache_control` markers and inbound OpenAI `prompt_cache_key` / `prompt_cache_retention` are read into `cache_config`. `cache_control` keys inside an OpenAI Chat Completions body are not read, so they are lost on a cross-shape route.
 

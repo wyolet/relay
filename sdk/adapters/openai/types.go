@@ -39,11 +39,18 @@ type FullChatRequest struct {
 	Store                *bool           `json:"store,omitempty"`
 	PromptCacheKey       string          `json:"prompt_cache_key,omitempty"`
 	PromptCacheRetention string          `json:"prompt_cache_retention,omitempty"` // "in_memory" | "24h"
-	ResponseFormat       *ResponseFormat `json:"response_format,omitempty"`
+	// PromptCacheOptions is written only under v1.WireRules.CacheLifetime; never read on parse.
+	PromptCacheOptions *PromptCacheOptions `json:"prompt_cache_options,omitempty"`
+	ResponseFormat     *ResponseFormat     `json:"response_format,omitempty"`
 
 	Tools             []Tool          `json:"tools,omitempty"`
 	ToolChoice        json.RawMessage `json:"tool_choice,omitempty"` // "none" | "auto" | "required" | object
 	ParallelToolCalls *bool           `json:"parallel_tool_calls,omitempty"`
+}
+
+// PromptCacheOptions is how GPT-5.6 and later take a cache lifetime.
+type PromptCacheOptions struct {
+	TTL string `json:"ttl,omitempty"` // "30m", or "12h" on Responses
 }
 
 // ChatMessage is a single message in the conversation (request side).
