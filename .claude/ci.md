@@ -110,8 +110,7 @@ Configuration, set by the repository's owner:
 
 | Name | Kind | Holds |
 |---|---|---|
-| `CI_PLUGIN_REPOSITORY` | variable | the plugin's repository, as `owner/name` |
-| `CI_PLUGIN_KEY` | secret | a read-only deploy key of that repository |
+| `CI_PLUGIN_KEY` | secret | a read-only deploy key of the plugin's repository |
 | `ANTHROPIC_BASE_URL` | variable | relay's Anthropic-shape base URL |
 | `RELAY_API_KEY` | secret | the relay key the reviewers use |
 | `CLAUDE_CODE_OAUTH_TOKEN` | secret, optional | a Claude Code token for the review jobs |
@@ -121,6 +120,8 @@ Configuration, set by the repository's owner:
 | `REVIEW_APP_KEY` | secret | the review app's private key |
 
 A job that misses a setting that isn't optional fails and names it.
+
+The plugin's repository is private and the logs are public, so the workflows take its name from no variable: a step prints its inputs before it can mask them. `scripts/mask-plugin-repository.sh` asks GitHub which repository `CI_PLUGIN_KEY` belongs to, masks the owner and the name, and hands both to the checkout.
 
 ### The two apps
 
