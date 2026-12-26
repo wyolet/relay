@@ -66,8 +66,8 @@ jobs:
       - id: g
         env:
           GH_TOKEN: ${{ github.token }}
-          DEV_FIXER_RELAY_KEY: ${{ secrets.DEV_FIXER_RELAY_KEY != '' }}
-          DEV_FIXER_BASE_URL: ${{ vars.DEV_FIXER_BASE_URL != '' }}
+          HAS_KEY: ${{ secrets.DEV_FIXER_RELAY_KEY != '' }}
+          HAS_BASE_URL: ${{ vars.DEV_FIXER_BASE_URL != '' }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ inputs.run_id }}
         run: |
           R="$GITHUB_REPOSITORY"
@@ -95,9 +95,8 @@ jobs:
             skip "escalated: the failing commit came from a dev-fix PR; $url"
           fi
 
-          for name in DEV_FIXER_RELAY_KEY DEV_FIXER_BASE_URL; do
-            [ "${!name}" = true ] || skip "skipped: $name is not set, so the fixer cannot sign in"
-          done
+          [ "$HAS_KEY" = true ] || skip "skipped: DEV_FIXER_RELAY_KEY is not set, so the fixer cannot sign in"
+          [ "$HAS_BASE_URL" = true ] || skip "skipped: DEV_FIXER_BASE_URL is not set, so the fixer cannot sign in"
           echo "run=true" >> "$GITHUB_OUTPUT"
 
   fix:
@@ -307,7 +306,6 @@ jobs:
           FAILED: ${{ steps.claude.outputs.failed }}
         run: |
           [ "$OUTCOME" = success ] || { echo "${FAILED:-the Claude step did not finish}"; exit 0; }
-          [ -s "$OUT" ] || { echo "no output from claude"; exit 0; }
           jq -c 'select(.type == "system" and .subtype == "init") | {claude_code_version, model, tools, mcp_servers}' "$OUT"
           jq -s -r '[.[] | select(.type == "assistant") | .message.content[]? | select(.type == "text") | .text] | last // "no text"' "$OUT" | head -c 2000; echo
           jq -c 'select(.type == "result") | {subtype, is_error, num_turns, total_cost_usd}' "$OUT" | tee -a "$GITHUB_STEP_SUMMARY"

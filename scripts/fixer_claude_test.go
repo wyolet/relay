@@ -223,6 +223,8 @@ func TestFixerClaudeSignIn(t *testing.T) {
 			for _, limit := range []string{
 				"--setting-sources user", "--tools Bash,Read,Edit", "--strict-mcp-config", "--permission-mode dontAsk",
 				"--max-turns 80", "--max-budget-usd 5", "--model some-model", `"availableModels":["some-model"]`,
+				"--disallowedTools Agent TaskStop WebFetch WebSearch mcp__* Edit(.github/**) Edit(.claude/**) " +
+					"Bash(gh pr merge *) Bash(gh workflow *) Bash(git push *--force*) Bash(git push * -f*) --",
 			} {
 				if !strings.Contains(args, limit) {
 					t.Errorf("arguments %q lack %s", args, limit)
@@ -290,15 +292,15 @@ func addOutputs(values map[string]string, step, output string) {
 
 type stepRun struct{ log, output, summary, sent string }
 
-// runStep runs a script of fix-dev.yml in dir. Its gh finds no branch and no issue, and a pull request
-// only at PR_URL; its curl records the message it is given and fails when CURL_FAILS is set.
+// runStep runs a script of fix-dev.yml in dir. Its gh finds no branch, and a pull request only at
+// PR_URL and an issue only at ISSUE_URL; its curl records the message it is given and fails when CURL_FAILS is set.
 func runStep(t *testing.T, dir, script string, env ...string) stepRun {
 	t.Helper()
 	files := t.TempDir()
 	writeProgram(t, files, "gh", `case "$1 $2" in
 		"api repos/example/repo/git/ref/"*) exit 1 ;;
 		"pr list") [ -z "${PR_URL:-}" ] || { echo "$PR_URL"; exit; }; [[ $* != *length* ]] || echo 0 ;;
-		"issue list") [[ $* != *length* ]] || echo 0 ;;
+		"issue list") [ -z "${ISSUE_URL:-}" ] || { echo "$ISSUE_URL"; exit; }; [[ $* != *length* ]] || echo 0 ;;
 	esac`)
 	writeProgram(t, files, "curl", `[ -z "${CURL_FAILS:-}" ] || { echo "curl: (22) error" >&2; exit 22; }
 		for arg; do [[ $arg != text=* ]] || printf '%s\n' "${arg#text=}" >>"$SENT"; done`)
@@ -332,7 +334,7 @@ func TestFixDevGuardNeedsTheSignIn(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			run := runStep(t, t.TempDir(), fixDevJobs(t)["guard"].Steps[0].Run, "DEV_FIXER_RELAY_KEY="+tc.key, "DEV_FIXER_BASE_URL="+tc.url)
+			run := runStep(t, t.TempDir(), fixDevJobs(t)["guard"].Steps[0].Run, "HAS_KEY="+tc.key, "HAS_BASE_URL="+tc.url)
 			if want := "short=0123456789ab\n" + tc.want; run.output != want {
 				t.Errorf("got %q, want %q", run.output, want)
 			}
@@ -352,6 +354,7 @@ func TestFixDevOutcome(t *testing.T) {
 		{"another step failed", []string{"FIX_RESULT=failure"}, "no PR or issue; the fixer itself failed: see the run"},
 		{"the guard failed", []string{"FIX_RESULT=skipped", "SHORT="}, "no PR or issue; the fixer itself failed: see the run"},
 		{"a fix", []string{"FIX_RESULT=success", "PR_URL=https://example.com/1"}, "fix PR opened: https://example.com/1"},
+		{"an issue", []string{"FIX_RESULT=success", "ISSUE_URL=https://example.com/2"}, "needs-decision issue opened: https://example.com/2"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
