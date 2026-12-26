@@ -89,8 +89,9 @@ func TestLimitTokens_CacheWrites(t *testing.T) {
 		// 12,000 prompt tokens less the 4,000 read from the cache.
 		{adapters.OpenAI, recorded + "chat-cache-write/response.json", 8000},
 		{adapters.OpenAI, recorded + "chat-cache-write/stream.sse", 8000},
-		{adapters.OpenAIResponses, recorded + "responses-cache-write/response.json", 8000},
 		{adapters.OpenAIResponses, recorded + "responses-cache-write/stream.sse", 8000},
+		// 5274 prompt tokens less the 5240 read from the cache.
+		{adapters.OpenAIResponses, recorded + "responses-cache-write/response.json", 34},
 		{adapters.Anthropic, "testdata/anthropic-cache-write-1h.json", 1000},
 	} {
 		t.Run(string(tc.shape)+" "+tc.file, func(t *testing.T) {

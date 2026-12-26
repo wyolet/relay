@@ -2,7 +2,7 @@
   "id": "resp_write",
   "object": "response",
   "created_at": 1783670400,
-  "model": "gpt-5.6-sol",
+  "model": "gpt-6.2-sol",
   "status": "completed",
   "finish_reason": "stop",
   "output": [
@@ -14,16 +14,16 @@
       "content": [
         {
           "type": "output_text",
-          "text": "Twenty days a year."
+          "text": "Amounts above $565 require approval from a second clerk."
         }
       ]
     }
   ],
   "usage": {
-    "cache_creation": 7000,
-    "cache_creation_12h": 4000,
-    "cache_read": 4000,
-    "input": 1000,
-    "output": 100
-  }
+    "cache_creation": 31,
+    "cache_read": 5240,
+    "input": 3,
+    "output": 15
+  },
+  "service_tier": "default"
 }
