@@ -36,7 +36,7 @@ func (c *Client) Generate(ctx context.Context, req *v1.Request) (*Response, erro
 		rep.failed(resp.status, nil)
 		return nil, c.refusal(resp, body)
 	}
-	wire, err := v1.TranslatorFor(c.translator, req).ParseResponse(body)
+	wire, err := resp.reader.ParseResponse(body)
 	if err != nil {
 		rep.failed(resp.status, err)
 		return nil, err
@@ -71,7 +71,7 @@ func (c *Client) GenerateStream(ctx context.Context, req *v1.Request) (*Stream, 
 	return c.wrapStream(&Stream{
 		body:     resp.body,
 		sc:       sc,
-		toCanon:  v1.TranslatorFor(c.translator, req).NewToCanonicalStream(),
+		toCanon:  resp.reader.NewToCanonicalStream(),
 		start:    start,
 		report:   rep,
 		warnings: parseWarnings(resp.warnings),
@@ -123,7 +123,7 @@ func (c *Client) roundTrip(ctx context.Context, req *v1.Request, mode string, re
 			r.Model[0] = c.target.upstream
 		}
 	}
-	body, warnings, err := c.serializeRequest(&r)
+	body, reader, warnings, err := c.serializeRequest(&r)
 	if err != nil {
 		return nil, fmt.Errorf("relay client: serialize request: %w", err)
 	}
@@ -142,6 +142,7 @@ func (c *Client) roundTrip(ctx context.Context, req *v1.Request, mode string, re
 	if err != nil {
 		return nil, err
 	}
+	resp.reader = reader
 	resp.warnings = append(resp.warnings, warnings...)
 	return resp, nil
 }

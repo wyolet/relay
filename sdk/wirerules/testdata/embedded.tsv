@@ -75,8 +75,8 @@ anthropic	https://api.anthropic.com	anthropic	claude-sonnet-4-5	claude-sonnet-4-
 anthropic	https://api.anthropic.com	anthropic	claude-sonnet-4-5-20250929	claude-sonnet-4-5-20250929	anthropic	-	-	anthropic	-	-	anthropic
 anthropic	https://api.anthropic.com	anthropic	claude-sonnet-4-6	claude-sonnet-4-6	anthropic	-	-	anthropic	-	-	anthropic
 anthropic	https://api.anthropic.com	anthropic	claude-sonnet-4-6	claude-sonnet-4-6[1m]	anthropic	-	-	anthropic	-	-	anthropic
-anthropic	https://api.anthropic.com	anthropic	claude-sonnet-5	claude-sonnet-5	anthropic	-	-	anthropic	-	-	anthropic
-anthropic	https://api.anthropic.com	anthropic	claude-sonnet-5	claude-sonnet-5[1m]	anthropic	-	-	anthropic	-	-	anthropic
+anthropic	https://api.anthropic.com	anthropic	claude-sonnet-5	claude-sonnet-5	anthropic	-	-	anthropic.5af71596	-	-	anthropic.5af71596
+anthropic	https://api.anthropic.com	anthropic	claude-sonnet-5	claude-sonnet-5[1m]	anthropic	-	-	anthropic.5af71596	-	-	anthropic.5af71596
 anthropic	https://api.anthropic.com	anthropic	claude-sonnet-5-5	claude-sonnet-5-5	anthropic	-	system_in_place	anthropic.system_in_place	-	system_in_place	anthropic.system_in_place
 anthropic	https://api.anthropic.com	anthropic	claude-sonnet-5-5	claude-sonnet-5-5[1m]	anthropic	-	system_in_place	anthropic.system_in_place	-	system_in_place	anthropic.system_in_place
 google	https://generativelanguage.googleapis.com	google	gemini-2-5-flash-image	gemini-2.5-flash-image	gemini	system_as_user	-	gemini	system_as_user	-	gemini

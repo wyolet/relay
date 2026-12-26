@@ -148,6 +148,60 @@ func TestDirectClient_WireRulesLeaveTheAsyncToolsFormToTheRequest(t *testing.T) 
 	}
 }
 
+// Without relay the client itself declares Claude's wait tool, and leaves its calls out of what it returns and reports.
+func TestDirectClient_ClaudesWaitIsNotInTheAnswer(t *testing.T) {
+	const (
+		reply  = `{"id":"m","type":"message","role":"assistant","content":[{"type":"tool_use","id":"toolu_w","name":"wait","input":{}}],"stop_reason":"tool_use","usage":{"input_tokens":3,"output_tokens":2}}`
+		stream = "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"m\",\"usage\":{\"input_tokens\":3}}}\n\n" +
+			"event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"tool_use\",\"id\":\"toolu_w\",\"name\":\"wait\",\"input\":{}}}\n\n" +
+			"event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{}\"}}\n\n" +
+			"event: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":0}\n\n" +
+			"event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"tool_use\"},\"usage\":{\"output_tokens\":2}}\n\n" +
+			"event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"
+	)
+	req := runningCallRequest()
+	req.Input = req.Input[:2]
+	req.RequestConfig.Translation.AsyncTools = v1.AsyncToolsNative
+	req.Model = v1.ModelRefs{"claude-opus-5"}
+	req.Tools = &v1.ToolsConfig{Definitions: v1.Tools{&v1.FunctionTool{Name: "shell", Parameters: json.RawMessage(`{"type":"object"}`)}}}
+	var body string
+	clientFor := func(reply string) *Client {
+		return Anthropic("https://api.anthropic.com", "sk", WithHTTPClient(&http.Client{Transport: answer{reply, &body}}))
+	}
+
+	resp, err := clientFor(reply).Generate(context.Background(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.FinishReason != v1.FinishReasonWaiting || len(resp.Output) != 0 {
+		t.Errorf("buffered: %s with %v, want waiting with no items", resp.FinishReason, resp.Output)
+	}
+	if !strings.Contains(body, `{"type":"wait_20261101","name":"wait"}`) {
+		t.Errorf("no wait tool in %s", body)
+	}
+
+	s, err := clientFor(stream).GenerateStream(context.Background(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	events := recvAll(t, s)
+	var names []string
+	for _, ev := range events {
+		names = append(names, ev.Type)
+	}
+	if got := strings.Join(names, " "); got != "generation.created generation.completed" {
+		t.Fatalf("events %s", got)
+	}
+	var last v1.GenerationCompletedEvent
+	if err := json.Unmarshal(events[1].Data, &last); err != nil {
+		t.Fatal(err)
+	}
+	if last.FinishReason != v1.FinishReasonWaiting {
+		t.Errorf("streamed: %s, want waiting", last.FinishReason)
+	}
+}
+
 func placeholderRequest(asked v1.AsyncTools) *v1.Request {
 	return &v1.Request{
 		Model:         v1.ModelRefs{"gpt-6-astra"},

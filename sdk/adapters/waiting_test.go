@@ -14,7 +14,7 @@ func whileRunning(tr v1.Translator) v1.Translator {
 	return v1.TranslatorFor(tr, &v1.Request{Input: []v1.Item{
 		&v1.FunctionCall{CallID: "c1", Name: "shell", Arguments: "{}"},
 		&v1.FunctionCallOutput{CallID: "c1", Status: v1.StatusInProgress},
-	}})
+	}}, v1.WireRules{})
 }
 
 const malformedGeminiCall = `{"candidates":[{"content":{"role":"model","parts":[{"text":"x"}]},"finishReason":"MALFORMED_FUNCTION_CALL","index":0}]}`

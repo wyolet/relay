@@ -57,6 +57,8 @@ func TestAsyncToolsNotice_SameOnEveryPath(t *testing.T) {
 		{"native, GPT-6 on Responses", "native", "openai", "gpt-6-astra", adapters.OpenAIResponses, client.OpenAIResponses, "https://api.openai.com", "/openai/responses-text", nil},
 		{"native, GPT-5 on Responses", "native", "openai", "gpt-5.6-sol", adapters.OpenAIResponses, client.OpenAIResponses, "https://api.openai.com", "/openai/responses-text", notice("unsupported_by_model")},
 		{"native, GPT-6 on Chat Completions", "native", "openai", "gpt-6-astra", adapters.OpenAI, client.OpenAI, "https://api.openai.com", "/openai/chat-text", notice("unsupported_by_shape")},
+		{"native, Claude", "native", "anthropic", "claude-opus-5", adapters.Anthropic, client.Anthropic, "https://api.anthropic.com", "/anthropic/text", nil},
+		{"native, older Claude", "native", "anthropic", "claude-haiku-4-5", adapters.Anthropic, client.Anthropic, "https://api.anthropic.com", "/anthropic/text", notice("unsupported_by_model")},
 		{"native, Gemini", "native", "google", "gemini-4-argon", adapters.Gemini, client.Gemini, "https://generativelanguage.googleapis.com", "/gemini/text", notice("unsupported_by_shape")},
 		{"auto, Gemini", "auto", "google", "gemini-4-argon", adapters.Gemini, client.Gemini, "https://generativelanguage.googleapis.com", "/gemini/text", nil},
 	} {

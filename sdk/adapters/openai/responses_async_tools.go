@@ -51,14 +51,7 @@ func responsesOutputWithState(out *v1.FunctionCallOutput) *v1.FunctionCallOutput
 }
 
 func responsesRunningText(out *v1.FunctionCallOutput) string {
-	text := out.CallID + " is still running"
-	if out.RunningSeconds != nil {
-		text = out.CallID + " has been running for " + calltext.Seconds(*out.RunningSeconds) + " and has not finished"
-	}
-	if out.SilentSeconds != nil {
-		text += "; it last printed something " + calltext.Seconds(*out.SilentSeconds) + " ago"
-	}
-	return text + ". This is not its result: leave it running and do not start a second copy. Its result will come as another output of this call."
+	return calltext.StillRunning(out) + ". This is not its result: leave it running and do not start a second copy. Its result will come as another output of this call."
 }
 
 // responsesMarkToolsAsync sets async on the function and custom tools, the ones the caller runs.

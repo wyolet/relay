@@ -65,9 +65,11 @@ type anthropicCanonMsg struct {
 }
 
 type anthropicCanonTool struct {
+	// Type is empty for the caller's own tools.
+	Type         string          `json:"type,omitempty"`
 	Name         string          `json:"name"`
 	Description  string          `json:"description,omitempty"`
-	InputSchema  json.RawMessage `json:"input_schema"`
+	InputSchema  json.RawMessage `json:"input_schema,omitzero"`
 	CacheControl map[string]any  `json:"cache_control,omitempty"`
 	// EagerInputStreaming disables Anthropic's server-side buffering of
 	// input_json_delta. Set on every tool of a streaming request: eager
