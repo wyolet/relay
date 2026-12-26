@@ -1,5 +1,7 @@
 // Package polyfill says which adaptation a request needs for the model and host it is sent to. A polyfill is one adaptation: its named versions, a default, the wire shapes it is written for, and a list of model references that get another version than the default. Relay's server and the SDK client look versions up here, so a call made through relay and one made straight to the upstream send the same bytes.
 //
+// A polyfill can be offered as a choice: a request may then ask for one of its versions by name, see Choose.
+//
 // A lookup only names a version. Applying it is out of scope, and a lookup needs neither a serializer nor a parsed request.
 package polyfill
 
@@ -16,11 +18,16 @@ type Shape string
 
 const (
 	ChatCompletions Shape = "chat_completions"
+	Responses       Shape = "responses"
 	Messages        Shape = "messages"
+	Gemini          Shape = "gemini"
 )
 
 // Version names one form of a polyfill.
 type Version string
+
+// Auto is what a request asks for to follow the list, the same as asking for nothing. No polyfill has a version of this name.
+const Auto Version = "auto"
 
 // Target is what is known of where a request goes. Every field is optional.
 type Target struct {
@@ -36,9 +43,12 @@ type Target struct {
 
 // Polyfill is one adaptation and the list that chooses its version.
 type Polyfill struct {
-	shapes  []Shape
-	def     Version
-	entries []entry
+	name     string
+	shapes   []Shape
+	versions []Version
+	def      Version
+	offered  bool
+	entries  []entry
 }
 
 type definition struct {
@@ -46,7 +56,9 @@ type definition struct {
 	shapes   []Shape
 	versions []Version
 	def      Version
-	list     []listed
+	// offered lets a request ask for a version, see Choose.
+	offered bool
+	list    []listed
 }
 
 // listed gives the targets ref names a version. The model of ref may end in "*".
@@ -62,12 +74,15 @@ type entry struct {
 	version Version
 }
 
-// define parses and checks a polyfill's list. It fails on an entry that does not parse, on a version the polyfill does not have, and on two entries that rank equal and can match the same model.
+// define parses and checks a polyfill's list. It fails on an entry that does not parse, on a version the polyfill does not have, on a version no request could ask for by name, and on two entries that rank equal and can match the same model.
 func define(d definition) (*Polyfill, error) {
 	if !slices.Contains(d.versions, d.def) {
 		return nil, fmt.Errorf("polyfill %s: default %q is not one of its versions %q", d.name, d.def, d.versions)
 	}
-	p := &Polyfill{shapes: d.shapes, def: d.def}
+	if slices.Contains(d.versions, "") || slices.Contains(d.versions, Auto) {
+		return nil, fmt.Errorf("polyfill %s: versions %q: an empty name and %q mean the list's answer", d.name, d.versions, Auto)
+	}
+	p := &Polyfill{name: d.name, shapes: d.shapes, versions: d.versions, def: d.def, offered: d.offered}
 	for _, l := range d.list {
 		if !slices.Contains(d.versions, l.version) {
 			return nil, fmt.Errorf("polyfill %s: entry %q: version %q is not one of %q", d.name, l.ref, l.version, d.versions)
@@ -135,6 +150,23 @@ func (p *Polyfill) Version(shape Shape, t Target) Version {
 		return p.def
 	}
 	return best.version
+}
+
+// Choose returns the version for a request in shape to t that asks for asked. A version the polyfill has wins over the list; Auto or "" follows it, as Version does.
+//
+// It fails when asked names a version and the polyfill is not offered, does not have it, or is not written for shape. The version returned with the error is the one Version gives.
+func (p *Polyfill) Choose(shape Shape, t Target, asked Version) (Version, error) {
+	switch {
+	case asked == "" || asked == Auto:
+		return p.Version(shape, t), nil
+	case !p.offered:
+		return p.Version(shape, t), fmt.Errorf("polyfill %s: a request cannot choose its version, asked for %q", p.name, asked)
+	case !slices.Contains(p.versions, asked):
+		return p.Version(shape, t), fmt.Errorf("polyfill %s: version %q is not one of %q", p.name, asked, p.versions)
+	case !slices.Contains(p.shapes, shape):
+		return p.Version(shape, t), fmt.Errorf("polyfill %s: version %q does not apply to the %q shape", p.name, asked, shape)
+	}
+	return asked, nil
 }
 
 // names is one reading of a target. anyProvider marks the reading by upstream name.
