@@ -31,9 +31,10 @@ concurrency:
 jobs:
   # Decides which jobs a pull request needs. Gating jobs with `if:` rather than
   # workflow-level `paths` keeps every check reporting (skipped counts as
-  # success). Pushes to main and manual runs get every job; the weekly
-  # schedule runs only the security scans, to surface new advisories. Paths not
-  # named below count as Go.
+  # success). A pull request, or a push since the last pass, of documentation
+  # alone needs none (scripts/checks-due.sh). Pushes to main and manual runs get
+  # every job; the weekly schedule runs only the security scans, to surface new
+  # advisories. Paths not named below count as Go.
   # `cluster` picks the self-hosted pools: only when the CI_POOL variable says
   # so, and never for pull requests from forks (or deleted head repos).
   # release/next only ever points at a dev commit whose full run passed, and
@@ -46,22 +47,37 @@ jobs:
       contents: read
       pull-requests: read
     outputs:
+      due: ${{ steps.checks.outputs.due }}
       cluster: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.CI_POOL == 'cluster' }}
       go: ${{ github.event_name == 'push' || github.event_name == 'workflow_dispatch' || steps.filter.outputs.go == 'true' }}
       chart: ${{ github.event_name == 'push' || github.event_name == 'workflow_dispatch' || steps.filter.outputs.chart == 'true' }}
       boot: ${{ github.event_name == 'push' || github.event_name == 'workflow_dispatch' || steps.filter.outputs.boot == 'true' }}
       scan: ${{ github.event_name != 'pull_request' || steps.filter.outputs.go == 'true' || steps.filter.outputs.chart == 'true' }}
     steps:
+      # Depth 2: the pull request's merge commit and its base, for the diff.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        if: github.event_name == 'pull_request'
+        with:
+          fetch-depth: 2
+          sparse-checkout: scripts
+
+      - id: checks
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          due=$(scripts/checks-due.sh)
+          echo "$due" | tee -a "$GITHUB_OUTPUT"
+
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         id: filter
-        if: github.event_name == 'pull_request'
+        if: steps.checks.outputs.due == 'true'
         with:
           predicate-quantifier: some-with-excludes
           filters: |
             go:
               - '**'
               - '!docs/**'
-              - '!**/*.md'
               - '!chart/**'
               - '!versions.env'
             chart:
@@ -414,6 +430,7 @@ jobs:
     if: >-
       !cancelled() && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
       && github.event_name == 'pull_request' && github.event.action != 'closed'
+      && needs.changes.outputs.due == 'true'
       && startsWith(github.head_ref, 'fix/') && github.event.pull_request.head.repo.full_name == github.repository
     permissions:
       contents: read

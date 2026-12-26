@@ -1,6 +1,7 @@
 name: Approval
 
-# New code on an epic takes back the bug-reviewer's approval of what was there.
+# New code on an epic takes back the bug-reviewer's approval of what was there;
+# documentation alone leaves it.
 on:
   pull_request:
     types: [synchronize]
@@ -31,7 +32,21 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: scripts
+
+      - id: approval
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          stands=$(scripts/approval-stands.sh)
+          echo "$stands" | tee -a "$GITHUB_OUTPUT"
+
       - name: Settings
+        if: steps.approval.outputs.stands != 'true'
         env:
           CI_PLUGIN_REPOSITORY: ${{ vars.CI_PLUGIN_REPOSITORY != '' }}
           CI_PLUGIN_KEY: ${{ secrets.CI_PLUGIN_KEY != '' }}
@@ -45,6 +60,7 @@ jobs:
           exit "$missing"
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        if: steps.approval.outputs.stands != 'true'
         with:
           repository: ${{ vars.CI_PLUGIN_REPOSITORY }}
           ssh-key: ${{ secrets.CI_PLUGIN_KEY }}
@@ -52,6 +68,7 @@ jobs:
           persist-credentials: false
 
       - uses: ./.ci-plugin/.github/actions/reset-approval
+        if: steps.approval.outputs.stands != 'true'
         with:
           pr: ${{ github.event.pull_request.number }}
           head: ${{ github.event.pull_request.head.sha }}
