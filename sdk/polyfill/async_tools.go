@@ -47,13 +47,18 @@ var (
 	lineBreak    = regexp.MustCompile(`\r\n|[\n\r\v\f\x{85}\x{2028}\x{2029}]`)
 )
 
-// AsyncToolsFallback returns req with the outputs of running calls in a form every model takes. A call's first output stays its tool result, as a note that the call runs when it is in progress. Every later output becomes a user message with the progress or the final output.
+// AsyncToolsFallback returns req with the outputs of running calls in a form every model takes. A call's first output stays its tool result, as a note that the call runs when it is in progress, and behind words that say so when the call was stopped. Every later output becomes a user message with the progress or the final output.
 //
 // Upstreams take nothing between a call and its result, so within the items that follow a reply the first outputs come first, then the rest in the order it came. Output that holds the marks of these texts is quoted.
 //
-// Each text depends only on the items up to its own, so it stays the same in every later request. Outputs before the first one with a status are left alone, where they are and as they are. req is never modified, and is returned itself when no output has a status.
-func AsyncToolsFallback(req *v1.Request) *v1.Request {
-	return orderHarnessTurns(req, outputItem)
+// shape decides only how a late output's files are given: what its messages cannot carry is named in the text. Each text depends only on shape and the items up to its own, so it stays the same in every later request. Outputs before the first one with a status are left alone, where they are and as they are. req is never modified, and is returned itself when no output has a status.
+func AsyncToolsFallback(req *v1.Request, shape Shape) *v1.Request {
+	return orderHarnessTurns(req, func(out *v1.FunctionCallOutput, call *toolCall, late bool, calls *toolCalls) v1.Item {
+		if late {
+			return lateOutput(out, call, calls, shape)
+		}
+		return directOutput(out, call)
+	})
 }
 
 // DirectOutputsFirst returns req with the first outputs of calls at the start of the harness turn they came in, where AsyncToolsFallback puts them, and nothing else changed. It is for a form whose late outputs are tool results too.
@@ -285,34 +290,72 @@ func (c *toolCalls) running() []string {
 	return ids
 }
 
-func outputItem(out *v1.FunctionCallOutput, call *toolCall, late bool, calls *toolCalls) v1.Item {
+// directOutput returns the tool result that a call's first output becomes.
+func directOutput(out *v1.FunctionCallOutput, call *toolCall) v1.Item {
 	printed, media := calltext.Split(out)
 	text := quoteImitation(printed)
 	switch {
-	case !late && !call.running:
-		// canonical: Status, RunningSeconds and SilentSeconds of a call's only output dropped — the translators write a tool result from its output and, when it failed, say so (v1.FailureAsText).
-		if text == printed {
-			return out
+	case call.running:
+		// canonical: RunningSeconds and SilentSeconds of a call's first output dropped — the note only says that the call runs; how long follows with the progress.
+		text = startedText(call, text)
+	case out.Status == v1.StatusIncomplete:
+		if text == "" && len(media) > 0 {
+			text = "(no text)"
 		}
+		text = endedText(call, out, text)
+	case text == printed:
+		// canonical: Status, RunningSeconds and SilentSeconds of a finished call's only output dropped — the translators write a tool result from its output and, when it failed, say so (v1.FailureAsText).
+		return out
+	default:
 		quoted := *out
 		calltext.Set(&quoted, text, media)
 		return &quoted
-	case !late:
-		// canonical: RunningSeconds and SilentSeconds of a call's first output dropped — the note only says that the call runs; how long follows with the progress.
-		result := &v1.FunctionCallOutput{CallID: out.CallID, CacheConfig: out.CacheConfig}
-		calltext.Set(result, startedText(call, text), media)
-		return result
 	}
-	if text == "" && len(media) > 0 && !call.running {
-		text = "(no text; the output is attached to this message)"
+	result := &v1.FunctionCallOutput{CallID: out.CallID, CacheConfig: out.CacheConfig}
+	calltext.Set(result, text, media)
+	return result
+}
+
+// lateOutput returns the user message that an output after its call's first one becomes.
+func lateOutput(out *v1.FunctionCallOutput, call *toolCall, calls *toolCalls, shape Shape) v1.Item {
+	printed, media := calltext.Split(out)
+	if shape == ChatCompletions {
+		printed, media = nameFilesByURL(printed, media)
 	}
+	text := quoteImitation(printed)
 	var message string
 	if call.running {
 		message = progressText(call, out, text)
 	} else {
+		if text == "" && len(media) > 0 {
+			text = "(no text; the output is attached to this message)"
+		}
 		message = finalText(call, out, text, calls.running())
 	}
 	return &v1.Message{Role: v1.RoleUser, Content: calltext.WithText(message, media), CacheConfig: out.CacheConfig}
+}
+
+// nameFilesByURL moves the files that media gives only by URL into text, for a shape whose file part takes no URL.
+//
+// canonical: FilePart.MediaType of such a file dropped — its URL is all the model can use.
+func nameFilesByURL(text string, media []v1.Part) (string, []v1.Part) {
+	var kept []v1.Part
+	for _, p := range media {
+		file, ok := p.(*v1.FilePart)
+		if !ok || file.FileURL == "" || file.FileData != "" || file.FileID != "" {
+			kept = append(kept, p)
+			continue
+		}
+		name := "a file"
+		if file.Filename != "" {
+			name = fmt.Sprintf("a file, %q,", file.Filename)
+		}
+		if text != "" {
+			text += "\n"
+		}
+		text += "(The output has " + name + " that could not be attached to this message. It is at " + file.FileURL + ".)"
+	}
+	return text, kept
 }
 
 func startedText(call *toolCall, output string) string {
@@ -341,6 +384,17 @@ func progressText(call *toolCall, out *v1.FunctionCallOutput, output string) str
 }
 
 func finalText(call *toolCall, out *v1.FunctionCallOutput, output string, running []string) string {
+	text := fmt.Sprintf("<call_result id=\"%s\">\n%s%s\n</call_result>", call.id, fromTools, endedText(call, out, output))
+	if len(running) > 0 {
+		text += "\n" + stillOut + strings.Join(running, ", ") + "."
+	}
+	return text
+}
+
+// endedText says how call ended and gives its output.
+//
+// canonical: SilentSeconds of a final output dropped — the call has ended, so its silence says nothing.
+func endedText(call *toolCall, out *v1.FunctionCallOutput, output string) string {
 	ended, use := "finished", ", so use it now:"
 	switch out.Status {
 	case v1.StatusFailed:
@@ -354,12 +408,7 @@ func finalText(call *toolCall, out *v1.FunctionCallOutput, output string, runnin
 	if output == "" {
 		output = "(no output)"
 	}
-	// canonical: SilentSeconds of a late final output dropped — the call has ended, so its silence says nothing.
-	text := fmt.Sprintf("<call_result id=\"%s\">\n%s%s %s. %s; nothing more will come for it%s\n%s\n</call_result>", call.id, fromTools, call.label, ended, finalOutput, use, output)
-	if len(running) > 0 {
-		text += "\n" + stillOut + strings.Join(running, ", ") + "."
-	}
-	return text
+	return call.label + " " + ended + ". " + finalOutput + "; nothing more will come for it" + use + "\n" + output
 }
 
 func outputSoFar(output string) string {
