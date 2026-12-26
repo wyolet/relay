@@ -1,7 +1,7 @@
 name: Approval
 
-# New code on an epic takes back the bug-reviewer's approval of what was there;
-# documentation alone leaves it.
+# New code on an epic or a batch takes back the bug-reviewer's approval of what
+# was there; documentation alone leaves it.
 on:
   pull_request:
     types: [synchronize]
@@ -13,7 +13,9 @@ jobs:
   # Joining the group of gate.yml cancels a gate that still runs, so it cannot
   # approve the earlier code after the reset.
   stop-gate:
-    if: startsWith(github.head_ref, 'epic/') && github.event.pull_request.head.repo.full_name == github.repository
+    if: >-
+      (startsWith(github.head_ref, 'epic/') || startsWith(github.head_ref, 'batch/'))
+      && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 10
     concurrency:
@@ -27,7 +29,7 @@ jobs:
   reset:
     needs: stop-gate
     if: >-
-      always() && startsWith(github.head_ref, 'epic/')
+      always() && (startsWith(github.head_ref, 'epic/') || startsWith(github.head_ref, 'batch/'))
       && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 10

@@ -71,7 +71,7 @@ func TestGatePlan(t *testing.T) {
 	t.Parallel()
 	const (
 		everythingOnEpic  = "spec=true\nreviewers=[\"bug-reviewer\",\"test-reviewer\",\"perf-reviewer\",\"cleanup-reviewer\"]\n"
-		everythingOnBatch = "spec=false\nreviewers=[\"test-reviewer\",\"cleanup-reviewer\"]\n"
+		everythingOnBatch = "spec=false\nreviewers=[\"bug-reviewer\",\"test-reviewer\",\"cleanup-reviewer\"]\n"
 		bugReviewerOnly   = "spec=false\nreviewers=[\"bug-reviewer\"]\n"
 		fullTierOnly      = "spec=false\nreviewers=[]\n"
 	)
@@ -90,15 +90,20 @@ func TestGatePlan(t *testing.T) {
 		{"epic leaving draft", "epic/x", nil, nil, everythingOnEpic},
 		{"epic leaving draft again", "epic/x", recordedReviews(t, 0, 1, 2, 3, 4, 5), nil, everythingOnEpic},
 		{"epic recheck after a dismissed bug report", "epic/x", recordedReviews(t, 0, 1, 2, 3, 4), []string{"RECHECK=true"}, bugReviewerOnly},
-		{"epic recheck after an approval", "epic/x", recordedReviews(t, 5), []string{"RECHECK=true"}, bugReviewerOnly},
+		{"epic recheck after an approval", "epic/x", recordedReviews(t, 0, 1, 3, 4, 5), []string{"RECHECK=true"}, bugReviewerOnly},
+		{"epic recheck without the perf report", "epic/x", recordedReviews(t, 0, 1, 2, 4), []string{"RECHECK=true"}, "spec=false\nreviewers=[\"bug-reviewer\",\"perf-reviewer\"]\n"},
+		{"epic recheck after the bug report only", "epic/x", recordedReviews(t, 5), []string{"RECHECK=true"}, "spec=false\nreviewers=[\"bug-reviewer\",\"test-reviewer\",\"perf-reviewer\",\"cleanup-reviewer\"]\n"},
+		{"epic recheck without the bug report", "epic/x", recordedReviews(t, 0, 1, 3, 4), []string{"RECHECK=true"}, "spec=true\nreviewers=[\"bug-reviewer\"]\n"},
 		{"epic recheck without any report", "epic/x", nil, []string{"RECHECK=true"}, everythingOnEpic},
 		{"epic recheck after the spec check only", "epic/x", recordedReviews(t, 0), []string{"RECHECK=true"}, everythingOnEpic},
 		{"epic recheck after a person's report", "epic/x", byPerson, []string{"RECHECK=true"}, everythingOnEpic},
 		{"epic recheck after a report quoting the heading", "epic/x", quoted, []string{"RECHECK=true"}, everythingOnEpic},
 		{"batch leaving draft", "batch/01.02.26", nil, nil, everythingOnBatch},
-		{"batch recheck after both reports", "batch/01.02.26", recordedReviews(t, 1, 4), []string{"RECHECK=true"}, fullTierOnly},
-		{"batch recheck after one report", "batch/01.02.26", recordedReviews(t, 4), []string{"RECHECK=true"}, everythingOnBatch},
-		{"batch recheck without any report", "batch/01.02.26", nil, []string{"RECHECK=true"}, everythingOnBatch},
+		{"batch leaving draft again", "batch/01.02.26", recordedReviews(t, 1, 2, 4), nil, everythingOnBatch},
+		{"batch recheck after a failed full tier", "batch/01.02.26", nil, []string{"RECHECK=true"}, everythingOnBatch},
+		{"batch recheck after every report", "batch/01.02.26", recordedReviews(t, 1, 2, 4), []string{"RECHECK=true"}, bugReviewerOnly},
+		{"batch recheck without the cleanup report", "batch/01.02.26", recordedReviews(t, 2, 4), []string{"RECHECK=true"}, "spec=false\nreviewers=[\"bug-reviewer\",\"cleanup-reviewer\"]\n"},
+		{"batch recheck without the bug report", "batch/01.02.26", recordedReviews(t, 1, 4), []string{"RECHECK=true"}, bugReviewerOnly},
 		{"epic of documentation leaving draft", "epic/x", nil, []string{"DOCS_ONLY=true"}, fullTierOnly},
 		{"batch of documentation leaving draft", "batch/01.02.26", nil, []string{"DOCS_ONLY=true"}, fullTierOnly},
 		{"by hand with inputs", "epic/x", nil, []string{"SPEC=false", `REVIEWERS=["bug-reviewer"]`}, bugReviewerOnly},
