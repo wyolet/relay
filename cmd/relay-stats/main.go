@@ -254,11 +254,18 @@ func printSummary(res usagelog.SummaryResult, by string) {
 	}
 	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
 	defer w.Flush()
-	header := strings.ToUpper(by)
+	header, bySession := strings.ToUpper(by), by == "session_id"
+	if bySession {
+		header = "LANE_ACCOUNT_ID\t" + header
+	}
 	fmt.Fprintf(w, "%s\tREQS\tERRORS\tIN\tOUT\tCACHE_RD\tAVG_MS\tP50\tP95\tP99\n", header)
 	for _, row := range res.Rows {
+		group := short(row.Group[by])
+		if bySession {
+			group = row.Group["lane_account_id"] + "\t" + group
+		}
 		fmt.Fprintf(w, "%s\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%d\n",
-			short(row.Group[by]),
+			group,
 			row.Requests,
 			row.ErrorCount,
 			row.Tokens["input"],

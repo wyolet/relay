@@ -746,7 +746,7 @@ Who may read a request in `/api/usage/events` may read its session. A caller who
 
 ```bash
 curl -H "Authorization: Bearer $RELAY_ADMIN_TOKEN" \
-  "http://localhost:8081/api/sessions?since=7d&model=gpt-4o"
+  "http://localhost:8081/api/sessions?since=7d"
 ```
 
 ```json
@@ -794,7 +794,7 @@ curl -H "Authorization: Bearer $RELAY_ADMIN_TOKEN" \
 
 `tokens` is every token of a session, input, cache reads, cache writes and output. A percentile is always the value of a session. `unpriced_sessions` counts the sessions with a request that has no cost: they are in `cost_nanos` with the cost of their other requests. `cache_hit_share` covers the sessions with prompt tokens and is absent when none has any.
 
-Sessions with 0 `requests` in the list, because every request was refused or only counted tokens, are not in the figures. `sessions` can therefore be lower than the number of rows in the list. For "how many sessions", read it here: the [distinct count](/concepts/usage#distinct-counts) of the usage endpoints includes sessions that only counted tokens.
+Sessions with 0 `requests` in the list, for example because every request was refused, only counted tokens or ended without an answer from the provider, are not in the figures. `sessions` can therefore be lower than the number of rows in the list. For "how many sessions", read it here: the [distinct count](/concepts/usage#distinct-counts) of the usage endpoints includes sessions that only counted tokens.
 
 ### Reading one session
 
@@ -830,7 +830,7 @@ The answer is the row above over everything still kept, whatever the time, and a
 }
 ```
 
-`messages` holds what is new in the turn, in the wire shape `shape` names, as the client sent it. It is compared with the turn `base_request_id` names: the one that got the response `last_message_id` names, else, of the 20 turns before it, the one with the longest common beginning. Without a base, the turn returns every message it was sent with. The system prompt, the tools and the reply the client sent back are left out. `reply` is the answer as canonical items; a call of a tool the provider runs itself is not in it. `GET /api/logs/{request_id}` returns both bodies whole.
+`messages` holds what is new in the turn, in the wire shape `shape` names, as the client sent it. It is compared with the turn `base_request_id` names: the one that got the response `last_message_id` names, else, of the 20 turns before it, the one with the longest common beginning. Without a base, the turn returns every message it was sent with. The system prompt, the tools and the reply the client sent back are left out. `reply` is the answer as canonical items; a call of a tool the provider runs itself, and its result, are not in it. `GET /api/logs/{request_id}` returns both bodies whole.
 
 `content` says whether the messages could be read:
 

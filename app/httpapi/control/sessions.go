@@ -152,8 +152,9 @@ func registerSessions(api huma.API, d Deps, protect huma.Middlewares) {
 			"its pages; without since or from the window is the last hour. A session's " +
 			"numbers are those of its row in the list, so they cover the matching requests " +
 			"only. sessions can be lower than the number of rows in the list: a session " +
-			"listed with 0 requests, because relay refused all of them or they only counted " +
-			"tokens, is not in these figures. unpriced_sessions is the " +
+			"listed with 0 requests, for example because relay refused all of them, they only " +
+			"counted tokens, or they ended without an answer from the provider, is not in " +
+			"these figures. unpriced_sessions is the " +
 			"number of sessions with a request that has no cost: they are in the cost " +
 			"figures with the cost of their other requests, 0 when there are none. " +
 			"Covers what the caller may read in /usage/events.",

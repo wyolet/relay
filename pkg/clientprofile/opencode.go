@@ -38,7 +38,7 @@ func (opencode) AttributionHeaders() []string { return opencodeAttributionHeader
 // SessionKey reads the per-conversation marker — opencodeAttributionHeaders[0], named once so the two uses cannot drift apart.
 func (opencode) SessionKey(h http.Header) string { return h.Get(opencodeAttributionHeaders[0]) }
 
-// Session is the conversation; a subagent runs in a child session, whose requests name the one that started it. OpenCode 2 keys provider caches with x-session-id: a subagent sends its parent's id there and a fork its source's, so the header names the session only for clients before 1.18.34, which send no other.
+// Session is the conversation; a subagent runs in a child session, whose requests name the one that started it. OpenCode 2 keys provider caches with x-session-id: a subagent sends its parent's id there and a fork its source's, so the header names the session only for clients that send no x-opencode-session-id.
 func (p opencode) Session(h http.Header) (id, parentID string) {
 	id = cmp.Or(h.Get("x-opencode-session-id"), p.SessionKey(h))
 	parentID = cmp.Or(h.Get("x-opencode-parent-session-id"), h.Get("x-parent-session-id"))

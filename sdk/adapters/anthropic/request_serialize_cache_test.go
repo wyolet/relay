@@ -186,7 +186,6 @@ func TestSerializeRequest_PreviousInputMarkTakesOnlyAFreePlace(t *testing.T) {
 	}
 }
 
-// The wanted body was recorded before history marked the previous input too.
 func TestSerializeRequest_OneAnchorBesideAllFlagsKeepsItsBody(t *testing.T) {
 	const want = `{"model":"claude-test","system":[{"cache_control":{"type":"ephemeral"},"text":"s","type":"text"}],"messages":[{"role":"user","content":[{"cache_control":{"type":"ephemeral"},"text":"q1","type":"text"}]},{"role":"assistant","content":"a1"},{"role":"user","content":"q2"},{"role":"assistant","content":[{"id":"c1","input":{},"name":"read","type":"tool_use"}]},{"role":"user","content":[{"cache_control":{"type":"ephemeral"},"content":"ok","tool_use_id":"c1","type":"tool_result"}]}],"tools":[{"name":"read","input_schema":{},"cache_control":{"type":"ephemeral"}}],"max_tokens":4096}`
 	req := request(func(r *v1.Request, _ *v1.ModelOpts) {
