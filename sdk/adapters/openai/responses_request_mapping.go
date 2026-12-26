@@ -226,6 +226,7 @@ func canonicalToResponsesRequest(req *v1.Request) (*ResponsesRequest, error) {
 		}
 	}
 
+	// canonical: SessionConfig dropped — it names the session in relay's records and never reaches a provider.
 	rreq := &ResponsesRequest{
 		Model:        model,
 		Instructions: instructions,

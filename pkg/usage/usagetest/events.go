@@ -140,6 +140,26 @@ func runEvents(t *testing.T, r usage.Reader) {
 		}
 		assertEqual(t, "account and via", [2]string{events[0].AccountID, events[0].ViaAccountID}, [2]string{"acct-a", "via-a"})
 	})
+	t.Run("session fields read back", func(t *testing.T) {
+		type fields struct {
+			SessionID, ResponseID, LastMessageID, RequestShape string
+			Seq                                                *int64
+		}
+		for id, want := range map[string]fields{
+			"r01": {SessionID: "sess-a", ResponseID: "resp-1", RequestShape: "canonical", Seq: ptr64(0)},
+			"r02": {SessionID: "sess-a", ResponseID: "resp-2", LastMessageID: "resp-1", RequestShape: "canonical", Seq: ptr64(21)},
+			"r04": {},
+		} {
+			q := Window()
+			q.RequestID = id
+			events, err := r.Events(t.Context(), q)
+			if err != nil || len(events) != 1 {
+				t.Fatalf("Events for %s: %d events, %v", id, len(events), err)
+			}
+			ev := events[0]
+			assertEqual(t, id, fields{ev.SessionID, ev.ResponseID, ev.LastMessageID, ev.RequestShape, ev.Seq}, want)
+		}
+	})
 	t.Run("refusal reads back", func(t *testing.T) {
 		q := Window()
 		q.RequestID = "r11"

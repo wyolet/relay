@@ -124,6 +124,14 @@ type Event struct {
 	CostNanos     *int64           `json:"cost_nanos,omitempty"     doc:"Cost in nano-USD (1 USD = 1e9), computed from the pricing in effect at request time. Absent means unpriced, which is not the same as 0."`
 	CostBreakdown map[string]int64 `json:"cost_breakdown,omitempty" doc:"Cost in nano-USD per meter, such as tokens.input."`
 	Pricing       string           `json:"pricing,omitempty"        doc:"Slug of the pricing sheet that applied."`
+
+	// SessionID, LastMessageID and Seq are the caller's session_config, recorded with payload capture off too.
+	SessionID     string `json:"session_id,omitempty"      doc:"Id of the session the caller named for the request, unique within lane_account_id. Recorded with request capture off too."`
+	ResponseID    string `json:"response_id,omitempty"     doc:"Id of the response the caller received."`
+	LastMessageID string `json:"last_message_id,omitempty" doc:"Id of the response the caller said this request continues from."`
+	Seq           *int64 `json:"seq,omitempty"             doc:"The caller's own number for the request within its session; absent when not sent, which is not the same as 0."`
+	// RequestShape is the wire shape of the request as the client sent it, whichever shape the upstream was sent.
+	RequestShape string `json:"request_shape,omitempty" doc:"Wire shape of the request as the client sent it, such as canonical, openai, openai_responses or anthropic."`
 }
 
 // ErrorKindUpstream is the kind of an event whose provider answered with an error status (Status >= 400), whether relay passed the response through, gave up after trying every key, or was told about the call by a client.

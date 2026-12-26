@@ -44,6 +44,7 @@ func (AnthropicTranslator) SerializeRequestWithRules(req *v1.Request, rules v1.W
 	// which User already fills; arbitrary keys 400.
 	// canonical: Extensions dropped — no Anthropic-owned extension keys exist;
 	// rule 7 has an adapter ignore keys it does not own.
+	// canonical: SessionConfig dropped — it names the session in relay's records and never reaches a provider.
 	// canonical: CacheConfig.Key dropped — Anthropic breakpoints are
 	// deterministic and need no cache-routing key.
 

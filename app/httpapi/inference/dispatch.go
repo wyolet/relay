@@ -104,6 +104,7 @@ func Dispatch(d Deps, w http.ResponseWriter, r *http.Request, in DispatchInput) 
 	}
 	lc := mintLifecycle(ctx, sourceForMode(cls.Mode), cls.ClientIP)
 	lc.RequestedModel = in.ModelName
+	lc.RequestShape = string(in.Inbound)
 	applyObsHeaders(lc, r.Header, d.TrustEventTime)
 	applyProfile(lc, profile, r.Header)
 	// The body itself is retained on lc only once payload capture is decided
@@ -157,6 +158,14 @@ func Dispatch(d Deps, w http.ResponseWriter, r *http.Request, in DispatchInput) 
 		writeAPIError(w, http.StatusUnauthorized, "invalid_request_error", "unauthenticated", "missing relay key")
 		return
 	}
+
+	session, err := sessionConfigOf(in)
+	if err != nil {
+		d.fireUsageFailure(ctx, "translate_request", err.Error())
+		writeAPIError(w, http.StatusBadRequest, "invalid_request_error", "translate_request", err.Error())
+		return
+	}
+	lc.Session = session
 
 	// Fold the X-WR-Upstream-Host header into the model ref as a host pin,
 	// unless the ref already pins one with "@host" (explicit pin wins).
@@ -255,6 +264,25 @@ func Dispatch(d Deps, w http.ResponseWriter, r *http.Request, in DispatchInput) 
 	applyRouteIdentity(lc, route, hops, principal)
 	lc.Translator = upstreamSpec.Translator
 	serveResponse(d, w, r, in, req, canon, hideUsage)
+}
+
+// sessionConfigOf reads session_config from a canonical request, nil when it carries none. No other shape has the field.
+func sessionConfigOf(in DispatchInput) (*v1.SessionConfig, error) {
+	if in.Inbound != adapters.Canonical {
+		return nil, nil
+	}
+	req := in.Request
+	if req == nil {
+		var rej *bodyError
+		if req, rej = parseRequest(in.Body, v1.RequestKeys{}); rej != nil {
+			return nil, nil // the translation refuses the body itself
+		}
+	}
+	raw := req.memberFold("session_config")
+	if raw == nil {
+		return nil, nil
+	}
+	return v1.ParseSessionConfig(raw)
 }
 
 // runPreFlight runs the lifecycle pre-flight phase (the in-flight cap among it) for a request in inbound's shape whose lc is already on ctx. Every path past a true return must end in a Finalize — success and runner failures fire it themselves; pre-runner rejections go through fireUsageFailure — so pre-flight and post-flight stay paired. A shed is the one false return with no Finalize. On false the response is written.

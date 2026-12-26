@@ -83,6 +83,7 @@ var expectedColumns = []string{
 	"relay_key",
 	"pool_id", "account_id",
 	"refusal", "lane_account_id", "via_account_id",
+	"session_id", "response_id", "last_message_id", "seq", "request_shape",
 }
 
 // createTableSQL creates the usage_events table. upstream_* are NULLABLE bigint
@@ -131,7 +132,12 @@ const createTableSQL = `CREATE TABLE IF NOT EXISTS %s (
     account_id               text         NOT NULL DEFAULT '',
     refusal                  text         NOT NULL DEFAULT '',
     lane_account_id          text         NOT NULL DEFAULT '',
-    via_account_id           text         NOT NULL DEFAULT ''
+    via_account_id           text         NOT NULL DEFAULT '',
+    session_id               text         NOT NULL DEFAULT '',
+    response_id              text         NOT NULL DEFAULT '',
+    last_message_id          text         NOT NULL DEFAULT '',
+    seq                      bigint,
+    request_shape            text         NOT NULL DEFAULT ''
 )`
 
 // alterTableSQL upgrades a pre-existing table in place — additive columns
@@ -162,6 +168,12 @@ var alterTableSQL = []string{
 	`ALTER TABLE %s ADD COLUMN IF NOT EXISTS refusal text NOT NULL DEFAULT ''`,
 	`ALTER TABLE %s ADD COLUMN IF NOT EXISTS lane_account_id text NOT NULL DEFAULT ''`,
 	`ALTER TABLE %s ADD COLUMN IF NOT EXISTS via_account_id text NOT NULL DEFAULT ''`,
+	`ALTER TABLE %s ADD COLUMN IF NOT EXISTS session_id text NOT NULL DEFAULT ''`,
+	`ALTER TABLE %s ADD COLUMN IF NOT EXISTS response_id text NOT NULL DEFAULT ''`,
+	`ALTER TABLE %s ADD COLUMN IF NOT EXISTS last_message_id text NOT NULL DEFAULT ''`,
+	// seq is nullable: NULL = not sent, distinct from a sent 0.
+	`ALTER TABLE %s ADD COLUMN IF NOT EXISTS seq bigint`,
+	`ALTER TABLE %s ADD COLUMN IF NOT EXISTS request_shape text NOT NULL DEFAULT ''`,
 }
 
 const createIndexSQL = `
@@ -471,6 +483,11 @@ func (s *Sink) insertBatch(events []usage.Event) error {
 			ev.Refusal,
 			ev.LaneAccountID,
 			ev.ViaAccountID,
+			ev.SessionID,
+			ev.ResponseID,
+			ev.LastMessageID,
+			ev.Seq,
+			ev.RequestShape,
 		})
 	}
 
@@ -508,7 +525,8 @@ func (s *Sink) Events(ctx context.Context, q usage.EventQuery) ([]usage.Event, e
 		        project_id, project, team_id, team,
 		        principal_kind, principal_id, principal,
 		        credential_kind, credential_id, relay_key,
-		        pool_id, account_id, refusal, lane_account_id, via_account_id
+		        pool_id, account_id, refusal, lane_account_id, via_account_id,
+		        session_id, response_id, last_message_id, seq, request_shape
 		 FROM %s%s ORDER BY ts DESC, request_id DESC LIMIT %d`,
 		s.cfg.Table, where, limit,
 	)
@@ -579,6 +597,11 @@ func (s *Sink) Events(ctx context.Context, q usage.EventQuery) ([]usage.Event, e
 			&ev.Refusal,
 			&ev.LaneAccountID,
 			&ev.ViaAccountID,
+			&ev.SessionID,
+			&ev.ResponseID,
+			&ev.LastMessageID,
+			&ev.Seq,
+			&ev.RequestShape,
 		); err != nil {
 			return nil, fmt.Errorf("usage/postgres: scan event: %w", err)
 		}
