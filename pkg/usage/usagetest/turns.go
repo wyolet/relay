@@ -138,3 +138,57 @@ func runSessionTurns(t *testing.T, open Open) {
 		})
 	}
 }
+
+// runEarlierTurns looks for the turns a turn can continue from: those right before it in its session, and those of the account that received a response.
+func runEarlierTurns(t *testing.T, open Open) {
+	answered := func(responseID, principalID string) func(*usage.Event) {
+		return func(ev *usage.Event) { ev.ResponseID, ev.PrincipalID = responseID, principalID }
+	}
+	events := []usage.Event{
+		sessionEvent("acct-1", "chat", "c", at(3), answered("resp-c", "u-1")),
+		sessionEvent("acct-1", "chat", "a", at(1), answered("resp-a", "u-1")),
+		sessionEvent("acct-1", "chat", "b", at(2), answered("resp-same", "u-2")),
+		sessionEvent("acct-1", "chat", "count", at(2), func(ev *usage.Event) { ev.Source = "count" }),
+		sessionEvent("acct-1", "chat", "e", at(4), answered("resp-same", "u-1")),
+		sessionEvent("acct-1", "chat", "d", at(4), answered("", "u-1")),
+		sessionEvent("acct-1", "parent", "p", at(0), answered("resp-same", "u-1")),
+		sessionEvent("acct-1", "", "no-session", at(1), answered("resp-same", "u-1")),
+		sessionEvent("acct-2", "chat", "other", at(1), answered("resp-same", "u-1")),
+	}
+	r := open(t, events)
+	first := events[4] // e, which started together with d
+
+	for _, tc := range []struct {
+		name string
+		n    int
+		q    usage.EventQuery
+		want []string
+	}{
+		{"all", 20, usage.EventQuery{}, []string{"a", "b", "c", "d"}},
+		{"the last two", 2, usage.EventQuery{}, []string{"c", "d"}},
+		{"a reader's own", 2, usage.EventQuery{ScopePrincipalID: []string{"u-2"}}, []string{"b"}},
+	} {
+		got, err := usage.ReadTurnsBefore(t.Context(), r, "acct-1", "chat", tc.q, first, tc.n)
+		if err != nil {
+			t.Fatalf("ReadTurnsBefore: %v", err)
+		}
+		assertEqual(t, "turns before, "+tc.name, requestIDs(got), tc.want)
+	}
+	for _, tc := range []struct {
+		name string
+		ids  []string
+		q    usage.EventQuery
+		want []string
+	}{
+		{"one response", []string{"resp-a"}, usage.EventQuery{}, []string{"a"}},
+		{"several, one of them repeated", []string{"resp-c", "resp-same"}, usage.EventQuery{}, []string{"c", "b", "p"}},
+		{"a reader's own", []string{"resp-same"}, usage.EventQuery{ScopePrincipalID: []string{"u-1"}}, []string{"p"}},
+		{"unknown", []string{"resp-x"}, usage.EventQuery{}, []string{}},
+	} {
+		got, err := usage.ReadTurnsAnswered(t.Context(), r, "acct-1", tc.q, first, tc.ids)
+		if err != nil {
+			t.Fatalf("ReadTurnsAnswered: %v", err)
+		}
+		assertEqual(t, "turns answered, "+tc.name, requestIDs(got), tc.want)
+	}
+}

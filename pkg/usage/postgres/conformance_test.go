@@ -119,7 +119,7 @@ func TestIntegration_ConcurrentSessionWrites(t *testing.T) {
 	}
 }
 
-// While the session index cannot finish, a sink starts, a second one starts beside it, and both store and read records. A build that was cut short is made good by a later sink.
+// While the session indexes cannot finish, a sink starts, a second one starts beside it, and both store and read records. A build that was cut short is made good by a later sink.
 func TestIntegration_SessionIndexBuildHoldsNothingBack(t *testing.T) {
 	dsn := os.Getenv("RELAY_TEST_PG_DSN")
 	if dsn == "" {
@@ -143,7 +143,7 @@ func TestIntegration_SessionIndexBuildHoldsNothingBack(t *testing.T) {
 	}
 	indexState := func() (exists, valid bool) {
 		t.Helper()
-		if err := pool.QueryRow(ctx, "SELECT count(*) > 0, COALESCE(bool_and(indisvalid), false) FROM pg_index WHERE indexrelid = to_regclass($1)", table+"_session_idx").Scan(&exists, &valid); err != nil {
+		if err := pool.QueryRow(ctx, "SELECT count(*) > 0, count(*) FILTER (WHERE indisvalid) = 2 FROM pg_index WHERE indexrelid IN (to_regclass($1), to_regclass($2))", table+"_session_idx", table+"_response_idx").Scan(&exists, &valid); err != nil {
 			t.Fatal(err)
 		}
 		return exists, valid

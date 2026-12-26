@@ -117,8 +117,8 @@ func TestFilterEventsListFiltersMatchTheirOwnField(t *testing.T) {
 			}
 		}
 	}
-	if checked != 23 {
-		t.Errorf("checked %d list filters, want 23: a new filter field needs an Event field of the same name", checked)
+	if checked != 24 {
+		t.Errorf("checked %d list filters, want 24: a new filter field needs an Event field of the same name", checked)
 	}
 }
 

@@ -35,6 +35,7 @@ func Run(t *testing.T, open Open) {
 	t.Run("session groups", func(t *testing.T) { runSessionGroups(t, open) })
 	t.Run("events within one second", func(t *testing.T) { runEventsWithinOneSecond(t, open) })
 	t.Run("session turns", func(t *testing.T) { runSessionTurns(t, open) })
+	t.Run("turns before and turns answered", func(t *testing.T) { runEarlierTurns(t, open) })
 	t.Run("session list", func(t *testing.T) { runSessionList(t, open) })
 	t.Run("session stats", func(t *testing.T) { runSessionStats(t, open) })
 }

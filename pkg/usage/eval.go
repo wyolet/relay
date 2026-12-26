@@ -154,6 +154,9 @@ func matches(ev Event, q EventQuery, cutoff time.Time) bool {
 	if !inList(q.SessionID, ev.SessionID) {
 		return false
 	}
+	if !inList(q.ResponseID, ev.ResponseID) {
+		return false
+	}
 	if q.StatusMin > 0 && ev.Status < q.StatusMin {
 		return false
 	}

@@ -202,6 +202,7 @@ func (s Store) where(q usage.EventQuery, aggregate string) (string, []any) {
 	p.in("error_kind", q.ErrorKind)
 	p.in("refusal", q.Refusal)
 	p.in("session_id", q.SessionID)
+	p.in("response_id", q.ResponseID)
 	p.childrenOf(s.Sessions, q.ParentID)
 	if q.StatusMin > 0 {
 		p.add("status >= " + p.smallInt(q.StatusMin))

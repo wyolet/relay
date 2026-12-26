@@ -8,6 +8,8 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -160,5 +162,61 @@ func TestIntegration_SessionTurns(t *testing.T) {
 	}
 	if code, raw := readers["stranger"](http.MethodGet, path, ""); code != http.StatusNotFound {
 		t.Errorf("stranger: %d: %s", code, raw)
+	}
+}
+
+// A session of five turns with a repeated "yes", a title request in between and a fork, all captured: each message is returned once, and the fork returns what it added.
+func TestIntegration_SessionTurnsReturnOnlyNewMessages(t *testing.T) {
+	t.Parallel()
+	st := newSessionStack(t, "")
+	st.capturePayloads(t)
+	userID := st.seedUser("only-new")
+	_, bearer := st.keyAnswer(t, http.StatusCreated, "/api/keys", `{"metadata":{"name":"only-new"},"spec":{"principal":{"kind":"user","id":"`+userID+`"},"payloadLoggingEnabled":true}}`)
+
+	user := func(text string) string { return `{"type":"message","role":"user","content":"` + text + `"}` }
+	const reply = `{"type":"message","role":"assistant","content":[{"type":"output_text","text":"hi"}]}`
+	sent := 0
+	send := func(session, last string, messages ...string) {
+		t.Helper()
+		st.infer(t, "/v1/generate", `{"model":"test-model","input":[`+strings.Join(messages, ",")+`],"session_config":{"id":"`+session+`","last_message_id":"`+last+`"}}`, map[string]string{"Authorization": "Bearer " + bearer})
+		sent++
+		st.waitForRecords(t, sent)
+	}
+	history := []string{user("plan")}
+	send("chat", "", history...)
+	send("chat", "", user("write a title for: plan"))
+	for _, text := range []string{"yes", "yes", "thanks", "wait"} {
+		history = append(history, reply, user(text))
+		send("chat", "", history...)
+	}
+	records := st.waitForRecords(t, sent)
+	st.payloads.waitFor(t, sent)
+	newest := records[0]
+	send("fork", newest.ResponseID, append(slices.Clone(history), reply, user("another way"))...)
+	st.payloads.waitFor(t, sent)
+
+	read := func(session string) (messages, bases []string) {
+		t.Helper()
+		got := getJSON[struct {
+			Turns []struct {
+				BaseRequestID string `json:"base_request_id"`
+				Messages      []struct{ Content json.RawMessage }
+			}
+		}](t, st.adminDo, "/api/sessions/"+url.PathEscape(newest.LaneAccountID)+"/"+session)
+		for _, turn := range got.Turns {
+			bases = append(bases, turn.BaseRequestID)
+			for _, m := range turn.Messages {
+				messages = append(messages, string(m.Content))
+			}
+		}
+		return messages, bases
+	}
+	messages, _ := read("chat")
+	if want := []string{`"plan"`, `"write a title for: plan"`, `"yes"`, `"yes"`, `"thanks"`, `"wait"`}; !slices.Equal(messages, want) {
+		t.Errorf("messages of the session = %s, want %s", messages, want)
+	}
+	messages, bases := read("fork")
+	if !slices.Equal(messages, []string{`"another way"`}) || !slices.Equal(bases, []string{newest.RequestID}) {
+		t.Errorf("fork: messages %s against %v, want what it added against %s", messages, bases, newest.RequestID)
 	}
 }

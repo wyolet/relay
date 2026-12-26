@@ -39,18 +39,34 @@ CREATE TABLE IF NOT EXISTS %s (
 
 const indexRetryInterval = 10 * time.Minute
 
-// keepIndexing builds the index a session is read by, trying again until it stands. It runs in the background because the build scans the whole table: on a large one it outlasts any startup timeout, and records must be written meanwhile.
+// sessionIndexes maps the name suffixes of the indexes a session and its turns are read by to what they cover.
+var sessionIndexes = []struct{ suffix, covers string }{
+	{"_session_idx", "(lane_account_id, session_id, ts) WHERE session_id <> ''"},
+	{"_response_idx", "(lane_account_id, response_id)"},
+}
+
+// keepIndexing builds the sessionIndexes, trying again until they stand. It runs in the background because the build scans the whole table: on a large one it outlasts any startup timeout, and records must be written meanwhile.
 func (s *Sink) keepIndexing(ctx context.Context) {
 	defer close(s.indexingDone)
 	ticker := time.NewTicker(indexRetryInterval)
 	defer ticker.Stop()
 	for {
-		done, err := s.buildSessionIndex(ctx)
-		if done || ctx.Err() != nil {
-			return
+		standing := 0
+		for _, idx := range sessionIndexes {
+			index := s.cfg.Table + idx.suffix
+			done, err := s.buildIndex(ctx, index, idx.covers)
+			if ctx.Err() != nil {
+				return
+			}
+			if err != nil {
+				s.log.Warn("usage/postgres: build session index", "index", index, "err", err)
+			}
+			if done {
+				standing++
+			}
 		}
-		if err != nil {
-			s.log.Warn("usage/postgres: build session index", "err", err)
+		if standing == len(sessionIndexes) {
+			return
 		}
 		select {
 		case <-ctx.Done():
@@ -60,15 +76,14 @@ func (s *Sink) keepIndexing(ctx context.Context) {
 	}
 }
 
-// buildSessionIndex reports whether the index stands. It builds without blocking writes, and leaves the build to the pod that holds the lock. Under the lock an invalid index is what an interrupted build left.
-func (s *Sink) buildSessionIndex(ctx context.Context) (bool, error) {
+// buildIndex reports whether the index stands. It builds without blocking writes, and leaves the build to the pod that holds the lock. Under the lock an invalid index is what an interrupted build left.
+func (s *Sink) buildIndex(ctx context.Context, index, covers string) (bool, error) {
 	conn, err := s.pool.Acquire(ctx)
 	if err != nil {
 		return false, err
 	}
 	defer conn.Release()
 
-	index := s.cfg.Table + "_session_idx"
 	var locked bool
 	if err := conn.QueryRow(ctx, "SELECT pg_try_advisory_lock(hashtextextended($1, 0))", index).Scan(&locked); err != nil || !locked {
 		return false, err
@@ -91,7 +106,7 @@ func (s *Sink) buildSessionIndex(ctx context.Context) (bool, error) {
 		}
 	}
 	_, err = conn.Exec(ctx, fmt.Sprintf(
-		"CREATE INDEX CONCURRENTLY %s ON %s (lane_account_id, session_id, ts) WHERE session_id <> ''", index, s.cfg.Table))
+		"CREATE INDEX CONCURRENTLY %s ON %s %s", index, s.cfg.Table, covers))
 	return err == nil, err
 }
 

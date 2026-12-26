@@ -191,6 +191,23 @@ func ReadTurns(ctx context.Context, r Reader, accountID, id string, q EventQuery
 	return turns[:limit], true, nil
 }
 
+// ReadTurnsBefore returns the up to n turns of the account's session right before the turn first among those matching q, the oldest first.
+func ReadTurnsBefore(ctx context.Context, r Reader, accountID, id string, q EventQuery, first Event, n int) ([]Event, error) {
+	q.LaneAccountID, q.SessionID, q.NotSource = []string{accountID}, []string{id}, []string{sourceCount}
+	q.CursorTS, q.CursorID, q.OldestFirst, q.Limit = first.Timestamp, first.RequestID, false, n
+	turns, err := r.Events(ctx, q)
+	slices.Reverse(turns)
+	return turns, err
+}
+
+// ReadTurnsAnswered returns the turns of any of the account's sessions matching q that started before the turn last and received one of the responses, the newest first. A response id a provider repeats can bring several.
+func ReadTurnsAnswered(ctx context.Context, r Reader, accountID string, q EventQuery, last Event, responseIDs []string) ([]Event, error) {
+	q.LaneAccountID, q.ResponseID, q.NotSource = []string{accountID}, responseIDs, []string{sourceCount}
+	q.CursorTS, q.CursorID, q.OldestFirst, q.Limit = last.Timestamp, last.RequestID, false, MaxEventLimit
+	turns, err := r.Events(ctx, q)
+	return slices.DeleteFunc(turns, func(ev Event) bool { return ev.SessionID == "" }), err
+}
+
 // Sessions evaluates q over the events of a scan-style backend. events must be everything the store holds: a session's title may come from an event q itself leaves out.
 func Sessions(events []Event, q SessionQuery) ([]Session, error) {
 	matching := matchingSessions(events, q.EventQuery)

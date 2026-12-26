@@ -139,16 +139,16 @@ func TestOldestFirstWithoutASource(t *testing.T) {
 
 // The parents bind where their subquery stands: between the filters before and after it.
 func TestSessionFilterBindings(t *testing.T) {
-	q := usage.EventQuery{SessionID: []string{"s"}, ParentID: []string{"p", "q"}, StatusMin: 200}
+	q := usage.EventQuery{SessionID: []string{"s"}, ResponseID: []string{"r"}, ParentID: []string{"p", "q"}, StatusMin: 200}
 	for _, tc := range []struct {
 		db    Dialect
 		where string
 		args  []any
 	}{
-		{Postgres, ` WHERE session_id = ANY($1) AND (lane_account_id, session_id) IN (SELECT lane_account_id COLLATE "default", session_id COLLATE "default" FROM sessions WHERE parent_id = ANY($2)) AND session_id <> '' AND status >= $3`,
-			[]any{q.SessionID, q.ParentID, int16(200)}},
-		{ClickHouse, " WHERE session_id IN (?) AND (lane_account_id, session_id) IN (SELECT lane_account_id, session_id FROM sessions GROUP BY lane_account_id, session_id HAVING max(parent_id).3 IN (?,?)) AND status >= ?",
-			[]any{"s", "p", "q", uint16(200)}},
+		{Postgres, ` WHERE session_id = ANY($1) AND response_id = ANY($2) AND (lane_account_id, session_id) IN (SELECT lane_account_id COLLATE "default", session_id COLLATE "default" FROM sessions WHERE parent_id = ANY($3)) AND session_id <> '' AND status >= $4`,
+			[]any{q.SessionID, q.ResponseID, q.ParentID, int16(200)}},
+		{ClickHouse, " WHERE session_id IN (?) AND response_id IN (?) AND (lane_account_id, session_id) IN (SELECT lane_account_id, session_id FROM sessions GROUP BY lane_account_id, session_id HAVING max(parent_id).3 IN (?,?)) AND status >= ?",
+			[]any{"s", "r", "p", "q", uint16(200)}},
 	} {
 		where, args := store(tc.db).Events(q)
 		if where != tc.where || !cmp.Equal(tc.args, args) {
