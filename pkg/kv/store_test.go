@@ -40,20 +40,45 @@ func TestIncrExpiredKeyCreatesPersistentCounter(t *testing.T) {
 }
 
 func TestExpireZeroClearsExpiry(t *testing.T) {
-	ctx := context.Background()
-	s := newStore(t)
+	synctest.Test(t, func(t *testing.T) {
+		ctx := context.Background()
+		s := newStore(t)
 
-	if err := s.Set(ctx, "persist", []byte("v"), 50*time.Millisecond); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.Expire(ctx, "persist", 0); err != nil {
-		t.Fatal(err)
-	}
-	time.Sleep(100 * time.Millisecond)
+		if err := s.Set(ctx, "persist", []byte("v"), time.Second); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Expire(ctx, "persist", 0); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(time.Hour)
 
-	if _, err := s.Get(ctx, "persist"); err != nil {
-		t.Fatalf("expected key to persist after Expire(0), got %v", err)
-	}
+		if _, err := s.Get(ctx, "persist"); err != nil {
+			t.Fatalf("expected key to persist after Expire(0), got %v", err)
+		}
+	})
+}
+
+func TestExpireExtendsDeadline(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx := context.Background()
+		s := newStore(t)
+
+		if err := s.Set(ctx, "k", []byte("v"), time.Second); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(time.Second)
+		if err := s.Expire(ctx, "k", time.Hour); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(time.Hour)
+		if _, err := s.Get(ctx, "k"); err != nil {
+			t.Fatalf("an hour after Expire(1h): %v", err)
+		}
+		time.Sleep(time.Millisecond)
+		if _, err := s.Get(ctx, "k"); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("past the new deadline: err = %v, want ErrNotFound", err)
+		}
+	})
 }
 
 // Deadlines on a fake clock: hash fields, ExpireNX and the janitor.
