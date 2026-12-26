@@ -68,7 +68,10 @@ var AsyncToolsSupport = mustDefine(definition{
 })
 
 // nativeAsyncTools are the shapes whose adapter writes the vendor's own form.
-var nativeAsyncTools = []Shape{Responses}
+var nativeAsyncTools = []Shape{Responses, Messages}
+
+// WaitTool is the name of the tool that the native form of Messages declares beside the caller's own. Anthropic fixes the name and refuses two tools that share one.
+const WaitTool = "wait"
 
 // NoNativeReason says why a request that asked for the native form of async tool calls gets the fallback.
 type NoNativeReason string
@@ -80,6 +83,8 @@ const (
 	NoNativeForModel NoNativeReason = "unsupported_by_model"
 	// NoNativeKnown: AsyncToolsSupport has no entry for the model on this host.
 	NoNativeKnown NoNativeReason = "not_known_on_host"
+	// NoNativeToolName: the request defines a tool named WaitTool itself.
+	NoNativeToolName NoNativeReason = "tool_name_taken"
 )
 
 // AsyncToolsForm returns the form that the outputs of running calls get when req is sent in shape to t: AsyncToolsText or AsyncToolsNative. The request's own choice wins over the list AsyncTools; where the native form is not written or not known to work the answer is AsyncToolsText, with the reason when the request asked for native.
@@ -92,7 +97,7 @@ func AsyncToolsForm(shape Shape, t Target, req *v1.Request) (Version, NoNativeRe
 	if form, _ := AsyncTools.Choose(shape, t, Version(asked)); form != AsyncToolsNative && !forced {
 		return AsyncToolsText, ""
 	}
-	reason := noNative(shape, t)
+	reason := noNative(shape, t, req)
 	switch {
 	case reason == "":
 		return AsyncToolsNative, ""
@@ -102,16 +107,26 @@ func AsyncToolsForm(shape Shape, t Target, req *v1.Request) (Version, NoNativeRe
 	return AsyncToolsText, reason
 }
 
-// noNative returns why a request in shape to t cannot get the native form, "" when it can.
-func noNative(shape Shape, t Target) NoNativeReason {
+// noNative returns why req, sent in shape to t, cannot get the native form, "" when it can.
+func noNative(shape Shape, t Target, req *v1.Request) NoNativeReason {
 	if !slices.Contains(nativeAsyncTools, shape) {
 		return NoNativeInShape
 	}
 	switch AsyncToolsSupport.Version(shape, t) {
 	case AsyncToolsOffered:
+		if shape == Messages && definesTool(req, WaitTool) {
+			return NoNativeToolName
+		}
 		return ""
 	case AsyncToolsNotOffered:
 		return NoNativeForModel
 	}
 	return NoNativeKnown
+}
+
+func definesTool(req *v1.Request, name string) bool {
+	return req.Tools != nil && slices.ContainsFunc(req.Tools.Definitions, func(tool v1.Tool) bool {
+		f, ok := tool.(*v1.FunctionTool)
+		return ok && f.Name == name
+	})
 }

@@ -36,7 +36,7 @@ func (c *Client) Generate(ctx context.Context, req *v1.Request) (*Response, erro
 		rep.failed(resp.status, nil)
 		return nil, parseAPIError(c.host(), resp.status, body)
 	}
-	wire, err := v1.TranslatorFor(c.translator, req).ParseResponse(body)
+	wire, err := resp.reader.ParseResponse(body)
 	if err != nil {
 		rep.failed(resp.status, err)
 		return nil, err
@@ -69,7 +69,7 @@ func (c *Client) GenerateStream(ctx context.Context, req *v1.Request) (*Stream, 
 	return c.wrapStream(&Stream{
 		body:    resp.body,
 		sc:      sc,
-		toCanon: v1.TranslatorFor(c.translator, req).NewToCanonicalStream(),
+		toCanon: resp.reader.NewToCanonicalStream(),
 		start:   start,
 		report:  rep,
 	}), nil
@@ -113,7 +113,7 @@ func (c *Client) roundTrip(ctx context.Context, req *v1.Request, mode string, re
 			r.Model[0] = c.target.upstream
 		}
 	}
-	body, err := c.serializeRequest(&r)
+	body, reader, err := c.serializeRequest(&r)
 	if err != nil {
 		return nil, fmt.Errorf("relay client: serialize request: %w", err)
 	}
@@ -128,7 +128,12 @@ func (c *Client) roundTrip(ctx context.Context, req *v1.Request, mode string, re
 		path = c.pathFn(model, mode == v1.OutputModeStream)
 	}
 	rep.requestSent(req, r.Model)
-	return c.transport.roundTrip(ctx, c, path, body)
+	resp, err := c.transport.roundTrip(ctx, c, path, body)
+	if err != nil {
+		return nil, err
+	}
+	resp.reader = reader
+	return resp, nil
 }
 
 // host returns the authority of the client's base URL, used to attribute

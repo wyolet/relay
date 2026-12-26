@@ -396,7 +396,7 @@ func prepareCanonical(ctx context.Context, d Deps, w http.ResponseWriter, in Dis
 	}
 
 	req.Body = wireBody
-	req.Canonical = canonReq
+	req.ReaderFor = bodies.readerFor
 	req.HopBody = bodies.forHops(req.HopBody, req.Hops, rules)
 	return canonReq
 }

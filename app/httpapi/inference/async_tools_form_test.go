@@ -33,16 +33,16 @@ func askingFor(form string) DispatchInput {
 	return DispatchInput{Inbound: adapters.Canonical, Body: []byte(strings.Replace(claudesCallHistory, "FORM", form, 1)), ModelName: "test-model"}
 }
 
-// sentForm says which form a body has: "native" with async on the tool and on the call and three results, "fallback" with one result, two marked user messages and no async.
+// sentForm says which form a body has: "native" with three results and either async on the tool and on the call or Anthropic's wait tool, "fallback" with one result, two marked user messages and no async.
 func sentForm(t *testing.T, body string) string {
 	t.Helper()
 	count := func(s string) int { return strings.Count(body, s) }
 	results := count(`"type":"function_call_output"`) + count(`"role":"tool"`) + count(`"functionResponse":`) + count(`"type":"tool_result"`)
 	marked := count(`call_time id=`) + count(`call_result id=`)
 	switch {
-	case count(`"async":true`) == 2 && results == 3 && marked == 0:
+	case (count(`"async":true`) == 2 || count(`"wait_20261101"`) == 1) && results == 3 && marked == 0:
 		return "native"
-	case count(`"async"`) == 0 && results == 1 && marked == 2:
+	case count(`"async"`) == 0 && count(`"wait_20261101"`) == 0 && results == 1 && marked == 2:
 		return "fallback"
 	}
 	t.Fatalf("body in neither form: %s", body)
@@ -69,12 +69,16 @@ func TestDispatch_AsyncToolsForm(t *testing.T) {
 		{"native, GPT-6 on an unlisted host", "native", "gateway", "gpt-6-astra", adapters.OpenAIResponses, "/openai/responses-text", "fallback", byHost},
 		{"native, GPT-6 on Chat Completions", "native", "openai", "gpt-6-astra", adapters.OpenAI, "/openai/chat-text", "fallback", byShape},
 		{"native, Gemini", "native", "google", "gemini-4-argon", adapters.Gemini, "/gemini/text", "fallback", byShape},
-		{"native, Claude", "native", "anthropic", "claude-opus-5", adapters.Anthropic, "/anthropic/text", "fallback", byShape},
+		{"native, Claude", "native", "anthropic", "claude-opus-5", adapters.Anthropic, "/anthropic/text", "native", ""},
+		{"native, Claude on Google Cloud", "native", "google-vertex", "claude-opus-5", adapters.VertexAnthropic, "/anthropic/text", "native", ""},
+		{"auto, Claude", "auto", "anthropic", "claude-opus-5", adapters.Anthropic, "/anthropic/text", "fallback", ""},
+		{"native, older Claude", "native", "anthropic", "claude-sonnet-4-6", adapters.Anthropic, "/anthropic/text", "fallback", byModel},
+		{"native, Claude on an unlisted host", "native", "gateway", "claude-opus-5", adapters.Anthropic, "/anthropic/text", "fallback", byHost},
 		{"fallback, Gemini", "fallback", "google", "gemini-4-argon", adapters.Gemini, "/gemini/text", "fallback", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			url, last := answeringUpstream(t, "application/json", readReply(t, sdkRepliesDir+tc.reply))
-			d, pr := buildHopsDeps(t, hopFixture{host: tc.host, url: url, adapter: tc.shape, upstreamName: tc.model})
+			d, pr := buildHopsDeps(t, hopFixture{host: tc.host, url: url, adapter: tc.shape, upstreamName: tc.model, backend: map[string]string{"project": "p", "location": "l"}})
 			useSpecs(&d, productionSpecs())
 
 			w := dispatch(d, pr, askingFor(tc.asked))

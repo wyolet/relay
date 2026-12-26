@@ -61,3 +61,15 @@ func Seconds(seconds int) string {
 	}
 	return strings.Join(parts, " ")
 }
+
+// StillRunning says of a running call how long it has run and been silent, as far as out tells, without a full stop.
+func StillRunning(out *v1.FunctionCallOutput) string {
+	text := out.CallID + " is still running"
+	if out.RunningSeconds != nil {
+		text = out.CallID + " has been running for " + Seconds(*out.RunningSeconds) + " and has not finished"
+	}
+	if out.SilentSeconds != nil {
+		text += "; it last printed something " + Seconds(*out.SilentSeconds) + " ago"
+	}
+	return text
+}

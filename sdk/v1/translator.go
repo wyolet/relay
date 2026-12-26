@@ -53,6 +53,11 @@ type WireRulesSerializer interface {
 	SerializeRequestWithRules(req *Request, rules WireRules) ([]byte, error)
 }
 
+// WireRulesReader is an optional companion to WireRulesSerializer for a shape whose response can hold what only the rules put into the request, and the caller must not see. ReaderFor returns the Translator that reads the response to req as SerializeRequestWithRules wrote it under rules: the receiver itself when that reads it already. Like it, the result holds no per-stream state.
+type WireRulesReader interface {
+	ReaderFor(req *Request, rules WireRules) Translator
+}
+
 // RequestAwareStream is an optional companion to Translator for wire shapes whose outbound stream cannot be rendered from the canonical events alone — the shape of an item can depend on how the matching tool was DEFINED on the request. Callers holding the canonical request should prefer it; the seed becomes per-stream closure state, so the Translator value stays stateless.
 type RequestAwareStream interface {
 	NewFromCanonicalStreamFor(req *Request) func(chunk []byte) ([]byte, error)

@@ -14,9 +14,9 @@ func (t AnthropicTranslator) SerializeRequest(req *v1.Request) ([]byte, error) {
 	return t.SerializeRequestWithRules(req, v1.WireRules{})
 }
 
-// SerializeRequestWithRules is SerializeRequest for an upstream model that reads Messages under rules. Only rules.SystemInPlace changes the body; rules.SystemAsUser is the form without it, and the other rules are errors: Messages carries thinking back in its own blocks, and its own form for async tool calls is not written.
+// SerializeRequestWithRules is SerializeRequest for an upstream model that reads Messages under rules. Only rules.SystemInPlace and rules.AsyncToolsNative change the body; rules.SystemAsUser is the form without the first, and the other rules are errors: Messages carries thinking back in its own blocks. The response to a body with rules.AsyncToolsNative is read through ReaderFor.
 func (AnthropicTranslator) SerializeRequestWithRules(req *v1.Request, rules v1.WireRules) ([]byte, error) {
-	if rules.ReasoningField != "" || rules.EmptyReasoning || rules.UserTurnRequired || rules.AsyncToolsNative {
+	if rules.ReasoningField != "" || rules.EmptyReasoning || rules.UserTurnRequired {
 		return nil, fmt.Errorf("anthropic serialize_request: wire rules %+v do not apply to Messages", rules)
 	}
 	if rules.SystemInPlace && rules.SystemAsUser {
@@ -26,6 +26,9 @@ func (AnthropicTranslator) SerializeRequestWithRules(req *v1.Request, rules v1.W
 		return nil, fmt.Errorf("anthropic serialize_request: model is required")
 	}
 	model := req.Model[0]
+	if rules.AsyncToolsNative {
+		req = asyncToolResults(req)
+	}
 
 	out := &anthropicCanonReq{
 		Model: model,
@@ -57,6 +60,9 @@ func (AnthropicTranslator) SerializeRequestWithRules(req *v1.Request, rules v1.W
 	// Tools are task-level (req.Tools), shared across models — not per-model.
 	if tc := req.Tools; tc != nil {
 		allowed := allowedToolNames(tc.Choice)
+		if declaresWaitTool(req, rules) {
+			out.Tools = append(out.Tools, waitTool)
+		}
 		for _, tool := range tc.Definitions {
 			ft, ok := tool.(*v1.FunctionTool)
 			if !ok {
@@ -191,7 +197,7 @@ func (AnthropicTranslator) SerializeRequestWithRules(req *v1.Request, rules v1.W
 	// merges, in order: Instructions, leading system/developer items, then
 	// hoist-flagged items; non-hoisted positional system items ride in msgs.
 	input, hoistedSys := v1.SplitHoistedSystem(req.Input)
-	msgs, sysFromItems, err := canonicalItemsToAnthropic(input, cacheTTL, rules.SystemInPlace)
+	msgs, sysFromItems, err := canonicalItemsToAnthropic(input, cacheTTL, rules)
 	if err != nil {
 		return nil, fmt.Errorf("anthropic serialize_request: %w", err)
 	}

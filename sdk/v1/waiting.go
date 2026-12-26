@@ -6,14 +6,20 @@ import (
 	"fmt"
 )
 
-// TranslatorFor returns tr as it reads the response to req: a turn that ends normally while a call of req runs (RunningCalls) has FinishReasonWaiting in place of FinishReasonStop, in the response, the stream and the Summary. The response alone does not tell that a call runs, so whatever reads its finish reason has to read it through this. It is tr itself when nothing runs, when req is nil, and when the wire is canonical, whose finish reason its writer has worked out.
+// TranslatorFor returns tr as it reads the response to req, serialized under rules. What the rules added to the request is not in the result (WireRulesReader). A turn that ends normally while a call of req runs (RunningCalls) has FinishReasonWaiting in place of FinishReasonStop, in the response, the stream and the Summary. The response alone does not tell that a call runs, so whatever reads its finish reason has to read it through this. It is tr itself when neither applies, when req is nil, and when the wire is canonical, whose finish reason its writer has worked out.
 //
 // Like tr, the result holds no per-stream state. Of tr's optional companions it has SummaryStream and SummaryDecoder only.
-func TranslatorFor(tr Translator, req *Request) Translator {
+func TranslatorFor(tr Translator, req *Request, rules WireRules) Translator {
 	if tr == nil || req == nil {
 		return tr
 	}
-	if _, canonical := tr.(IdentityTranslator); canonical || len(RunningCalls(req.Input)) == 0 {
+	if _, canonical := tr.(IdentityTranslator); canonical {
+		return tr
+	}
+	if r, ok := tr.(WireRulesReader); ok {
+		tr = r.ReaderFor(req, rules)
+	}
+	if len(RunningCalls(req.Input)) == 0 {
 		return tr
 	}
 	return waitingTranslator{tr}

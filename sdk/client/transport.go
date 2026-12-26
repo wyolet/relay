@@ -5,6 +5,8 @@ import (
 	"context"
 	"io"
 	"net/http"
+
+	v1 "github.com/wyolet/relay/sdk/v1"
 )
 
 // transport is how a serialized request reaches the target and how the
@@ -28,6 +30,8 @@ type transport interface {
 type rtResponse struct {
 	status int
 	body   io.ReadCloser
+	// reader reads body: the client's translator as the request needs it.
+	reader v1.Translator
 }
 
 // httpTransport is the default: one HTTP POST per request.

@@ -77,6 +77,11 @@ func (b hopBodies) serialize(rules v1.WireRules) ([]byte, error) {
 	return rs.SerializeRequestWithRules(req, rules)
 }
 
+// readerFor is pipeline.Request.ReaderFor for the bodies of b.
+func (b hopBodies) readerFor(hop *plan.RouteHop, tr v1.Translator) v1.Translator {
+	return v1.TranslatorFor(tr, b.req, b.rules(hop))
+}
+
 // forHops returns next, made to first write the request anew for a hop whose rules differ from first, the rules the request body was written under; next itself when every hop shares them. A hop whose body cannot be written gets the error, never the body of another hop.
 func (b hopBodies) forHops(next pipeline.HopBody, hops []plan.RouteHop, first v1.WireRules) pipeline.HopBody {
 	differs := false

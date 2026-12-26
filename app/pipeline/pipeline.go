@@ -116,8 +116,8 @@ type Request struct {
 	// BodyShape is the wire shape every hop is called with when HopAdapters is nil, handed to HopBody. It also picks each hop's upstream path (Host.Spec.PathFor).
 	BodyShape adapters.Name
 
-	// Canonical is the request Body was translated from, nil when Body is in the caller's own shape. The response to it is read through v1.TranslatorFor. Run sets it to nil together with Body.
-	Canonical *v1.Request
+	// ReaderFor returns the translator that reads the response of hop, given the one of the shape hop was called in: a response can depend on the request and on the form hop was sent it in. Nil when Body is in the caller's own shape. Run sets it to nil together with Body.
+	ReaderFor func(hop *plan.RouteHop, tr v1.Translator) v1.Translator
 
 	ModelName string
 
@@ -389,9 +389,11 @@ func (p *Pipeline) makeResult(req *Request, st *runState, resp *http.Response, c
 		if tp, ok := st.adapter.(TranslatorProvider); ok && req.HopAdapters != nil {
 			req.Lifecycle.Translator = tp.Translator()
 		}
-		req.Lifecycle.Translator = v1.TranslatorFor(req.Lifecycle.Translator, req.Canonical)
+		if req.ReaderFor != nil {
+			req.Lifecycle.Translator = req.ReaderFor(st.cur.hop, req.Lifecycle.Translator)
+		}
 	}
-	req.Canonical = nil
+	req.ReaderFor = nil
 
 	// The first-byte reader stamps the upstream TTFT + response-end marks as
 	// the caller drains the tee. What the tee feeds differs by mode:

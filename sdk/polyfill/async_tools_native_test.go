@@ -55,6 +55,9 @@ func TestAsyncToolsForm(t *testing.T) {
 		{"native on a host without an entry", Responses, at("chatgpt", "gpt-6-astra"), v1.AsyncToolsNative, "fallback", "not_known_on_host"},
 		{"native on Chat Completions", ChatCompletions, gpt6, v1.AsyncToolsNative, "fallback", "unsupported_by_shape"},
 		{"native on Gemini", Gemini, at("google", "gemini-4-argon"), v1.AsyncToolsNative, "fallback", "unsupported_by_shape"},
+		{"native on Claude", Messages, at("anthropic", "claude-opus-5"), v1.AsyncToolsNative, "native", ""},
+		{"native on an older Claude", Messages, at("anthropic", "claude-opus-4-7"), v1.AsyncToolsNative, "fallback", "unsupported_by_model"},
+		{"auto on Claude", Messages, at("anthropic", "claude-opus-5"), v1.AsyncToolsAuto, "fallback", ""},
 		{"native on a shape no list knows", "", gpt6, v1.AsyncToolsNative, "fallback", "unsupported_by_shape"},
 		{"auto on a shape no list knows", "", gpt6, v1.AsyncToolsAuto, "fallback", ""},
 	} {
@@ -67,5 +70,32 @@ func TestAsyncToolsForm(t *testing.T) {
 	}
 	if form, reason := AsyncToolsForm(Responses, gpt6, &v1.Request{}); form != "fallback" || reason != "" {
 		t.Errorf("without a config: form %q, reason %q", form, reason)
+	}
+}
+
+// Anthropic fixes the name of its wait tool, so a caller's tool of that name takes the native form away; OpenAI has no such tool.
+func TestAsyncToolsForm_ToolNamedWait(t *testing.T) {
+	claude, gpt := Target{Host: "anthropic", UpstreamModel: "claude-opus-5"}, Target{Host: "openai", UpstreamModel: "gpt-6-astra"}
+	for _, tc := range []struct {
+		name   string
+		shape  Shape
+		target Target
+		asked  v1.AsyncTools
+		form   Version
+		reason NoNativeReason
+	}{
+		{"native on Claude", Messages, claude, v1.AsyncToolsNative, "fallback", "tool_name_taken"},
+		{"auto on Claude", Messages, claude, v1.AsyncToolsAuto, "fallback", ""},
+		{"native on GPT", Responses, gpt, v1.AsyncToolsNative, "native", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := &v1.Request{
+				RequestConfig: &v1.RequestConfig{Translation: &v1.TranslationConfig{AsyncTools: tc.asked}},
+				Tools:         &v1.ToolsConfig{Definitions: v1.Tools{&v1.FunctionTool{Name: "shell"}, &v1.FunctionTool{Name: "wait"}}},
+			}
+			if form, reason := AsyncToolsForm(tc.shape, tc.target, req); form != tc.form || reason != tc.reason {
+				t.Errorf("form %q, reason %q, want %q, %q", form, reason, tc.form, tc.reason)
+			}
+		})
 	}
 }

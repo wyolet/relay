@@ -61,6 +61,30 @@ func DirectOutputsFirst(req *v1.Request) *v1.Request {
 	return orderHarnessTurns(req, func(out *v1.FunctionCallOutput, _ *toolCall, _ bool, _ *toolCalls) v1.Item { return out })
 }
 
+// OutputsFirst returns req with every output at the start of the harness turn it came in, the first outputs of calls before the later ones, for a form whose upstream takes no message before a result. Nothing else is changed, and req is never modified.
+func OutputsFirst(req *v1.Request) *v1.Request {
+	var calls toolCalls
+	turn := harnessTurns{items: make([]v1.Item, 0, len(req.Input))}
+	for _, it := range req.Input {
+		switch v := it.(type) {
+		case *v1.FunctionCall:
+			calls.add(v.CallID, "")
+			turn.add(v)
+		case *v1.FunctionCallOutput:
+			if _, late := calls.report(v); late {
+				turn.addLate(v)
+			} else {
+				turn.addDirect(v)
+			}
+		default:
+			turn.add(it)
+		}
+	}
+	changed := *req
+	changed.Input = turn.items
+	return &changed
+}
+
 // orderHarnessTurns puts the outputs of req, each as write returns it, in the order AsyncToolsFallback describes.
 func orderHarnessTurns(req *v1.Request, write func(out *v1.FunctionCallOutput, call *toolCall, late bool, calls *toolCalls) v1.Item) *v1.Request {
 	from := slices.IndexFunc(req.Input, func(it v1.Item) bool {
@@ -106,6 +130,8 @@ type harnessTurns struct {
 	open bool
 	// next is where the open turn's next direct output goes.
 	next int
+	// late is how many outputs addLate put after the direct ones.
+	late int
 }
 
 func (t *harnessTurns) add(it v1.Item) {
@@ -130,6 +156,13 @@ func (t *harnessTurns) addDirect(it v1.Item) {
 	t.next++
 }
 
+// addLate adds an output that is not the first of its call after the direct outputs and before everything else.
+func (t *harnessTurns) addLate(it v1.Item) {
+	t.start()
+	t.items = slices.Insert(t.items, t.next+t.late, it)
+	t.late++
+}
+
 // addDirectInPlace adds a direct output that is not moved. Later ones go after it when nothing else came before it.
 func (t *harnessTurns) addDirectInPlace(it v1.Item) {
 	t.start()
@@ -141,7 +174,7 @@ func (t *harnessTurns) addDirectInPlace(it v1.Item) {
 
 func (t *harnessTurns) start() {
 	if !t.open {
-		t.open, t.next = true, len(t.items)
+		t.open, t.next, t.late = true, len(t.items), 0
 	}
 }
 
