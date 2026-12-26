@@ -10,13 +10,15 @@ import (
 // MaxSessionIDBytes is the longest SessionConfig.ID and ParentID relay accepts.
 const MaxSessionIDBytes = 256
 
+// MaxLastMessageIDBytes is the longest SessionConfig.LastMessageID relay keeps.
+const MaxLastMessageIDBytes = 1024
+
 // Further limits of SessionConfig, in bytes of the decoded strings.
 const (
 	maxSessionTitleBytes         = 512
 	maxSessionMetadataKeys       = 16
 	maxSessionMetadataKeyBytes   = 64
 	maxSessionMetadataValueBytes = 256
-	maxLastMessageIDBytes        = 1024
 )
 
 // SessionConfig names the session of the caller's that a request belongs to. Relay records it and never sends it to a provider; it changes nothing about how the request is routed, cached or answered.
@@ -92,7 +94,7 @@ func ParseSessionConfig(data []byte) (*SessionConfig, error) {
 				maxSessionMetadataKeys, maxSessionMetadataKeyBytes, maxSessionMetadataValueBytes)
 		}
 	}
-	if id, ok := boundedString(wire.LastMessageID, 1, maxLastMessageIDBytes); ok {
+	if id, ok := boundedString(wire.LastMessageID, 1, MaxLastMessageIDBytes); ok {
 		c.LastMessageID = id
 	}
 	var seq *int64

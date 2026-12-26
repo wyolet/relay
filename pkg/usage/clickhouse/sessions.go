@@ -197,8 +197,8 @@ func (s *Sink) EraseSessions(ctx context.Context, e usage.SessionErase) (int64, 
 	if err != nil {
 		return 0, err
 	}
-	where, args := chQuery.Events(q)
-	reached := " FROM " + chTable + where + " AND lane_account_id != '' AND session_id != ''"
+	where, _, args := chQuery.SessionEvents(q)
+	reached := " FROM " + chTable + where
 	at := usage.SessionField{At: e.At}.AtNanos()
 
 	var cleared uint64

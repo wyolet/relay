@@ -79,13 +79,13 @@ func registerLogsErase(api huma.API, d Deps, protect huma.Middlewares) {
 		// A failed erase may have done all, some or nothing, so only the other's number is stated.
 		counts := map[string]int64{}
 		var erased []string
-		if eraseUnsupported(bodiesErr) {
+		if eraseOutcomeKnown(bodiesErr) {
 			counts["requests"] = int64(requests)
 			if requests > 0 {
 				erased = append(erased, fmt.Sprintf("the bodies of %d requests", requests))
 			}
 		}
-		if eraseUnsupported(titlesErr) {
+		if eraseOutcomeKnown(titlesErr) {
 			counts["sessions"] = sessions
 			if sessions > 0 {
 				erased = append(erased, fmt.Sprintf("the title and metadata of %d sessions", sessions))
@@ -102,7 +102,7 @@ func registerLogsErase(api huma.API, d Deps, protect huma.Middlewares) {
 		if len(erased) > 0 {
 			msg += "; erased " + strings.Join(erased, " and ")
 		}
-		if !eraseUnsupported(titlesErr) || !eraseUnsupported(bodiesErr) {
+		if !eraseOutcomeKnown(titlesErr) || !eraseOutcomeKnown(bodiesErr) {
 			// Some of it may already be gone, so the attempt is recorded.
 			audit.Record(ctx, "logs.erase", res, audit.StatusError)
 			return nil, huma.Error500InternalServerError(msg)
@@ -143,8 +143,8 @@ func joinErrors(sep string, errs ...error) string {
 	return strings.Join(msgs, sep)
 }
 
-// eraseUnsupported reports whether err is nothing worse than a backend that cannot erase.
-func eraseUnsupported(err error) bool {
+// eraseOutcomeKnown reports whether an erase that ended with err is known to have erased all it reached or, on a backend that cannot erase, nothing.
+func eraseOutcomeKnown(err error) bool {
 	return err == nil || errors.Is(err, payloadlog.ErrEraseUnsupported) || errors.Is(err, usagelog.ErrSessionEraseUnsupported)
 }
 

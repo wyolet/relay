@@ -312,7 +312,7 @@ func (s *Sink) EraseSessions(ctx context.Context, e usage.SessionErase) (int64, 
 	if err != nil {
 		return 0, err
 	}
-	where, args := s.query().Events(q)
+	where, _, args := s.query().SessionEvents(q)
 	args = append(args, usage.SessionField{At: e.At}.AtNanos())
 	at := fmt.Sprintf("$%d::bigint", len(args))
 	sessions := sessionsTable(s.cfg.Table)
@@ -320,7 +320,7 @@ func (s *Sink) EraseSessions(ctx context.Context, e usage.SessionErase) (int64, 
 	sql := `
 WITH reached AS (
     SELECT lane_account_id COLLATE "C" AS lane_account_id, session_id COLLATE "C" AS session_id, max(ts) AS last_seen
-    FROM ` + s.cfg.Table + where + ` AND lane_account_id <> '' AND session_id <> ''
+    FROM ` + s.cfg.Table + where + `
     GROUP BY 1, 2
 ), cleared AS (` + fmt.Sprintf(insertSessionsSQL, sessions) + `
     SELECT lane_account_id, session_id, last_seen, '', ` + at + `, '', '', ` + at + `, '', '', 0, '' FROM reached

@@ -57,7 +57,7 @@ func aggregated(q usage.EventQuery, groupBy string) string {
 // SessionEvents selects the events of the sessions q finds, and counted those of them the numbers cover, as usage.Sessions picks both.
 func (s Store) SessionEvents(q usage.EventQuery) (where, counted string, args []any) {
 	where, args = s.where(q, inSession)
-	return where, "(" + aggregated(q, "session_id") + " AND source != 'count')", args
+	return where, "(" + aggregated(q, "session_id") + " AND source != '" + usage.SourceCount + "')", args
 }
 
 type predicate struct {

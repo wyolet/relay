@@ -6,6 +6,7 @@ import (
 	"time"
 
 	sdkusage "github.com/wyolet/relay/sdk/usage"
+	v1 "github.com/wyolet/relay/sdk/v1"
 )
 
 // Event is the canonical per-request usage record: attribution, token
@@ -140,8 +141,8 @@ type Event struct {
 	SessionMetadata map[string]string `json:"session_metadata,omitzero"   hidden:"true"`
 }
 
-// sourceCount is the Source of a request that only counted tokens.
-const sourceCount = "count"
+// SourceCount is the Source of a request that only counted tokens.
+const SourceCount = "count"
 
 // ErrorKindUpstream is the kind of an event whose provider answered with an error status (Status >= 400), whether relay passed the response through, gave up after trying every key, or was told about the call by a client.
 const ErrorKindUpstream = "upstream_error"
@@ -167,12 +168,9 @@ func (e *Event) SetDeliveryFailure(status int, kind, message string) {
 	e.Status, e.ErrorKind, e.ErrorMessage = status, kind, message
 }
 
-// maxResponseIDBytes is the longest last_message_id a request can name, so a longer response id could never be continued from.
-const maxResponseIDBytes = 1024
-
-// SetResponseID sets the id of the response the caller received. An id over 1024 bytes or with a NUL character, which not every usage store can hold, counts as none.
+// SetResponseID sets the id of the response the caller received. An id longer than a last_message_id can be, which no request could continue from, or with a NUL character, which not every usage store can hold, counts as none.
 func (e *Event) SetResponseID(id string) {
-	if len(id) > maxResponseIDBytes || strings.ContainsRune(id, 0) {
+	if len(id) > v1.MaxLastMessageIDBytes || strings.ContainsRune(id, 0) {
 		id = ""
 	}
 	e.ResponseID = id

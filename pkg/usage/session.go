@@ -120,20 +120,19 @@ type SessionEntry struct {
 
 // SessionEntries merges what events say about their sessions into one entry per session, ordered by account and id. An event without an account is in no session.
 func SessionEntries(events []Event) []SessionEntry {
-	type key struct{ account, id string }
-	index := map[key]int{}
+	index := map[GroupKey]int{}
 	var entries []SessionEntry
 	for i := range events {
 		ev := &events[i]
-		if ev.SessionID == "" || ev.LaneAccountID == "" {
+		key, ok := groupOf(*ev, sessionDim)
+		if !ok {
 			continue
 		}
-		k := key{ev.LaneAccountID, ev.SessionID}
-		at, ok := index[k]
+		at, ok := index[key]
 		if !ok {
 			at = len(entries)
-			index[k] = at
-			entries = append(entries, SessionEntry{AccountID: k.account, ID: k.id})
+			index[key] = at
+			entries = append(entries, SessionEntry{AccountID: key.Account, ID: key.Value})
 		}
 		e := &entries[at]
 		if ev.Timestamp.After(e.LastSeen) {
@@ -182,7 +181,7 @@ func TurnLimit(limit int) int {
 // ReadTurns returns a page of the account's session: its requests matching q by start time, the oldest first, failed and refused ones included and token-counting ones left out. q.Limit caps it as TurnLimit says, q's event cursor names the last turn of the page before, and more tells whether turns are left after the page.
 func ReadTurns(ctx context.Context, r Reader, accountID, id string, q EventQuery) (turns []Event, more bool, err error) {
 	limit := TurnLimit(q.Limit)
-	q.LaneAccountID, q.SessionID, q.NotSource = []string{accountID}, []string{id}, []string{sourceCount}
+	q.LaneAccountID, q.SessionID, q.NotSource = []string{accountID}, []string{id}, []string{SourceCount}
 	q.OldestFirst, q.Limit = true, limit+1
 	turns, err = r.Events(ctx, q)
 	if err != nil || len(turns) <= limit {
@@ -193,7 +192,7 @@ func ReadTurns(ctx context.Context, r Reader, accountID, id string, q EventQuery
 
 // ReadTurnsBefore returns the up to n turns of the account's session right before the turn first among those matching q, the oldest first.
 func ReadTurnsBefore(ctx context.Context, r Reader, accountID, id string, q EventQuery, first Event, n int) ([]Event, error) {
-	q.LaneAccountID, q.SessionID, q.NotSource = []string{accountID}, []string{id}, []string{sourceCount}
+	q.LaneAccountID, q.SessionID, q.NotSource = []string{accountID}, []string{id}, []string{SourceCount}
 	q.CursorTS, q.CursorID, q.OldestFirst, q.Limit = first.Timestamp, first.RequestID, false, n
 	turns, err := r.Events(ctx, q)
 	slices.Reverse(turns)
@@ -202,7 +201,7 @@ func ReadTurnsBefore(ctx context.Context, r Reader, accountID, id string, q Even
 
 // ReadTurnsAnswered returns the turns of any of the account's sessions matching q that started before the turn last and received one of the responses, the newest first. A response id a provider repeats can bring several.
 func ReadTurnsAnswered(ctx context.Context, r Reader, accountID string, q EventQuery, last Event, responseIDs []string) ([]Event, error) {
-	q.LaneAccountID, q.ResponseID, q.NotSource = []string{accountID}, responseIDs, []string{sourceCount}
+	q.LaneAccountID, q.ResponseID, q.NotSource = []string{accountID}, responseIDs, []string{SourceCount}
 	q.CursorTS, q.CursorID, q.OldestFirst, q.Limit = last.Timestamp, last.RequestID, false, MaxEventLimit
 	turns, err := r.Events(ctx, q)
 	return slices.DeleteFunc(turns, func(ev Event) bool { return ev.SessionID == "" }), err
@@ -254,7 +253,7 @@ func sessionOf(events []Event, refusals bool) Session {
 		if ev.Timestamp.After(s.LastSeen) {
 			s.LastSeen = ev.Timestamp
 		}
-		if !ev.Aggregated(refusals) || ev.Source == sourceCount {
+		if !ev.Aggregated(refusals) || ev.Source == SourceCount {
 			continue
 		}
 		s.Requests++

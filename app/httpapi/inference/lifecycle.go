@@ -17,6 +17,7 @@ import (
 	"github.com/wyolet/relay/pkg/lifecycle"
 	"github.com/wyolet/relay/pkg/reqid"
 	"github.com/wyolet/relay/pkg/slug"
+	"github.com/wyolet/relay/pkg/usage"
 	v1 "github.com/wyolet/relay/sdk/v1"
 )
 
@@ -195,7 +196,7 @@ func storableSessionID(id string) bool {
 }
 
 // sourceCount labels count-tokens requests, which run the generation pipeline against the counting endpoint, so observers can tell them from generations.
-const sourceCount = "count"
+const sourceCount = usage.SourceCount
 
 // sourceForMode maps a request mode to its runner-source label.
 func sourceForMode(m Mode) string {

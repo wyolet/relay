@@ -40,19 +40,13 @@ func RefuseSessionErase(events []Event, e SessionErase) error {
 	if err != nil {
 		return err
 	}
-	type key struct{ account, id string }
-	reached := map[key]bool{}
-	for _, ev := range FilterEvents(events, q) {
-		if ev.LaneAccountID != "" && ev.SessionID != "" {
-			reached[key{ev.LaneAccountID, ev.SessionID}] = true
-		}
-	}
-	left := map[key]bool{}
+	reached := matchingSessions(events, q)
+	left := map[GroupKey]bool{}
 	for _, ev := range events {
-		k := key{ev.LaneAccountID, ev.SessionID}
+		key, _ := groupOf(ev, sessionDim)
 		titled := ev.SessionTitle != nil && *ev.SessionTitle != ""
-		if reached[k] && (titled || len(ev.SessionMetadata) > 0) {
-			left[k] = true
+		if len(reached[key]) > 0 && (titled || len(ev.SessionMetadata) > 0) {
+			left[key] = true
 		}
 	}
 	if len(left) == 0 {
