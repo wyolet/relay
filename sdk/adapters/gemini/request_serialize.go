@@ -25,6 +25,7 @@ func (t GeminiTranslator) SerializeRequest(req *v1.Request) ([]byte, error) {
 	// canonical: RequestConfig dropped — it tells the translating side what to do, not the model.
 	// canonical: Extensions dropped — no Gemini-owned extension keys exist;
 	// rule 7 has an adapter ignore keys it does not own.
+	// canonical: SessionConfig dropped — it names the session in relay's records and never reaches a provider.
 	// canonical: CacheConfig dropped — Gemini caches implicitly; it has no
 	// breakpoint, key, or retention knob on generateContent.
 

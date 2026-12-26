@@ -107,7 +107,7 @@ func (r waitToolReader) DecodeSummary(body []byte) (v1.Summary, error) {
 	if err != nil {
 		return r.AnthropicTranslator.DecodeSummary(body)
 	}
-	return v1.Summary{Tokens: resp.Usage, FinishReason: resp.FinishReason, ServiceTier: resp.ServiceTier}, nil
+	return v1.Summary{Tokens: resp.Usage, FinishReason: resp.FinishReason, ServiceTier: resp.ServiceTier, ResponseID: resp.ID}, nil
 }
 
 // callsSeen are the tool calls of one response.

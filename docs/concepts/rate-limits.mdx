@@ -41,6 +41,8 @@ A rate limit is owned by the system, a team, a project, a user, or (for the cata
 | `tokens.server_tool_use_input` | Input tokens of server-side tool use. |
 | `tokens.server_tool_use_output` | Output tokens of server-side tool use. |
 
+Tokens written to a prompt cache count toward `tokens` and `tokens.input` when the provider counts them inside its input, as OpenAI does. Anthropic reports them beside its input, so for its models they count only toward `tokens.cache_creation`.
+
 Token counts come from the provider's response. Relay does not tokenize requests itself. Spend in dollars is capped by [budgets](/concepts/budgets), not by a meter.
 
 ### Strategies

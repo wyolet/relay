@@ -5,5 +5,6 @@
     "reasoning": 128
   },
   "finish_reason": "stop",
-  "service_tier": ""
+  "service_tier": "",
+  "response_id": "resp_reason1"
 }

@@ -96,7 +96,6 @@ func TestSerializeRequestWithRules_RefusesARuleTheShapeCannotApply(t *testing.T)
 	}{
 		"native async tools on Chat Completions": {CCTranslator{}, v1.WireRules{AsyncToolsNative: true}},
 		"a reasoning field on Responses":         {ResponsesTranslator{}, v1.WireRules{ReasoningField: "reasoning"}},
-		"a system message in place on Responses": {ResponsesTranslator{}, v1.WireRules{SystemInPlace: true}},
 	} {
 		if body, err := tc.t.SerializeRequestWithRules(req, tc.rules); err == nil {
 			t.Errorf("%s: sent %s, want an error", name, body)

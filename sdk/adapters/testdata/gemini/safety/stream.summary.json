@@ -4,5 +4,6 @@
     "output": 5
   },
   "finish_reason": "content_filter",
-  "service_tier": ""
+  "service_tier": "",
+  "response_id": ""
 }

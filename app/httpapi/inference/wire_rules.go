@@ -36,6 +36,12 @@ func asyncToolsForm(specs *adapter.Registry, hop *plan.RouteHop, req *v1.Request
 	return polyfill.AsyncToolsForm(hopShape(specs, hop), hopTarget(hop), req)
 }
 
+// waitToolAdded reports whether req, a canonical request, was sent to hop with a wait tool declared beside the caller's own.
+func waitToolAdded(specs *adapter.Registry, hop *plan.RouteHop, req *v1.Request) bool {
+	form, _ := asyncToolsForm(specs, hop, req)
+	return form == polyfill.AsyncToolsNative && polyfill.DeclaresWaitTool(hopShape(specs, hop), req)
+}
+
 // hopShape is the wire shape hop is called in; empty when its spec names none.
 func hopShape(specs *adapter.Registry, hop *plan.RouteHop) polyfill.Shape {
 	if s := specs.Spec(hop.Binding.Spec.Adapter); s != nil {

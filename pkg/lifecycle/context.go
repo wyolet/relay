@@ -50,6 +50,12 @@ type Context struct {
 	// (ModelID). Set at the inference entry.
 	RequestedModel string
 
+	// RequestShape is the wire shape the client sent the request in, whichever shape the upstream is sent. Set at the inference entry.
+	RequestShape string
+
+	// Session is the request's session_config, else the session its client's headers name, nil when neither names one. Set at the inference entry, before routing, so a refused request keeps it.
+	Session *v1.SessionConfig
+
 	// Attempts is the number of upstream tries the pipeline made (1 when
 	// the first key succeeded; >1 on failover). Pipeline-only; stays 0 in
 	// proxy mode, which is single-shot by design.
@@ -181,6 +187,9 @@ type Context struct {
 	responseSummary    v1.Summary
 	responseSummarySet bool
 
+	// ClientResponseID is the response id the client received, empty for none. Nil when the client received the whole of the upstream's own bytes, whose Summary has the id. The handler sets it, before it closes the body, for a response relay translated, where relay may have made the id up, and for one the client left early.
+	ClientResponseID *string
+
 	// ResponseStatus is the upstream HTTP status the runner stamps at
 	// post-flight, so an observer that runs when the post-flight Hook fan-out
 	// is skipped (a streamed request pre-fills the collected set) can still
@@ -283,6 +292,13 @@ func (c *Context) StreamSummary() (v1.Summary, bool) {
 		return v1.Summary{}, false
 	}
 	return c.streamSummary, c.streamSummarySet
+}
+
+// SetClientResponseID records the response id the client received. Nil-safe.
+func (c *Context) SetClientResponseID(id string) {
+	if c != nil {
+		c.ClientResponseID = &id
+	}
 }
 
 // ResponseSummary returns the buffered response's Summary, and whether one was recorded. Nil-safe.

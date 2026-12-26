@@ -44,6 +44,18 @@ func (f *filteringUsageReader) Facet(context.Context, usagelog.FacetQuery) ([]us
 	return nil, nil
 }
 
+func (f *filteringUsageReader) Sessions(context.Context, usagelog.SessionQuery) ([]usagelog.Session, error) {
+	return nil, nil
+}
+
+func (f *filteringUsageReader) SessionStats(context.Context, usagelog.EventQuery) (usagelog.SessionStats, error) {
+	return usagelog.SessionStats{}, nil
+}
+
+func (f *filteringUsageReader) EraseSessions(context.Context, usagelog.SessionErase) (int64, error) {
+	return 0, nil
+}
+
 func newCompareHarness(t *testing.T, authzr authz.Authorizer, reader usagelog.Reader) http.Handler {
 	t.Helper()
 	r, api := testAPI(t, scopeActors)

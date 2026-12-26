@@ -76,11 +76,12 @@ func TestReadBodyCapped(t *testing.T) {
 		name     string
 		body     string
 		encoding string
-		max      int
+		max      int64
 		want     string
+		cut      bool
 	}{
 		{name: "short body", body: "rejected", max: 64, want: "rejected"},
-		{name: "cut at the cap", body: "0123456789", max: 4, want: "0123"},
+		{name: "cut at the cap", body: "0123456789", max: 4, want: "0123", cut: true},
 		{name: "empty body", max: 64},
 		{name: "gzip is decoded", body: zipped.String(), encoding: "GZIP", max: 64, want: "decoded error"},
 	} {
@@ -89,22 +90,24 @@ func TestReadBodyCapped(t *testing.T) {
 		if tc.encoding != "" {
 			resp.Header.Set("Content-Encoding", tc.encoding)
 		}
-		got := readBodyCapped(resp, tc.max)
-		if string(got) != tc.want || (tc.want == "") != (got == nil) {
-			t.Errorf("%s: read %q, want %q", tc.name, got, tc.want)
+		got, cut := readBodyCapped(resp, tc.max)
+		if string(got) != tc.want || (tc.want == "") != (got == nil) || cut != tc.cut {
+			t.Errorf("%s: read %q (cut %v), want %q (cut %v)", tc.name, got, cut, tc.want, tc.cut)
 		}
 		if rest, _ := io.ReadAll(src.Reader); src.closed != 1 || len(rest) != 0 {
 			t.Errorf("%s: body closed %d times with %d bytes unread, want closed once and drained", tc.name, src.closed, len(rest))
 		}
 	}
-	if readBodyCapped(nil, 8) != nil || readBodyCapped(&http.Response{}, 8) != nil {
-		t.Error("a missing response or body yielded bytes")
+	for _, resp := range []*http.Response{nil, {}} {
+		if got, cut := readBodyCapped(resp, 8); got != nil || cut {
+			t.Errorf("a missing response or body yielded %q (cut %v)", got, cut)
+		}
 	}
 }
 
 func TestReadBodyCapped_BodyMislabelledAsGzipIsKept(t *testing.T) {
 	resp := &http.Response{Body: io.NopCloser(strings.NewReader("plain")), Header: http.Header{"Content-Encoding": {"gzip"}}}
-	if got := readBodyCapped(resp, 64); string(got) != "plain" {
+	if got, _ := readBodyCapped(resp, 64); string(got) != "plain" {
 		t.Errorf("read %q, want the body as sent", got)
 	}
 }

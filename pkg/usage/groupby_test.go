@@ -14,8 +14,9 @@ func TestTimeSeriesRowGroupJSON(t *testing.T) {
 		{"", `{"points":null}`},
 		{GroupByNone, `{"group":{},"points":null}`},
 		{"model", `{"group":{"model":"m"},"points":null}`},
+		{"session_id", `{"group":{"lane_account_id":"a","session_id":"m"},"points":null}`},
 	} {
-		got, err := json.Marshal(TimeSeriesRow{Group: GroupLabel(tc.groupBy, "m")})
+		got, err := json.Marshal(TimeSeriesRow{Group: GroupLabel(tc.groupBy, GroupKey{Value: "m", Account: "a"})})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -39,7 +40,7 @@ func TestMapGroupKey(t *testing.T) {
 		{"tags.", "", "", false},
 		{"extras.", "", "", false},
 		{"tags", "", "", false},
-		{"session_id", "", "", false},
+		{"instance", "", "", false},
 		{"Tags.k", "", "", false},
 		{"", "", "", false},
 	} {

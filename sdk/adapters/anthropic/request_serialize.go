@@ -14,9 +14,9 @@ func (t AnthropicTranslator) SerializeRequest(req *v1.Request) ([]byte, error) {
 	return t.SerializeRequestWithRules(req, v1.WireRules{})
 }
 
-// SerializeRequestWithRules is SerializeRequest for an upstream model that reads Messages under rules. Only rules.SystemInPlace and rules.AsyncToolsNative change the body; rules.SystemAsUser is the form without the first, and the other rules are errors: Messages carries thinking back in its own blocks. The response to a body with rules.AsyncToolsNative is read through ReaderFor.
+// SerializeRequestWithRules is SerializeRequest for an upstream model that reads Messages under rules. Only rules.SystemInPlace and rules.AsyncToolsNative change the body; rules.SystemAsUser is the form without the first, and the other rules are errors: Messages carries thinking back in its own blocks and has one form of cache lifetime and of system prompt. The response to a body with rules.AsyncToolsNative is read through ReaderFor.
 func (AnthropicTranslator) SerializeRequestWithRules(req *v1.Request, rules v1.WireRules) ([]byte, error) {
-	if rules.ReasoningField != "" || rules.EmptyReasoning || rules.UserTurnRequired {
+	if rules.ReasoningField != "" || rules.EmptyReasoning || rules.UserTurnRequired || rules.CacheLifetime != "" || rules.InstructionsAsMessage {
 		return nil, fmt.Errorf("anthropic serialize_request: wire rules %+v do not apply to Messages", rules)
 	}
 	if rules.SystemInPlace && rules.SystemAsUser {
@@ -48,6 +48,7 @@ func (AnthropicTranslator) SerializeRequestWithRules(req *v1.Request, rules v1.W
 	// canonical: RequestConfig dropped — it tells the translating side what to do, not the model.
 	// canonical: Extensions dropped — no Anthropic-owned extension keys exist;
 	// rule 7 has an adapter ignore keys it does not own.
+	// canonical: SessionConfig dropped — it names the session in relay's records and never reaches a provider.
 	// canonical: CacheConfig.Key dropped — Anthropic breakpoints are
 	// deterministic and need no cache-routing key.
 
@@ -231,11 +232,15 @@ func (AnthropicTranslator) SerializeRequestWithRules(req *v1.Request, rules v1.W
 		}
 	}
 
-	// cache_config.history → breakpoint on the last input block.
-	if req.CacheConfig != nil && req.CacheConfig.History {
+	// cache_config.history → breakpoint on the last input block, and one at the
+	// end of the previous request's input when the other breakpoints leave a place.
+	history := req.CacheConfig != nil && req.CacheConfig.History
+	if history {
 		markHistoryBreakpoint(out.Messages, cacheTTL)
 	}
-	trimMessageBreakpoints(out.Messages, fixedBreakpoints)
+	if free := trimMessageBreakpoints(out.Messages, fixedBreakpoints); history && free > 0 {
+		markPreviousInputBreakpoint(out.Messages, cacheTTL)
+	}
 
 	return json.Marshal(out)
 }

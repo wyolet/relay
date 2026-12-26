@@ -55,6 +55,11 @@ type eventColumns struct {
 	refusal               *proto.ColLowCardinality[string]
 	laneAccountID         proto.ColStr
 	viaAccountID          proto.ColStr
+	sessionID             proto.ColStr
+	responseID            proto.ColStr
+	lastMessageID         proto.ColStr
+	seq                   proto.ColInt64
+	requestShape          *proto.ColLowCardinality[string]
 
 	input proto.Input
 	// lowCardinality lists every LowCardinality buffer, map keys included:
@@ -90,6 +95,7 @@ func newEventColumns() *eventColumns {
 	c.credentialKind = lc()
 	c.relayKey = lc()
 	c.refusal = lc()
+	c.requestShape = lc()
 
 	c.input = proto.Input{
 		{Name: "request_id", Data: &c.requestID},
@@ -136,6 +142,11 @@ func newEventColumns() *eventColumns {
 		{Name: "refusal", Data: c.refusal},
 		{Name: "lane_account_id", Data: &c.laneAccountID},
 		{Name: "via_account_id", Data: &c.viaAccountID},
+		{Name: "session_id", Data: &c.sessionID},
+		{Name: "response_id", Data: &c.responseID},
+		{Name: "last_message_id", Data: &c.lastMessageID},
+		{Name: "seq", Data: &c.seq},
+		{Name: "request_shape", Data: c.requestShape},
 	}
 	return c
 }
@@ -164,6 +175,10 @@ func (c *eventColumns) appendEvent(ev *usage.Event) {
 	costNanos := int64(-1)
 	if ev.CostNanos != nil {
 		costNanos = *ev.CostNanos
+	}
+	seq := int64(-1)
+	if ev.Seq != nil {
+		seq = *ev.Seq
 	}
 
 	c.requestID.Append(ev.RequestID)
@@ -210,6 +225,11 @@ func (c *eventColumns) appendEvent(ev *usage.Event) {
 	c.refusal.Append(ev.Refusal)
 	c.laneAccountID.Append(ev.LaneAccountID)
 	c.viaAccountID.Append(ev.ViaAccountID)
+	c.sessionID.Append(ev.SessionID)
+	c.responseID.Append(ev.ResponseID)
+	c.lastMessageID.Append(ev.LastMessageID)
+	c.seq.Append(seq)
+	c.requestShape.Append(ev.RequestShape)
 }
 
 // reset empties every column and keeps its capacity.

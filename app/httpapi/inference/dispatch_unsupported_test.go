@@ -42,7 +42,7 @@ func TestDispatch_SerializeFailures(t *testing.T) {
 			w := dispatch(d, pr, DispatchInput{Inbound: adapters.Canonical, Body: []byte(`{"model":"test-model","input":"hi"}`), ModelName: "test-model"})
 
 			wantAnswer(t, w, tc.status, tc.want, map[string]string{HeaderOrigin: "relay"})
-			wantOutcome(t, outcomes, outcome{Kind: "marshal_request", Message: tc.want.Message})
+			wantOutcome(t, outcomes, outcome{Kind: "marshal_request", Message: recordRequestUnserialized})
 		})
 	}
 }

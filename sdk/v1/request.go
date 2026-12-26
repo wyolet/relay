@@ -44,6 +44,9 @@ type Request struct {
 
 	RequestConfig *RequestConfig `json:"request_config,omitempty"`
 
+	// SessionConfig names the session the request belongs to. Relay records it; no adapter emits it. See SessionConfig type.
+	SessionConfig *SessionConfig `json:"session_config,omitempty"`
+
 	OutputMode string `json:"output_mode,omitempty"` // "sync" | "stream"
 
 	User       string                     `json:"user,omitempty"`
@@ -78,6 +81,7 @@ func (r *Request) MarshalJSON() ([]byte, error) {
 		Tools         *ToolsConfig               `json:"tools,omitempty"`
 		CacheConfig   *CacheConfig               `json:"cache_config,omitempty"`
 		RequestConfig *RequestConfig             `json:"request_config,omitempty"`
+		SessionConfig *SessionConfig             `json:"session_config,omitempty"`
 		OutputMode    string                     `json:"output_mode,omitempty"`
 		User          string                     `json:"user,omitempty"`
 		Metadata      map[string]string          `json:"metadata,omitempty"`
@@ -91,6 +95,7 @@ func (r *Request) MarshalJSON() ([]byte, error) {
 		Tools:         r.Tools,
 		CacheConfig:   r.CacheConfig,
 		RequestConfig: r.RequestConfig,
+		SessionConfig: r.SessionConfig,
 		OutputMode:    r.OutputMode,
 		User:          r.User,
 		Metadata:      r.Metadata,

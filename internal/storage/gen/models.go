@@ -54,6 +54,7 @@ type AuditEvent struct {
 	Method        pgtype.Text        `db:"method" json:"method"`
 	Path          pgtype.Text        `db:"path" json:"path"`
 	ChangedFields []string           `db:"changed_fields" json:"changed_fields"`
+	Counts        []byte             `db:"counts" json:"counts"`
 }
 
 type Budget struct {

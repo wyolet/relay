@@ -4,5 +4,6 @@
     "output": 96
   },
   "finish_reason": "stop",
-  "service_tier": ""
+  "service_tier": "",
+  "response_id": "msg_think1"
 }

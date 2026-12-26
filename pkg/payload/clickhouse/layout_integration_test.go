@@ -3,6 +3,7 @@
 package clickhouse
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -104,6 +105,17 @@ func TestIntegration_TamperedRequestFailsDigest(t *testing.T) {
 	}
 	if got.RequestBody != nil || got.ResponseBody != nil {
 		t.Fatalf("Get after tampering returned bodies: %+v", got)
+	}
+	batch, err := rdr.GetBatch(ctx, []string{want.RequestID})
+	if err != nil {
+		t.Fatalf("GetBatch after tampering: %v", err)
+	}
+	r := batch[want.RequestID]
+	if !errors.Is(r.Err, payload.ErrIntegrity) || r.Record.RequestBody != nil {
+		t.Fatalf("GetBatch after tampering: %+v, want ErrIntegrity and no request body", r)
+	}
+	if r.Record.ProjectID != want.ProjectID || r.Record.PrincipalID != want.PrincipalID || !bytes.Equal(r.Record.ResponseBody, want.ResponseBody) {
+		t.Errorf("GetBatch after tampering lost the owner or the response: %+v", r.Record)
 	}
 }
 

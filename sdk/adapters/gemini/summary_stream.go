@@ -96,3 +96,8 @@ func contentHasFunctionCall(content []byte) bool {
 	}
 	return m.Err()
 }
+
+// StreamResponseID implements v1.StreamResponseID: every chunk carries the response's id.
+func (GeminiTranslator) StreamResponseID(chunk []byte) string {
+	return sse.FirstStringAt(chunk, "responseId")
+}

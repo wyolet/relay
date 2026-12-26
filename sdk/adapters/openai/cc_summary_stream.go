@@ -102,3 +102,6 @@ func (s *ccToCanonicalStream) deltaAffectsSummary(delta []byte) bool {
 	}
 	return m.Err()
 }
+
+// StreamResponseID implements v1.StreamResponseID: every chunk carries the completion's id.
+func (CCTranslator) StreamResponseID(chunk []byte) string { return sse.FirstStringAt(chunk, "id") }
