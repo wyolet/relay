@@ -253,3 +253,10 @@ ctx = telemetry.ContextWithConversation(ctx, sessionID)                // gen_ai
 ```
 
 Without a traceparent, each call starts a trace of its own.
+
+A request's `SessionConfig.ID` is reported as the conversation id and wins over the one in the context; nothing else of `SessionConfig` is reported, and none of it reaches the provider. `client.NewSessionID()` makes a unique id. The client never sets one by itself.
+
+```go
+session := client.NewSessionID() // once per session, reused by its requests
+req.SessionConfig = &v1.SessionConfig{ID: session}
+```
