@@ -192,8 +192,8 @@ type Spec struct {
 type AsyncTools struct {
 	// Used reports whether a request body in this shape uses the form.
 	Used func(body []byte) bool
-	// Refusal is how this shape's callers expect to be told, in msg, that the model does not take the form.
-	Refusal func(msg string) ErrorResponse
+	// Refusal is how this shape's callers expect to be told, in msg, that the model does not take the form. code is relay's name for the refusal, for a shape whose errors carry one.
+	Refusal func(code, msg string) ErrorResponse
 }
 
 // InboundPath describes one inbound HTTP route for a spec.
