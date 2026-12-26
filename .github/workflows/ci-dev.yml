@@ -23,8 +23,9 @@ concurrency:
 jobs:
   # Decides which parts a pull request needs. Gating jobs with `if:` rather than
   # workflow-level `paths` keeps every check reporting (skipped counts as
-  # success). A dispatched run gets every part. A ticket's integration and
-  # ClickHouse tests run in the full tier. Paths not named below count as Go.
+  # success). A dispatched run gets every part. The integration and
+  # ClickHouse tests of tickets, epics and batches run in the full tier. Paths
+  # not named below count as Go.
   # `cluster` picks the self-hosted pools: only when the CI_POOL variable says
   # so, and never for pull requests from forks (or deleted head repos).
   changes:
@@ -39,8 +40,8 @@ jobs:
       go: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.go == 'true' }}
       chart: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.chart == 'true' }}
       boot: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.boot == 'true' }}
-      integration: ${{ github.event_name == 'workflow_dispatch' || (steps.filter.outputs.integration == 'true' && !startsWith(github.head_ref, 'ticket/')) }}
-      clickhouse: ${{ github.event_name == 'workflow_dispatch' || (steps.filter.outputs.clickhouse == 'true' && !startsWith(github.head_ref, 'ticket/')) }}
+      integration: ${{ github.event_name == 'workflow_dispatch' || (steps.filter.outputs.integration == 'true' && !startsWith(github.head_ref, 'ticket/') && !startsWith(github.head_ref, 'epic/') && !startsWith(github.head_ref, 'batch/')) }}
+      clickhouse: ${{ github.event_name == 'workflow_dispatch' || (steps.filter.outputs.clickhouse == 'true' && !startsWith(github.head_ref, 'ticket/') && !startsWith(github.head_ref, 'epic/') && !startsWith(github.head_ref, 'batch/')) }}
     steps:
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         id: filter
