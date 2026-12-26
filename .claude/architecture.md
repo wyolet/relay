@@ -139,7 +139,7 @@ Every resource carries `pkg/meta` metadata:
 
 ## Model resolution
 
-`sdk/modelref` parses references: `provider`, `provider/model`, `provider/model@host`, `provider@host` and `@host`. Policies use them to grant models.
+`sdk/modelref` parses references: `provider`, `provider/model`, `provider/model@host`, `provider@host` and `@host`. Policies use them to grant models. A caller that passes `AllowModelPrefix` also accepts a model prefix, `provider/model*`; policies do not pass it, so a grant never covers a model it does not name or leave open.
 
 A request's model is matched against catalog names first and against the models' `spec.aliases` last: exact aliases, then patterns with one `*` after a literal prefix. An alias resolves to the model's `pointer` snapshot and the caller's string goes upstream unchanged, unless the binding's `upstreamName` applies. An alias is only a lookup key and never appears in a policy.
 
