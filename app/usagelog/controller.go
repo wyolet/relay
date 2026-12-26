@@ -221,6 +221,16 @@ func (r *reloadableReader) Sessions(ctx context.Context, q SessionQuery) ([]Sess
 	return cur.Sessions(ctx, q)
 }
 
+func (r *reloadableReader) RunningCalls(ctx context.Context, q EventQuery) ([]RunningCall, error) {
+	r.mu.RLock()
+	cur := r.cur
+	r.mu.RUnlock()
+	if cur == nil {
+		return nil, nil
+	}
+	return cur.RunningCalls(ctx, q)
+}
+
 func (r *reloadableReader) SessionStats(ctx context.Context, q EventQuery) (SessionStats, error) {
 	r.mu.RLock()
 	cur := r.cur

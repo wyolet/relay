@@ -102,7 +102,7 @@ ORDER BY (ts, model_id, policy_id)`
 		"principal_kind", "principal_id", "principal",
 		"credential_kind", "credential_id", "relay_key",
 		"pool_id", "account_id", "refusal", "lane_account_id", "via_account_id",
-		"session_id", "response_id", "last_message_id", "seq", "request_shape",
+		"session_id", "response_id", "last_message_id", "seq", "request_shape", "running_calls",
 	} {
 		if !have[c] {
 			t.Fatalf("column %q missing after ensureSchema", c)

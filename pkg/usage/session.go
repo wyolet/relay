@@ -279,7 +279,7 @@ func sessionOf(events []Event, refusals bool) Session {
 // WithoutSessionFields clears the fields an event only carries to storage, so a backend that keeps whole events lists the same records as one that keeps the fields apart.
 func WithoutSessionFields(events []Event) []Event {
 	for i := range events {
-		events[i].SessionParentID, events[i].SessionTitle, events[i].SessionMetadata = "", nil, nil
+		events[i].SessionParentID, events[i].SessionTitle, events[i].SessionMetadata, events[i].RunningCalls = "", nil, nil, nil
 	}
 	return events
 }

@@ -60,6 +60,11 @@ func (s Store) SessionEvents(q usage.EventQuery) (where, counted string, args []
 	return where, "(" + aggregated(q, "session_id") + " AND source != '" + usage.SourceCount + "')", args
 }
 
+// RunningCalls selects the events matching q that tell which calls run.
+func (s Store) RunningCalls(q usage.EventQuery) (string, []any) {
+	return s.where(q, "running_calls != ''")
+}
+
 type predicate struct {
 	dialect Dialect
 	args    []any

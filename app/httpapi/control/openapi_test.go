@@ -36,7 +36,7 @@ func TestControlOpenAPI(t *testing.T) {
 			"HostSpec":           {"policies", "policyIds"},
 			"TeamSpec":           {"budget", "budgetId", "budgetIds"},
 			"ProjectSpec":        {"budget", "budgetId", "budgetIds"},
-			"Event":              {"session_parent_id", "session_title", "session_metadata"},
+			"Event":              {"session_parent_id", "session_title", "session_metadata", "running_calls"},
 		} {
 			props := schemaProps(t, doc, schema)
 			for _, f := range fields {
@@ -64,7 +64,8 @@ func TestControlOpenAPI(t *testing.T) {
 			"BudgetSpec":             {"amountUsd", "period", "mode"},
 			"Event":                  {"lane_account_id", "via_account_id", "session_id", "response_id", "last_message_id", "seq", "request_shape"},
 			"Session":                {"account_id", "id", "parent_id", "title", "metadata", "first_seen", "last_seen", "requests", "error_count", "tokens", "cache_hit_share", "cost_nanos", "unpriced", "models"},
-			"sessionWithTurns":       {"account_id", "id", "requests", "turns", "next_cursor"},
+			"sessionWithTurns":       {"account_id", "id", "requests", "running_calls", "turns", "next_cursor"},
+			"RunningCall":            {"call_id", "status", "running_seconds", "silent_seconds"},
 			"sessionTurn":            {"request_id", "ts", "status", "model", "response_id", "last_message_id", "seq", "content", "shape", "messages", "reply", "reply_incomplete"},
 			"conflictBody":           {"blockers"},
 			"deletePlanConflictBody": {"error", "plan"},

@@ -35,6 +35,7 @@ import (
 	"github.com/wyolet/relay/pkg/metrics"
 	"github.com/wyolet/relay/pkg/reqid"
 	"github.com/wyolet/relay/pkg/sse"
+	"github.com/wyolet/relay/pkg/usage"
 	v1 "github.com/wyolet/relay/sdk/v1"
 )
 
@@ -168,6 +169,9 @@ func Dispatch(d Deps, w http.ResponseWriter, r *http.Request, in DispatchInput) 
 		writeAPIError(w, http.StatusBadRequest, "invalid_request_error", "translate_request", err.Error())
 		return
 	}
+	if in.Inbound == adapters.Canonical && lc.Session != nil {
+		lc.RunningCalls = func() []usage.RunningCall { return runningCallsIn(d.Specs, in.Body) }
+	}
 
 	// Fold the X-WR-Upstream-Host header into the model ref as a host pin,
 	// unless the ref already pins one with "@host" (explicit pin wins).
@@ -297,6 +301,15 @@ func sessionConfigOf(in DispatchInput) (*v1.SessionConfig, error) {
 	return v1.ParseSessionConfig(raw)
 }
 
+// runningCallsIn returns the calls a canonical body reports as running, nil when it cannot be parsed.
+func runningCallsIn(specs *adapter.Registry, body []byte) []usage.RunningCall {
+	req, err := specs.Spec(adapters.Canonical).Translator.ParseRequest(body)
+	if err != nil {
+		return nil
+	}
+	return usage.RunningCallsOf(req.Input)
+}
+
 // runPreFlight runs the lifecycle pre-flight phase (the in-flight cap among it) for a request in inbound's shape whose lc is already on ctx. Every path past a true return must end in a Finalize — success and runner failures fire it themselves; pre-runner rejections go through fireUsageFailure — so pre-flight and post-flight stay paired. A shed is the one false return with no Finalize. On false the response is written.
 func (d Deps) runPreFlight(ctx context.Context, w http.ResponseWriter, lc *lifecycle.Context, inbound *adapter.Spec) bool {
 	if d.Lifecycle == nil {
@@ -423,6 +436,11 @@ func prepareCanonical(ctx context.Context, d Deps, w http.ResponseWriter, in Dis
 		d.fireUsageFailure(ctx, "translate_request", recordRequestUnparsed)
 		writeAPIError(w, http.StatusBadRequest, "invalid_request_error", "translate_request", err.Error())
 		return nil
+	}
+	if lc := req.Lifecycle; lc.RunningCalls != nil {
+		// Replaces the function that keeps the body.
+		calls := usage.RunningCallsOf(canonReq.Input)
+		lc.RunningCalls = func() []usage.RunningCall { return calls }
 	}
 	canonReq.Model = v1.ModelRefs{req.UpstreamModel}
 	applyOutputDefaults(canonReq, req.Model.Spec.MaxOutputTokens)

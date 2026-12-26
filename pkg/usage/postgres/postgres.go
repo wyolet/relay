@@ -83,7 +83,7 @@ var expectedColumns = []string{
 	"relay_key",
 	"pool_id", "account_id",
 	"refusal", "lane_account_id", "via_account_id",
-	"session_id", "response_id", "last_message_id", "seq", "request_shape",
+	"session_id", "response_id", "last_message_id", "seq", "request_shape", "running_calls",
 }
 
 // createTableSQL creates the usage_events table. upstream_* are NULLABLE bigint
@@ -137,7 +137,8 @@ const createTableSQL = `CREATE TABLE IF NOT EXISTS %s (
     response_id              text         NOT NULL DEFAULT '',
     last_message_id          text         NOT NULL DEFAULT '',
     seq                      bigint,
-    request_shape            text         NOT NULL DEFAULT ''
+    request_shape            text         NOT NULL DEFAULT '',
+    running_calls            text         NOT NULL DEFAULT ''
 )`
 
 // alterTableSQL upgrades a pre-existing table in place — additive columns
@@ -174,6 +175,7 @@ var alterTableSQL = []string{
 	// seq is nullable: NULL = not sent, distinct from a sent 0.
 	`ALTER TABLE %s ADD COLUMN IF NOT EXISTS seq bigint`,
 	`ALTER TABLE %s ADD COLUMN IF NOT EXISTS request_shape text NOT NULL DEFAULT ''`,
+	`ALTER TABLE %s ADD COLUMN IF NOT EXISTS running_calls text NOT NULL DEFAULT ''`,
 }
 
 // createIndexSQL maps an index's name suffix to its columns.
@@ -537,6 +539,7 @@ func (s *Sink) insertBatch(events []usage.Event) error {
 			ev.LastMessageID,
 			ev.Seq,
 			ev.RequestShape,
+			usage.EncodeRunningCalls(ev.RunningCalls),
 		})
 	}
 

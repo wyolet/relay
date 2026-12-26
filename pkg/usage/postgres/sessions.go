@@ -288,6 +288,20 @@ SELECT count(*), count(*) FILTER (WHERE unpriced > 0), count(share),
     {cost}, {tokens}, {requests}, {share}
 FROM sessions`
 
+// RunningCalls returns the calls the newest matching event reports as running.
+func (s *Sink) RunningCalls(ctx context.Context, q usage.EventQuery) ([]usage.RunningCall, error) {
+	where, args := s.query().RunningCalls(q)
+	var stored string
+	err := s.pool.QueryRow(ctx, "SELECT running_calls FROM "+s.cfg.Table+where+" ORDER BY "+s.query().EventOrder(usage.EventQuery{})+" LIMIT 1", args...).Scan(&stored)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("usage/postgres: running calls query: %w", err)
+	}
+	return usage.DecodeRunningCalls(stored)
+}
+
 // SessionStats works out the figures across the sessions with a counted request.
 func (s *Sink) SessionStats(ctx context.Context, q usage.EventQuery) (usage.SessionStats, error) {
 	where, counted, args := s.query().SessionEvents(q)

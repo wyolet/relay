@@ -44,6 +44,7 @@ func TestEvent_MarshalStability(t *testing.T) {
 		Pricing:        "openai-gpt-4o",
 		SessionID:      "sess", ResponseID: "resp", LastMessageID: "last", Seq: ptr(int64(0)), RequestShape: "canonical",
 		SessionParentID: "parent", SessionTitle: new(""), SessionMetadata: map[string]string{},
+		RunningCalls: []RunningCall{},
 	}
 
 	got, err := json.Marshal(ev)
@@ -64,7 +65,7 @@ func TestEvent_MarshalStability(t *testing.T) {
 		`"cost_nanos":10000000,"cost_breakdown":{"tokens.input":10000000},` +
 		`"pricing":"openai-gpt-4o",` +
 		`"session_id":"sess","response_id":"resp","last_message_id":"last","seq":0,"request_shape":"canonical",` +
-		`"session_parent_id":"parent","session_title":"","session_metadata":{}}`
+		`"session_parent_id":"parent","session_title":"","session_metadata":{},"running_calls":[]}`
 	if string(got) != want {
 		t.Fatalf("marshal drift:\n got: %s\nwant: %s", got, want)
 	}
