@@ -23,7 +23,7 @@ pr_context() { # pr numbers... → titles and descriptions
   done
 }
 
-rules='Read CLAUDE.md first: its conventions and codebase rules (the 11 canonical-protocol rules, the hot-path rules, the kv and storage conventions) are what you check against. For files under .github/, also read .claude/ci.md.'
+rules='Read CLAUDE.md and REVIEW.md first. The rules a change must not break, in CLAUDE.md, are what you check against, with the conventions and translation rules in CONTRIBUTING.md and the storage and key-value store rules in .claude/architecture.md. REVIEW.md says where bugs happen in this codebase and what is not a finding; it is written for a single pull request, so where it and this prompt differ, follow this prompt. For files under .github/, also read .claude/ci.md.'
 
 report_scope='Report only: bugs, codebase-rule violations, security problems, missing tests for new behaviour, concurrency problems and resource leaks. Not style or naming already covered by golangci-lint, and not "consider refactoring". Every finding names the file and the line range at the reviewed commit, what is wrong, a concrete failure scenario (inputs or state and the wrong outcome), the PR it came from, severity and confidence. Set needs_decision when the right fix is a design call. No finding is a valid answer.'
 
