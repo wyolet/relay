@@ -4,7 +4,7 @@
 #   PR=<n> BRANCH=<head branch> GITHUB_REPOSITORY=<owner/name> scripts/gate-plan.sh
 #
 # SPEC and REVIEWERS are the inputs of a run started by hand. RECHECK=true is a round started by the
-# label: what the reviewers already reported on is not run again, except by the bug-reviewer.
+# label: a reviewer that already reported does not run again, except the bug-reviewer.
 # DOCS_ONLY=true is a pull request that changes only documentation: it gets no AI check.
 set -euo pipefail
 : "${PR:?}" "${BRANCH:?}" "${GITHUB_REPOSITORY:?}"
@@ -22,34 +22,38 @@ if [ "${RECHECK:-}" = true ]; then
 fi
 
 has_report() {
-  grep -q "^### $1" <<<"$reported"
+  local heading=${1//-/ }
+  grep -q "^### ${heading^}" <<<"$reported"
 }
 
 case $BRANCH in
   epic/*)
     spec=${SPEC:-true}
-    usual='["bug-reviewer", "test-reviewer", "perf-reviewer", "cleanup-reviewer"]'
-    if has_report 'Bug reviewer'; then
-      spec=false
-      usual='["bug-reviewer"]'
-    fi
+    reviewers=(bug-reviewer test-reviewer perf-reviewer cleanup-reviewer)
     ;;
   batch/*)
     spec=false
-    usual='["test-reviewer", "cleanup-reviewer"]'
-    if has_report 'Test reviewer' && has_report 'Cleanup reviewer'; then
-      usual='[]'
-    fi
+    reviewers=(bug-reviewer test-reviewer cleanup-reviewer)
     ;;
   *)
     echo "::error::The gate is for epic/ and batch/ branches, not $BRANCH" >&2
     exit 1
     ;;
 esac
+if has_report bug-reviewer; then
+  spec=false
+fi
+due=()
+for reviewer in "${reviewers[@]}"; do
+  if [ "$reviewer" = bug-reviewer ] || ! has_report "$reviewer"; then
+    due+=("$reviewer")
+  fi
+done
+usual=$(jq -nc '$ARGS.positional' --args "${due[@]}")
 if [ "${DOCS_ONLY:-}" = true ]; then
   spec=false
   usual='[]'
 fi
-reviewers=$(jq -c . <<<"${REVIEWERS:-$usual}")
+chosen=$(jq -c . <<<"${REVIEWERS:-$usual}")
 echo "spec=$spec"
-echo "reviewers=$reviewers"
+echo "reviewers=$chosen"

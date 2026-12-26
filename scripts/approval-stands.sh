@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Tells whether the bug-reviewer's approval of an epic stands after a push: prints the step output
-# `stands`, true when only documentation changed since the approved commit.
+# Tells whether the bug-reviewer's approval of an epic or a batch stands after a push:
+# prints the step output `stands`, true when only documentation changed since the approved commit.
 #
 #   PR=<n> HEAD=<head commit> GITHUB_REPOSITORY=<owner/name> scripts/approval-stands.sh
 set -euo pipefail
