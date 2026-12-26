@@ -1,23 +1,17 @@
 package adapterspecs
 
 import (
-	"github.com/wyolet/relay/pkg/catalogkind/host"
+	"github.com/wyolet/relay/sdk/polyfill"
 	relayv1 "github.com/wyolet/relay/sdk/v1"
 	"github.com/wyolet/relay/sdk/wirerules"
 )
 
-// ChatCompletionsWireRules returns the Chat Completions wire rules for upstreamModel on host h: the row for its catalog name, else the row for the host its base URL names, so an operator-created host pointing at a listed upstream reads it the same way.
-func ChatCompletionsWireRules(h *host.Host, upstreamModel string) relayv1.WireRules {
-	if h == nil {
-		return relayv1.WireRules{}
-	}
-	return wirerules.ChatCompletions(h.Meta.Name, h.Spec.BaseURL, upstreamModel)
+// ChatCompletionsWireRules returns the Chat Completions wire rules for a request to t.
+func ChatCompletionsWireRules(t polyfill.Target) relayv1.WireRules {
+	return wirerules.For(polyfill.ChatCompletions, t)
 }
 
 // MessagesWireRules is ChatCompletionsWireRules for the Anthropic Messages shape.
-func MessagesWireRules(h *host.Host, upstreamModel string) relayv1.WireRules {
-	if h == nil {
-		return relayv1.WireRules{}
-	}
-	return wirerules.Messages(h.Meta.Name, h.Spec.BaseURL, upstreamModel)
+func MessagesWireRules(t polyfill.Target) relayv1.WireRules {
+	return wirerules.For(polyfill.Messages, t)
 }

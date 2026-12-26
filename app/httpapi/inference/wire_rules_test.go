@@ -5,13 +5,16 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"testing"
 
+	"github.com/wyolet/relay/app/adapter"
 	"github.com/wyolet/relay/app/plan"
 	"github.com/wyolet/relay/pkg/adapters"
 	"github.com/wyolet/relay/pkg/catalogkind/binding"
 	"github.com/wyolet/relay/pkg/catalogkind/host"
 	"github.com/wyolet/relay/pkg/meta"
+	"github.com/wyolet/relay/sdk/polyfill"
 	v1 "github.com/wyolet/relay/sdk/v1"
 )
 
@@ -240,5 +243,40 @@ func TestHopBodyWithRules_SameRulesKeepTheBody(t *testing.T) {
 	const sent = `{"model":"m"}`
 	if got, _ := hopBody(&hops[1], adapters.OpenAI, []byte(sent)); string(got) != sent {
 		t.Errorf("body = %s, want %s", got, sent)
+	}
+}
+
+// The rules of each hop are looked up by the catalog's names for the model as well as by its upstream name, also when the caller asked by an alias.
+func TestDispatch_WireRulesTarget(t *testing.T) {
+	url, _ := bodyUpstream(t, http.StatusOK, ccReply)
+	d, pr := buildAliasedHopsDeps(t, []string{"test-model[1m]"}, hopFixture{host: "my-host", url: url, adapter: adapters.OpenAI})
+	var got polyfill.Target
+	spec := *productionSpec(adapters.OpenAI)
+	spec.WireRules = func(t polyfill.Target) v1.WireRules {
+		got = t
+		return v1.WireRules{}
+	}
+	useSpecs(&d, adapter.NewRegistry(&spec, productionSpec(adapters.Anthropic)))
+
+	w := dispatch(d, pr, DispatchInput{Inbound: adapters.Anthropic, Body: []byte(thinkingHistory), ModelName: "test-model[1m]"})
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", w.Code, w.Body)
+	}
+	want := polyfill.Target{Providers: []string{"acme"}, Model: "test-model", UpstreamModel: "test-model[1m]", Host: "my-host", BaseURL: url}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("target = %+v, want %+v", got, want)
+	}
+}
+
+func TestHopWireRules_NoAllocs(t *testing.T) {
+	specs := productionSpecs()
+	hop := &plan.RouteHop{
+		Binding:   &binding.Binding{Spec: binding.Spec{Adapter: adapters.OpenAI}},
+		Host:      &host.Host{Meta: meta.Metadata{Name: "my-ollama"}, Spec: host.Spec{BaseURL: "https://ollama.com"}},
+		Providers: []string{"alibaba"}, Snapshot: "qwen3-5-9b", UpstreamModel: "Qwen3.5:9b",
+	}
+	if n := testing.AllocsPerRun(100, func() { hopWireRules(specs, hop) }); n != 0 {
+		t.Errorf("%v allocations per lookup, want 0", n)
 	}
 }

@@ -22,6 +22,17 @@ func TestFrom(t *testing.T) {
 	}
 }
 
+func TestAppend(t *testing.T) {
+	name := "Qwen3-Coder_Next:480B " + strings.Repeat("x", 80)
+	if got, want := string(Append([]byte("-"), name)), "-"+From(name); got != want {
+		t.Errorf("Append = %q, want %q", got, want)
+	}
+	var buf [MaxLen]byte
+	if n := testing.AllocsPerRun(100, func() { Append(buf[:0], name) }); n != 0 {
+		t.Errorf("%v allocations, want 0", n)
+	}
+}
+
 func TestFromPrefix(t *testing.T) {
 	cases := map[string]string{
 		"claude-fable-5[": "claude-fable-5-", // boundary dash kept

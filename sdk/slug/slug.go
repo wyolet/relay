@@ -4,6 +4,7 @@ package slug
 import (
 	"regexp"
 	"strings"
+	"unicode"
 )
 
 const MaxLen = 63
@@ -18,26 +19,30 @@ func Valid(s string) bool { return validRe.MatchString(s) }
 // to MaxLen. Returns "" when the input has no usable characters; callers
 // should treat empty as an error.
 func From(displayName string) string {
-	var b strings.Builder
-	b.Grow(len(displayName))
-	prevDash := true // suppress leading dashes
-	for _, r := range strings.ToLower(displayName) {
+	var buf [MaxLen]byte
+	return string(Append(buf[:0], displayName))
+}
+
+// Append appends From(s) to dst, for a caller that compares a name on a request
+// path without allocating.
+func Append(dst []byte, s string) []byte {
+	start := len(dst)
+	for _, r := range s {
+		if len(dst)-start == MaxLen {
+			break
+		}
+		r = unicode.ToLower(r)
 		switch {
 		case r >= 'a' && r <= 'z', r >= '0' && r <= '9':
-			b.WriteRune(r)
-			prevDash = false
-		default:
-			if !prevDash {
-				b.WriteByte('-')
-				prevDash = true
-			}
+			dst = append(dst, byte(r))
+		case len(dst) > start && dst[len(dst)-1] != '-':
+			dst = append(dst, '-')
 		}
 	}
-	s := strings.TrimRight(b.String(), "-")
-	if len(s) > MaxLen {
-		s = strings.TrimRight(s[:MaxLen], "-")
+	for len(dst) > start && dst[len(dst)-1] == '-' {
+		dst = dst[:len(dst)-1]
 	}
-	return s
+	return dst
 }
 
 // FromPrefix normalizes the literal prefix of a wildcard pattern. Unlike
