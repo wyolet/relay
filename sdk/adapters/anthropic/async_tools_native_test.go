@@ -174,3 +174,32 @@ func TestSerializeRequest_AsyncToolsNative_WaitTool(t *testing.T) {
 		})
 	}
 }
+
+// The API takes a system message only before a reply or at the end, and a reply that only waited is not sent.
+func TestSerializeRequest_AsyncToolsNative_SystemBeforeAUserMessage(t *testing.T) {
+	const wrapped = `{"role":"user","content":"<system>\nrule\n</system>"}`
+	rule := &v1.Message{Role: v1.RoleSystem, Content: []v1.Part{&v1.TextPart{Text: "rule"}}}
+	for _, tc := range []struct {
+		name  string
+		after []v1.Item
+		want  string
+	}{
+		{"at the end", []v1.Item{rule}, `{"role":"system","content":"rule"}`},
+		{"before a reply", []v1.Item{rule, said("ok")}, `{"role":"system","content":"rule"},{"role":"assistant","content":"ok"}`},
+		{"before a user message", []v1.Item{rule, user("go")}, wrapped + `,{"role":"user","content":"go"}`},
+		{"two of them", []v1.Item{rule, rule, user("go")}, wrapped + `,` + wrapped + `,{"role":"user","content":"go"}`},
+		{"after a reply with thinking only", []v1.Item{rule, &v1.Reasoning{ProviderData: json.RawMessage(`{"type":"thinking","thinking":"","signature":"s"}`)}, user("go")}, wrapped + `,{"role":"user","content":"go"}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body, err := AnthropicTranslator{}.SerializeRequestWithRules(&v1.Request{Model: v1.ModelRefs{"claude-opus-5"}, Input: append([]v1.Item{user("hi")}, tc.after...)}, v1.WireRules{AsyncToolsNative: true, SystemInPlace: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var sent struct{ Messages json.RawMessage }
+			if err := json.Unmarshal(body, &sent); err != nil {
+				t.Fatal(err)
+			}
+			wantJSON(t, "messages", string(sent.Messages), `[{"role":"user","content":"hi"},`+tc.want+`]`)
+		})
+	}
+}

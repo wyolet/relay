@@ -14,7 +14,10 @@ import (
 // field). Mid-conversation system/developer items stay positional, so the
 // cached prefix before them is untouched — merging them into the system field
 // would invalidate it: role:"system" messages where they stand when
-// rules.SystemInPlace is set, marker-wrapped user turns otherwise. Hoist-flagged
+// rules.SystemInPlace is set, marker-wrapped user turns otherwise. In the native
+// form of async tools one with a user message after it is wrapped too: the API
+// takes a system message only before a reply or at the end, and the reply that
+// was there can be one that only waited and left nothing. Hoist-flagged
 // items must be split off by the caller (v1.SplitHoistedSystem) before this
 // runs. cacheTTL is the request-level retention tier applied to item-anchor
 // breakpoints.
@@ -187,7 +190,7 @@ func canonicalItemsToAnthropic(items []v1.Item, cacheTTL string, rules v1.WireRu
 		pendingSystem = pendingSystem[:0]
 	}
 
-	for _, item := range items {
+	for i, item := range items {
 		switch v := item.(type) {
 		case *v1.Message:
 			// canonical: Message.ID/Status/ProviderData dropped — Anthropic messages carry no item id, status, or opaque payload.
@@ -209,7 +212,7 @@ func canonicalItemsToAnthropic(items []v1.Item, cacheTTL string, rules v1.WireRu
 					systemParts = append(systemParts, s)
 					continue
 				}
-				if rules.SystemInPlace {
+				if rules.SystemInPlace && !(rules.AsyncToolsNative && userFollows(items[i+1:])) {
 					var content any = s
 					if v.CacheConfig != nil && v.CacheConfig.Anchor {
 						content = withCacheBreakpoint(content, cacheTTL)
@@ -330,4 +333,18 @@ func canonicalItemsToAnthropic(items []v1.Item, cacheTTL string, rules v1.WireRu
 	msgs = append(msgs, pendingSystem...)
 
 	return msgs, strings.Join(systemParts, "\n"), nil
+}
+
+// userFollows reports whether items goes on with a user message, after any more system messages.
+func userFollows(items []v1.Item) bool {
+	for _, it := range items {
+		m, ok := it.(*v1.Message)
+		if !ok {
+			return false
+		}
+		if m.Role != v1.RoleSystem && m.Role != v1.RoleDeveloper {
+			return m.Role == v1.RoleUser
+		}
+	}
+	return false
 }

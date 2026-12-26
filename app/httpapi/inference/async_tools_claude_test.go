@@ -186,6 +186,8 @@ func TestDispatch_WholeConversationInClaudesOwnForm(t *testing.T) {
 		thinksAndWaits = `{"type":"thinking","thinking":"Nothing to say yet.","signature":"sig_waited"}`
 		thinksAndSays  = `{"type":"thinking","thinking":"Lint is done.","signature":"sig_said"}`
 
+		planMode = `{"type":"message","role":"system","content":"Plan mode is on."}`
+
 		callsLint = `{"type":"tool_use","id":"toolu_2","name":"shell","input":{"command":"make lint"}}`
 	)
 	turns := []struct {
@@ -200,13 +202,13 @@ func TestDispatch_WholeConversationInClaudesOwnForm(t *testing.T) {
 			`{"type":"function_call_output","call_id":"toolu_1","status":"in_progress"}`,
 			`{"type":"function_call_output","call_id":"toolu_2","status":"in_progress"}`,
 		}, "tool_use", []string{saysBothRun, waits}, v1.FinishReasonWaiting, 1},
-		{[]string{`{"type":"function_call_output","call_id":"toolu_1","status":"in_progress","running_seconds":600,"output":"120 of 228"}`}, "tool_use", []string{thinksAndWaits, waits}, v1.FinishReasonWaiting, 1},
+		{[]string{`{"type":"function_call_output","call_id":"toolu_1","status":"in_progress","running_seconds":600,"output":"120 of 228"}`, planMode}, "tool_use", []string{thinksAndWaits, waits}, v1.FinishReasonWaiting, 1},
 		{[]string{`{"type":"function_call_output","call_id":"toolu_2","status":"failed","output":"2 findings"}`}, "end_turn", []string{thinksAndSays, `{"type":"text","text":"Lint failed."}`}, v1.FinishReasonWaiting, 2},
 		{[]string{
 			`{"type":"message","role":"user","content":"And the tests?"}`,
 			`{"type":"function_call_output","call_id":"toolu_1","status":"completed","output":"228 passed"}`,
 		}, "end_turn", []string{`{"type":"text","text":"They passed."}`}, v1.FinishReasonStop, 1},
-		{[]string{`{"type":"message","role":"user","content":"Wait a little."}`}, "tool_use", []string{waits}, v1.FinishReasonStop, 0},
+		{[]string{`{"type":"message","role":"user","content":"Wait a little."}`, planMode}, "tool_use", []string{waits}, v1.FinishReasonStop, 0},
 		{[]string{`{"type":"message","role":"user","content":"Thanks."}`}, "end_turn", []string{`{"type":"text","text":"Sure."}`}, v1.FinishReasonStop, 1},
 	}
 	for mode, stream := range map[string]bool{"buffered": false, "streamed": true} {
@@ -290,7 +292,7 @@ func TestDispatch_WholeConversationInClaudesOwnForm(t *testing.T) {
 	}
 }
 
-// checkAnthropicsRules checks the rules Anthropic documents for tool results: right after a reply come the results of its calls, all results before other content, each call one in a message, none after its final one, and never both status and is_error. Consecutive user messages count as one.
+// checkAnthropicsRules checks the rules Anthropic documents for tool results: right after a reply come the results of its calls, all results before other content, each call one in a message, none after its final one, and never both status and is_error. A system message stands after a user message, and before a reply or at the end. Consecutive user messages count as one.
 func checkAnthropicsRules(t *testing.T, turn int, messages []any) {
 	t.Helper()
 	unanswered, running, inMessage := map[string]bool{}, map[string]bool{}, map[string]bool{}
@@ -300,6 +302,12 @@ func checkAnthropicsRules(t *testing.T, turn int, messages []any) {
 		content, _ := msg["content"].([]any)
 		if text, ok := msg["content"].(string); ok {
 			content = []any{object{"type": "text", "text": text}}
+		}
+		if msg["role"] == "system" {
+			if i == 0 || messages[i-1].(object)["role"] != "user" || i+1 < len(messages) && messages[i+1].(object)["role"] != "assistant" {
+				t.Errorf("turn %d, message %d: a system message that is not between a user message and a reply or the end", turn, i)
+			}
+			continue
 		}
 		if msg["role"] == "assistant" {
 			if len(unanswered) > 0 {
