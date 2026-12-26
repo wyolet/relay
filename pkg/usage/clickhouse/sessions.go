@@ -3,6 +3,7 @@ package clickhouse
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -94,6 +95,37 @@ func (s *Sink) Session(ctx context.Context, accountID, id string) (*usage.Sessio
 		return nil, fmt.Errorf("usage/clickhouse: session entry query: %w", err)
 	}
 	return out, out.SetStored(title, metadata, parentID)
+}
+
+// EraseSessions stores an empty title and metadata, sent at e.At, for every session it reaches.
+func (s *Sink) EraseSessions(ctx context.Context, e usage.SessionErase) (int64, error) {
+	q, err := e.Records()
+	if err != nil {
+		return 0, err
+	}
+	where, args := chQuery.Events(q)
+	reached := " FROM " + chTable + where + " AND lane_account_id != '' AND session_id != ''"
+	at := usage.SessionField{At: e.At}.AtNanos()
+
+	var cleared uint64
+	if err := s.conn.QueryRow(ctx, `
+SELECT count() FROM (
+    SELECT max(title) AS t, max(metadata) AS m FROM `+chSessionsTable+`
+    WHERE (lane_account_id, session_id) IN (SELECT lane_account_id, session_id`+reached+`)
+    GROUP BY lane_account_id, session_id
+)
+WHERE (t.3 != '' AND toUnixTimestamp64Nano(t.1) < ?) OR (m.3 NOT IN ('', '{}') AND toUnixTimestamp64Nano(m.1) < ?)`,
+		append(slices.Clone(args), at, at)...).Scan(&cleared); err != nil {
+		return 0, fmt.Errorf("usage/clickhouse: count sessions to erase: %w", err)
+	}
+	if err := s.conn.Exec(ctx, insertSessionsSQL+`
+SELECT lane_account_id, session_id, max(ts), (fromUnixTimestamp64Nano(toInt64(?), 'UTC'), '', ''), (fromUnixTimestamp64Nano(toInt64(?), 'UTC'), '', ''),
+    (fromUnixTimestamp64Nano(toInt64(0), 'UTC'), '', '')`+reached+`
+GROUP BY lane_account_id, session_id`,
+		append([]any{at, at}, args...)...); err != nil {
+		return 0, fmt.Errorf("usage/clickhouse: erase sessions: %w", err)
+	}
+	return int64(cleared), nil
 }
 
 const pruneInterval = time.Hour

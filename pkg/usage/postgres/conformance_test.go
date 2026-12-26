@@ -61,6 +61,21 @@ func TestIntegration_SessionRetention(t *testing.T) {
 	}, s.prune)
 }
 
+func TestIntegration_SessionErase(t *testing.T) {
+	dsn := os.Getenv("RELAY_TEST_PG_DSN")
+	if dsn == "" {
+		t.Skip("RELAY_TEST_PG_DSN unset; skipping live PostgreSQL erase check")
+	}
+	table := fmt.Sprintf("usage_events_erase_%d", time.Now().UnixNano())
+	s, err := New(t.Context(), Config{DSN: dsn, Table: table, FlushInterval: time.Hour})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	t.Cleanup(func() { dropTables(s.pool, table) })
+	usagetest.RunSessionErase(t, s, func(events []usage.Event) { usagetest.WriteInPairs(t, events, s.insertBatch) })
+}
+
 // Two pods flush the same sessions at once, each batch in its own order: no batch is lost to a deadlock.
 func TestIntegration_ConcurrentSessionWrites(t *testing.T) {
 	dsn := os.Getenv("RELAY_TEST_PG_DSN")

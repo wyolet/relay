@@ -49,6 +49,7 @@ func (r iteratorForInsertAuditEvent) Values() ([]interface{}, error) {
 		r.rows[0].Method,
 		r.rows[0].Path,
 		r.rows[0].ChangedFields,
+		r.rows[0].Counts,
 	}, nil
 }
 
@@ -58,5 +59,5 @@ func (r iteratorForInsertAuditEvent) Err() error {
 
 // ── audit events (migration 0028) ────────────────────────────────────────────
 func (q *Queries) InsertAuditEvent(ctx context.Context, arg []InsertAuditEventParams) (int64, error) {
-	return q.db.CopyFrom(ctx, []string{"audit_events"}, []string{"id", "ts", "actor_kind", "actor_id", "actor_name", "session_id", "ip", "action", "resource_kind", "resource_id", "resource_name", "owner_kind", "owner_id", "scope", "status", "code", "request_id", "method", "path", "changed_fields"}, &iteratorForInsertAuditEvent{rows: arg})
+	return q.db.CopyFrom(ctx, []string{"audit_events"}, []string{"id", "ts", "actor_kind", "actor_id", "actor_name", "session_id", "ip", "action", "resource_kind", "resource_id", "resource_name", "owner_kind", "owner_id", "scope", "status", "code", "request_id", "method", "path", "changed_fields", "counts"}, &iteratorForInsertAuditEvent{rows: arg})
 }

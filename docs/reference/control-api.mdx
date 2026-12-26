@@ -723,7 +723,7 @@ GET  /api/usage/timeseries      aggregates per time bucket
 GET  /api/usage/facets          values per dimension, for filters
 GET  /api/logs                  request log, newest first
 GET  /api/logs/{request_id}     one request, with captured bodies
-POST /api/logs/erase            delete captured bodies by project and/or principal (admin)
+POST /api/logs/erase            delete captured bodies and clear session titles by project and/or principal (admin)
 ```
 
 Filters, grouping and comparison are on [Usage tracking](/concepts/usage); captured bodies and erasure on [Payload logging](/concepts/payload-logging).

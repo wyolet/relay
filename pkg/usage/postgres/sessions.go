@@ -95,11 +95,15 @@ func (s *Sink) buildSessionIndex(ctx context.Context) (bool, error) {
 	return err == nil, err
 }
 
-const upsertSessionsSQL = `
-INSERT INTO %s AS cur (lane_account_id, session_id, last_seen,
-    title, title_at, title_request, metadata, metadata_at, metadata_request, parent_id, parent_at, parent_request)
+const upsertSessionsSQL = insertSessionsSQL + `
 SELECT * FROM unnest($1::text[], $2::text[], $3::timestamptz[],
-    $4::text[], $5::bigint[], $6::text[], $7::text[], $8::bigint[], $9::text[], $10::text[], $11::bigint[], $12::text[])
+    $4::text[], $5::bigint[], $6::text[], $7::text[], $8::bigint[], $9::text[], $10::text[], $11::bigint[], $12::text[])` + mergeSessionsSQL
+
+const insertSessionsSQL = `
+INSERT INTO %s AS cur (lane_account_id, session_id, last_seen,
+    title, title_at, title_request, metadata, metadata_at, metadata_request, parent_id, parent_at, parent_request)`
+
+const mergeSessionsSQL = `
 ON CONFLICT (lane_account_id, session_id) DO UPDATE SET
     last_seen = GREATEST(cur.last_seen, EXCLUDED.last_seen),
     (title, title_at, title_request) = (SELECT v.* FROM (VALUES
@@ -220,4 +224,33 @@ func (s *Sink) Session(ctx context.Context, accountID, id string) (*usage.Sessio
 		return nil, fmt.Errorf("usage/postgres: session entry query: %w", err)
 	}
 	return out, out.SetStored(title, metadata, parentID)
+}
+
+// EraseSessions stores an empty title and metadata, sent at e.At, for every session it reaches.
+func (s *Sink) EraseSessions(ctx context.Context, e usage.SessionErase) (int64, error) {
+	q, err := e.Records()
+	if err != nil {
+		return 0, err
+	}
+	where, args := s.query().Events(q)
+	args = append(args, usage.SessionField{At: e.At}.AtNanos())
+	at := fmt.Sprintf("$%d::bigint", len(args))
+	sessions := sessionsTable(s.cfg.Table)
+	// The rows are locked in the order upsertSessions locks them, which is why the ids take the sessions table's collation.
+	sql := `
+WITH reached AS (
+    SELECT lane_account_id COLLATE "C" AS lane_account_id, session_id COLLATE "C" AS session_id, max(ts) AS last_seen
+    FROM ` + s.cfg.Table + where + ` AND lane_account_id <> '' AND session_id <> ''
+    GROUP BY 1, 2
+), cleared AS (` + fmt.Sprintf(insertSessionsSQL, sessions) + `
+    SELECT lane_account_id, session_id, last_seen, '', ` + at + `, '', '', ` + at + `, '', '', 0, '' FROM reached
+    ORDER BY lane_account_id, session_id` + mergeSessionsSQL + `
+)
+SELECT count(*) FROM ` + sessions + ` AS stored JOIN reached USING (lane_account_id, session_id)
+WHERE (title <> '' AND title_at < ` + at + `) OR (metadata NOT IN ('', '{}') AND metadata_at < ` + at + `)`
+	var cleared int64
+	if err := s.pool.QueryRow(ctx, sql, args...).Scan(&cleared); err != nil {
+		return 0, fmt.Errorf("usage/postgres: erase sessions: %w", err)
+	}
+	return cleared, nil
 }

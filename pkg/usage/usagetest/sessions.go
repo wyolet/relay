@@ -1,7 +1,9 @@
 package usagetest
 
 import (
+	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -160,6 +162,144 @@ func RunSessionRetention(t *testing.T, r usage.Reader, write func([]usage.Event)
 	write([]usage.Event{sessionEvent("acct-1", "ended", "e-2", now, nil)})
 	if s := read("ended"); s == nil || s.Title != "" {
 		t.Errorf("id used again after its session was gone = %+v, want no title", s)
+	}
+}
+
+func by(principal, project, title string) func(*usage.Event) {
+	return func(ev *usage.Event) {
+		ev.PrincipalID, ev.ProjectID = principal, project
+		if title != "" {
+			ev.SessionTitle, ev.SessionMetadata = &title, map[string]string{"from": title}
+		}
+	}
+}
+
+// eraseEvents are sessions of two principals in two projects.
+func eraseEvents() []usage.Event {
+	return []usage.Event{
+		sessionEvent("acct-1", "mine", "m-1", at(0), func(ev *usage.Event) {
+			by("u-1", "p-1", "Mine")(ev)
+			ev.SessionParentID, ev.Tokens, ev.CostNanos = "parent", sdkusage.Tokens{"input": 7}, ptr64(70)
+		}),
+		sessionEvent("acct-1", "metadata", "d-1", at(0), func(ev *usage.Event) {
+			by("u-1", "p-2", "")(ev)
+			ev.SessionMetadata = map[string]string{"k": "v"}
+		}),
+		sessionEvent("acct-1", "shared", "s-1", at(0), by("u-1", "p-2", "")),
+		sessionEvent("acct-1", "shared", "s-2", at(1), by("u-2", "p-2", "Shared")),
+		sessionEvent("acct-1", "untitled", "n-1", at(0), by("u-1", "p-2", "")),
+		sessionEvent("acct-1", "emptied", "e-1", at(0), func(ev *usage.Event) {
+			by("u-1", "p-2", "")(ev)
+			ev.SessionTitle, ev.SessionMetadata = new(""), map[string]string{}
+		}),
+		sessionEvent("acct-1", "theirs", "t-1", at(0), func(ev *usage.Event) {
+			by("u-2", "p-1", "Theirs")(ev)
+			ev.SessionParentID = "mine"
+		}),
+		sessionEvent("acct-2", "mine", "o-1", at(0), by("u-2", "p-2", "Another account's")),
+	}
+}
+
+// RunSessionErase checks a store that can clear titles and metadata. r is empty, and write stores events.
+func RunSessionErase(t *testing.T, r usage.Reader, write func([]usage.Event)) {
+	t.Helper()
+	write(eraseEvents())
+	read := func(account, id string) usage.Session {
+		t.Helper()
+		s, err := r.Session(t.Context(), account, id)
+		if err != nil || s == nil {
+			t.Fatalf("Session(%q, %q) = %v, %v", account, id, s, err)
+		}
+		s.FirstSeen, s.LastSeen = normalizeTime(s.FirstSeen), normalizeTime(s.LastSeen)
+		return *s
+	}
+	erase := func(e usage.SessionErase, want int64) {
+		t.Helper()
+		if n, err := r.EraseSessions(t.Context(), e); err != nil || n != want {
+			t.Fatalf("EraseSessions(%+v) = %d, %v, want %d", e, n, err, want)
+		}
+	}
+	title := func(id, want string) {
+		t.Helper()
+		if s := read("acct-1", id); s.Title != want || s.Metadata["from"] != want {
+			t.Errorf("session %s: title %q metadata %v, want %q in both", id, s.Title, s.Metadata, want)
+		}
+	}
+
+	keys := [][2]string{{"acct-1", "mine"}, {"acct-1", "metadata"}, {"acct-1", "shared"}, {"acct-1", "untitled"}, {"acct-1", "emptied"}, {"acct-1", "theirs"}, {"acct-2", "mine"}}
+	want := map[[2]string]usage.Session{}
+	for _, k := range keys {
+		s := read(k[0], k[1])
+		if s.ID != "theirs" && s.AccountID != "acct-2" {
+			s.Title, s.Metadata = "", nil
+		}
+		want[k] = s
+	}
+	if _, err := r.EraseSessions(t.Context(), usage.SessionErase{At: at(10)}); err == nil {
+		t.Error("an erase without a selection was accepted")
+	}
+	erase(usage.SessionErase{PrincipalID: "u-1", ProjectID: "p-3", At: at(10)}, 0)
+	erase(usage.SessionErase{PrincipalID: "u-1", At: at(10)}, 3)
+	for _, k := range keys {
+		assertEqual(t, "session "+k[1]+" of "+k[0]+" after the erase", read(k[0], k[1]), want[k])
+	}
+	for name, q := range map[string]usage.EventQuery{
+		"parent":     {ParentID: []string{"parent"}},
+		"session id": {SessionID: []string{"mine"}, PrincipalID: []string{"u-1"}},
+	} {
+		if n, err := r.Count(t.Context(), q, 0); err != nil || n != 1 {
+			t.Errorf("records found by %s after the erase = %d, %v, want 1", name, n, err)
+		}
+	}
+
+	write([]usage.Event{
+		sessionEvent("acct-1", "mine", "m-2", at(9), by("u-1", "p-1", "Started before")),
+		sessionEvent("acct-1", "untitled", "n-2", at(9), by("u-1", "p-2", "Started before")),
+	})
+	title("mine", "")
+	title("untitled", "")
+	write([]usage.Event{sessionEvent("acct-1", "mine", "m-3", at(11), by("u-1", "p-1", "Started after"))})
+	title("mine", "Started after")
+	erase(usage.SessionErase{PrincipalID: "u-1", At: at(10)}, 0)
+	title("mine", "Started after")
+
+	erase(usage.SessionErase{ProjectID: "p-1", At: at(20)}, 2)
+	title("mine", "")
+	title("theirs", "")
+	if s := read("acct-2", "mine"); s.Title != "Another account's" {
+		t.Errorf("another project's session: title %q", s.Title)
+	}
+}
+
+// RunSessionEraseRefused checks a store that keeps titles and metadata on its records: it refuses only when a reached session has one.
+func RunSessionEraseRefused(t *testing.T, open Open) {
+	t.Helper()
+	r := open(t, append(eraseEvents(), sessionEvent("acct-1", "plain", "p-1", at(0), by("u-3", "p-3", ""))))
+	for _, tc := range []struct {
+		name  string
+		erase usage.SessionErase
+		left  string
+	}{
+		{"a principal with titles", usage.SessionErase{PrincipalID: "u-1"}, "for 3 sessions"},
+		{"a project with titles", usage.SessionErase{ProjectID: "p-1"}, "for 2 sessions"},
+		{"a principal without any", usage.SessionErase{PrincipalID: "u-3"}, ""},
+		{"nothing selected", usage.SessionErase{PrincipalID: "u-1", ProjectID: "p-3"}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			n, err := r.EraseSessions(t.Context(), tc.erase)
+			if n != 0 {
+				t.Errorf("cleared %d", n)
+			}
+			if tc.left == "" && err != nil {
+				t.Errorf("err = %v, want none", err)
+			}
+			if tc.left != "" && (!errors.Is(err, usage.ErrSessionEraseUnsupported) || !strings.Contains(err.Error(), tc.left)) {
+				t.Errorf("err = %v, want ErrSessionEraseUnsupported with %q", err, tc.left)
+			}
+		})
+	}
+	if s, err := r.Session(t.Context(), "acct-1", "mine"); err != nil || s == nil || s.Title != "Mine" {
+		t.Errorf("session after the refusal = %+v, %v, want it unchanged", s, err)
 	}
 }
 

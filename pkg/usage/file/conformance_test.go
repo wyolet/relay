@@ -12,3 +12,9 @@ func TestReaderConformance(t *testing.T) {
 		return NewReader(writeFixture(t, events))
 	})
 }
+
+func TestReaderSessionErase(t *testing.T) {
+	usagetest.RunSessionEraseRefused(t, func(t *testing.T, events []usage.Event) usage.Reader {
+		return NewReader(writeFixture(t, events))
+	})
+}

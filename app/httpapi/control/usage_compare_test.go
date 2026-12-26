@@ -48,6 +48,10 @@ func (f *filteringUsageReader) Session(context.Context, string, string) (*usagel
 	return nil, nil
 }
 
+func (f *filteringUsageReader) EraseSessions(context.Context, usagelog.SessionErase) (int64, error) {
+	return 0, nil
+}
+
 func newCompareHarness(t *testing.T, authzr authz.Authorizer, reader usagelog.Reader) http.Handler {
 	t.Helper()
 	r, api := testAPI(t, scopeActors)

@@ -88,6 +88,15 @@ func (r *Reader) Session(_ context.Context, accountID, id string) (*usage.Sessio
 	return usage.SessionOf(all, accountID, id)
 }
 
+// EraseSessions refuses when a reached session has a title or metadata: the file is only appended to.
+func (r *Reader) EraseSessions(_ context.Context, e usage.SessionErase) (int64, error) {
+	all, err := r.scan()
+	if err != nil {
+		return 0, err
+	}
+	return 0, usage.RefuseSessionErase(all, e)
+}
+
 // scan reads every event in the file (no filter/limit; callers evaluate
 // via usage.FilterEvents). A missing file yields an empty slice, not an
 // error — useful at boot before any request has fired.

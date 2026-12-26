@@ -63,6 +63,19 @@ func TestIntegration_SessionRetention(t *testing.T) {
 	})
 }
 
+func TestIntegration_SessionErase(t *testing.T) {
+	dsn := os.Getenv("RELAY_TEST_CH_DSN")
+	if dsn == "" {
+		t.Skip("RELAY_TEST_CH_DSN unset; skipping live ClickHouse erase check")
+	}
+	s, err := New(Config{DSN: scratchDatabase(t, dsn), WALDir: t.TempDir()})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	usagetest.RunSessionErase(t, s, func(events []usage.Event) { usagetest.WriteInPairs(t, events, s.insertBatch) })
+}
+
 // scratchDatabase creates a database dropped at cleanup and returns dsn pointed at it. usage_events is addressed unqualified, so the fixture's fixed timestamps would otherwise mix with every other row on the server.
 func scratchDatabase(t *testing.T, dsn string) string {
 	t.Helper()

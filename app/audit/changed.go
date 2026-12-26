@@ -46,6 +46,17 @@ func Changed(ctx context.Context, fields []string) {
 	f.mu.Unlock()
 }
 
+// Counted attaches how many things the action reached to the in-flight event. No-op outside an audited request.
+func Counted(ctx context.Context, counts map[string]int64) {
+	f := fromContext(ctx)
+	if f == nil {
+		return
+	}
+	f.mu.Lock()
+	f.counts = counts
+	f.mu.Unlock()
+}
+
 func changeOf(fields []string) *Change {
 	kept := make([]string, 0, len(fields))
 	for _, p := range fields {
