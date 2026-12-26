@@ -168,7 +168,7 @@ curl http://localhost:8080/v1/generate \
 
 | Field | Meaning |
 | --- | --- |
-| `model` | Model reference, same rules as the vendor shapes. A single string. |
+| `model` | Model reference, same rules as the vendor shapes. A single string; an array is a `400`. |
 | `input` | A string (one user message) or an array of items: `message`, `function_call`, `function_call_output`, `reasoning`. Message `content` is a string or an array of parts (`input_text`, `input_image`, `input_file`). |
 | `instructions` | Start-of-conversation system instructions |
 | `model_config` | Per-model options keyed by model reference: `sampling` (`temperature`, `top_p`, `top_k`, `max_tokens`, `stop`, `seed`, ...), `reasoning`, `output` |
@@ -229,7 +229,7 @@ A call can have several `function_call_output` items. Each is a new item at the 
 
 What the harness does:
 
-1. When a reply has calls, start them all. Send the next request with an output for **every** one of them: the result of a call that ended quickly, `in_progress` for one that still runs. Do not hold the request back for a slow call. This holds for any `finish_reason`; a call you do not run gets `failed`.
+1. When a reply has calls, start them all. Send the next request with an output for **every** one of them: the result of a call that ended quickly, `in_progress` for one that still runs. Wait a few seconds at most, so that quick calls can end. This holds for any `finish_reason`; a call you do not run gets `failed`.
 2. While a call runs, send another `in_progress` output when the model should know how it goes. Relay sends no reports of its own, and each request you send is one the model answers, so when to do it is up to you.
 3. When the call ends, append its final output. Nothing may follow it for that call. Calls end in any order, and the model can make new ones meanwhile.
 4. When you stop a call, or find it gone after a restart, report it as `incomplete`, also when it had no output yet. If the model should be able to stop a call, give it a tool that takes the `call_id`; that tool's own call needs an output too.

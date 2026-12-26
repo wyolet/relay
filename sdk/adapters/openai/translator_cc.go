@@ -27,7 +27,7 @@ type CCTranslator struct{}
 // fields. OLLAMA DIVERGES FROM OPENAI: it maps its Thinking output to
 // "reasoning", whereas OpenAI-compatible o-series / DeepSeek upstreams use
 // "reasoning_content". The shared OpenAI adapter handles both rather than
-// forking a near-identical pkg/adapters/ollama for a single field name; if
+// forking a near-identical adapters/ollama for a single field name; if
 // Ollama's divergence grows beyond this, promote it to its own vendor adapter.
 const (
 	ccReasoningFieldStd    = "reasoning_content" // o-series / DeepSeek / vLLM

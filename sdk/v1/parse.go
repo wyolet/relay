@@ -13,7 +13,7 @@ import (
 //   - unsupported item types return an explicit error (caller maps to 400)
 //   - unsupported tool types return an explicit error (caller maps to 400)
 //   - a tool output or request_config value outside the contract, an unknown name in relay's placeholder namespace, or a broken history of a request that uses statuses, returns the error of Request.Validate
-//   - model string → []string{model}; array accepted but multiplex rejected at runtime
+//   - model string → []string{model}; an array of one is accepted too, a longer one returns ErrMultiplexNotImplemented
 func Parse(body []byte) (*Request, error) {
 	var wire struct {
 		Model         ModelRefs                  `json:"model"`

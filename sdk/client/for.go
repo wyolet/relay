@@ -56,6 +56,7 @@ func WithClient(opts ...Option) TargetOption {
 
 // For resolves a model ref against the embedded catalog and returns a wired
 // client. ref forms: "gpt-4o", "openai/gpt-4o", "gpt-4o@openai-direct".
+// The client replaces Request.Model with the model of ref in every request.
 func For(ref, apiKey string, opts ...TargetOption) (*Client, error) {
 	cat, err := catalog.Load()
 	if err != nil {

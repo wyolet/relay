@@ -12,7 +12,7 @@ import "encoding/json"
 //   - Server inbound: the relay's /v1/generate spec uses it so the generic
 //     cross-shape dispatch (inbound → canonical → upstream) serves canonical
 //     with no special-casing.
-//   - Client target: a canonical client (pkg/relay/client) uses it to talk to
+//   - Client target: a canonical client (package client) uses it to talk to
 //     a relay server — serialize the canonical request, parse the canonical
 //     response — exactly as a vendor translator is used to talk to a vendor.
 type IdentityTranslator struct{}

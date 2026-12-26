@@ -32,7 +32,7 @@ func RelayWS(baseURL, relayKey string, opts ...Option) *Client {
 }
 
 // frame protocol — mirrors app/transport/ws on the wire. Defined here too
-// because pkg/ may not import app/ (canonical purity rule 10).
+// because the SDK may not import app/ (canonical purity rule 10).
 type wsRequestFrame struct {
 	ID      string          `json:"id"`
 	Payload json.RawMessage `json:"payload"`

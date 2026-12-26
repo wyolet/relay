@@ -78,7 +78,7 @@ A call has one or more outputs (`v1.FunctionCallOutput`), each a new item at the
 | It ended | its real output | `v1.StatusCompleted` or `v1.StatusFailed` |
 | It was stopped, or was lost in a restart | what is known of it | `v1.StatusIncomplete` |
 
-- **The next request has an output for every call of the last reply.** Do not hold the request back for a slow call: report it as running. That holds for any finish reason; a call you do not run gets `v1.StatusFailed`.
+- **The next request has an output for every call of the last reply.** Wait a few seconds at most, so that quick calls can end, and report the rest as running. That holds for any finish reason; a call you do not run gets `v1.StatusFailed`.
 - **Say each thing once.** A call without news needs nothing in a request.
 - **One final output per call**, and nothing after it. The last three rows can come many requests later, and calls can end in any order.
 - **Append only, and keep a call with all its outputs in the history while it runs.** An output whose call is gone is refused. To shorten a history, take out calls whose result the model has already had, each with all of its outputs.
@@ -105,6 +105,7 @@ type harness struct {
 	tools   *v1.ToolsConfig
 	run     func(ctx context.Context, call *v1.FunctionCall) (string, error)
 	quick   time.Duration // how long calls may hold up the model, for example 3 seconds
+	report  time.Duration // how often the model hears that a call still runs; 0 for never
 	news    chan v1.Item  // buffered: later outputs of calls, and messages of the user
 	history []v1.Item     // only ever appended to
 }
@@ -147,13 +148,13 @@ func (h *harness) converse(ctx context.Context) error {
 	}
 }
 
-// firstOutputs starts calls and returns one output for each: the final one if the call ends within h.quick, else one that says it runs. The final output of such a call follows on h.news.
+// firstOutputs starts calls and returns one output for each: the final one if the call ends within h.quick, else one that says it runs. Progress and the final output of such a call follow on h.news.
 func (h *harness) firstOutputs(ctx context.Context, calls []*v1.FunctionCall) []v1.Item {
+	began := time.Now()
 	ended := make([]chan *v1.FunctionCallOutput, len(calls))
 	for i, call := range calls {
 		ended[i] = make(chan *v1.FunctionCallOutput, 1)
 		go func() {
-			began := time.Now()
 			text, err := h.run(ctx, call)
 			out := &v1.FunctionCallOutput{CallID: call.CallID, Status: v1.StatusCompleted, Output: text}
 			if err != nil {
@@ -172,14 +173,43 @@ func (h *harness) firstOutputs(ctx context.Context, calls []*v1.FunctionCall) []
 			outputs = append(outputs, out)
 		case <-quick.Done():
 			outputs = append(outputs, &v1.FunctionCallOutput{CallID: call.CallID, Status: v1.StatusInProgress})
-			go func() { h.news <- <-ended[i] }()
+			go func() {
+				reports := time.Tick(h.report)
+				for {
+					select {
+					case out := <-ended[i]:
+						h.news <- out
+						return
+					case <-reports:
+						h.news <- &v1.FunctionCallOutput{CallID: call.CallID, Status: v1.StatusInProgress, RunningSeconds: new(int(time.Since(began).Seconds()))}
+					}
+				}
+			}()
 		}
 	}
 	return outputs
 }
 ```
 
-A message of the user goes on `news` too, and so does progress: send it from the goroutine that sends the final output, so that none can follow it. `converse` returns when the turn is over and nothing runs; call it again once the next message of the user is on `news`. `model` can change between any two requests, also while calls run.
+```go
+h := &harness{
+	client: client.Relay("https://relay.example.com", "relay-key"),
+	model:  "claude-sonnet-5-5",
+	tools: &v1.ToolsConfig{Definitions: v1.Tools{&v1.FunctionTool{
+		Name:        "shell",
+		Description: "Runs a shell command.",
+		Parameters:  json.RawMessage(`{"type":"object","properties":{"command":{"type":"string"}},"required":["command"]}`),
+	}}},
+	run:    run, // your code; call.Arguments is JSON that fits Parameters
+	quick:  3 * time.Second,
+	report: 5 * time.Minute,
+	news:   make(chan v1.Item, 64),
+}
+```
+
+A message of the user goes on `news` too. Send progress only from the goroutine that passes on the final output, as above, and not from `run`: there it could follow the final output of a call that ended within `quick`, and be refused. `converse` returns when the turn is over and nothing runs; call it again once the next message of the user is on `news`.
+
+With `client.Relay`, `model` can change between any two requests, also while calls run. A client of `client.ForMode` or `client.For` keeps the model it was built with and ignores `Request.Model`.
 
 A request that failed can be sent again as it is, because relay keeps nothing between requests.
 

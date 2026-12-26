@@ -106,7 +106,7 @@ Empty arguments to `client.Relay` fall back to the environment:
 
 | Variable | Meaning |
 | --- | --- |
-| `WR_BASE_URL` | Relay's inference URL, used when `baseURL` is empty |
+| `WR_BASE_URL` | Relay's inference URL without `/v1`, used when `baseURL` is empty |
 | `WR_API_KEY` | Relay key, used when `relayKey` is empty |
 | `WR_USAGE` | Default `X-WR-Usage` header. `full` adds the `relay_usage` block (request id, tokens, attempts, timing) to every response. |
 | `WR_HEADERS` | Extra headers on every request, as `name1=value1,name2=value2`. Options passed to `client.Relay` override them. |

@@ -7,8 +7,8 @@ import (
 )
 
 // ErrMultiplexNotImplemented is returned when the request specifies more than
-// one model. The wire shape accepts []string; v1 runtime rejects multiplex so
-// future support is additive.
+// one model. Parse reads an array of models but accepts only one, so future
+// support is additive.
 var ErrMultiplexNotImplemented = errors.New("multiplex_not_implemented")
 
 // ErrUnsupportedRequest wraps a SerializeRequest error for a request the
@@ -106,7 +106,8 @@ func (r *Request) MarshalJSON() ([]byte, error) {
 
 // ModelRefs is the string-or-array union for the model field.
 // Unmarshal accepts a JSON string OR a JSON array of strings.
-// Always normalized to []string internally.
+// Always normalized to []string internally. A relay server takes only the
+// string, which is what one ref marshals to; it refuses an array with a 400.
 type ModelRefs []string
 
 // MarshalJSON emits a single ref as a bare string, multiple as an array.

@@ -13,10 +13,10 @@
 //
 // # What this package is NOT
 //
-// This package knows nothing about specific vendors. It imports no app/, internal/,
-// or pkg/adapters/* code. It is vendorable: external consumers can use the
-// canonical types and Translator interface without pulling in any relay
-// application code.
+// This package knows nothing about specific vendors. It imports no
+// adapters/* code and nothing from the relay server module. It is vendorable:
+// external consumers can use the canonical types and Translator interface
+// without pulling in any relay application code.
 //
 // # Design principles
 //

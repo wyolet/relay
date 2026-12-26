@@ -19,7 +19,8 @@ type ToolsConfig struct {
 }
 
 // FunctionTool is a caller-executed tool. The caller's code receives the
-// tool_call item and submits a tool_result in the next request.
+// function_call item (FunctionCall) and submits a function_call_output
+// (FunctionCallOutput) in the next request.
 //
 // ProviderData carries the vendor's original tool definition when a shape with no canonical equivalent was lowered onto this type (rule 8, the tool-side analogue of an item's opaque blob): the owning adapter re-emits it verbatim on a same-vendor round-trip, every other adapter sees the lowered function schema. Customers never construct it.
 type FunctionTool struct {

@@ -13,8 +13,7 @@
 // Configuration mirrors the OpenAI SDK: base URL, API key, auth header/scheme,
 // extra default headers, request path, and HTTP client are all settable.
 //
-// Imports only the standard library, pkg/relay/v1, and the pure vendor
-// translators — none of relay's server-side dependency graph.
+// Imports nothing from the relay server module.
 package client
 
 import (
@@ -131,6 +130,9 @@ func (c *Client) Close() error {
 
 // Relay targets a relay server's canonical endpoint (POST /v1/generate). The
 // primary use: full key pooling, routing, limits, and observability.
+//
+// baseURL is relay's address without /v1, which the client adds. Each request
+// goes to its own Request.Model.
 //
 // Empty baseURL/relayKey fall back to WR_BASE_URL / WR_API_KEY; WR_USAGE,
 // WR_HEADERS, and WR_TIMEOUT supply further defaults. Explicit opts override
