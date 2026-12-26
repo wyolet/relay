@@ -49,17 +49,37 @@ Reviewers are agents of the shared `ci` plugin. They run on GitHub-hosted runner
 | PR from `fix/**` into `main`, on opening and each push | the full tier, then the bug-reviewer |
 | PR from `epic/**` leaving draft | `gate.yml`: the full tier, then the spec check, then the bug, test, performance and cleanup reviewers side by side |
 | PR from `batch/**` leaving draft | `gate.yml`: the full tier, then the test and cleanup reviewers |
+| The label `recheck` on such a PR, once it left draft | `gate.yml` on the newest commit: [what is still due](#running-the-gate-again) |
 | New code on an epic's PR | `approval.yml`: a gate still running is cancelled, and the bug-reviewer's earlier approval is dismissed |
 
 Each stage starts only after the one before it passed. The spec check reads the ClickUp Doc on the `Spec:` line of the epic's pull request description. The gate's full tier reports as `check / <job>`, beside the PR's own checks.
 
-To run the gate again, for example after the findings were fixed:
+### Running the gate again
+
+A push starts no gate. When the findings are fixed and answered, add the label `recheck`:
 
 ```sh
-gh workflow run gate.yml --ref epic/<slug> -f pr=<n> -f spec=false -f reviewers='["bug-reviewer"]'
+gh pr edit <n> --add-label recheck
 ```
 
-`--ref` is the pull request's own branch; the gate fails on any other. `spec=false` leaves out the spec check, which is also how an epic whose spec holds something private runs. Without `reviewers` the usual ones for the branch run. GitHub accepts a dispatch only for a workflow that `main` has; until then, turn the pull request to draft and back, which runs every stage.
+The run belongs to the pull request, so its jobs are among the pull request's checks. `scripts/gate-plan.sh` chooses what runs from the reports the CI app already posted there:
+
+| Branch | Reports on the PR | Runs |
+|---|---|---|
+| `epic/**` | the bug-reviewer's, also when dismissed | the full tier, then the bug-reviewer |
+| `epic/**` | not the bug-reviewer's: the full tier or the spec check failed | everything, as on leaving draft |
+| `batch/**` | the test and the cleanup reviewer's | the full tier |
+| `batch/**` | not both | everything, as on leaving draft |
+
+The run takes the label off when it starts, so adding it again starts the next round and cancels one still running. On a draft, a fork's PR or any other branch the label starts nothing and stays on: take it off before adding it again. GitHub starts no run for a PR that conflicts with its base.
+
+Start the gate by hand only for another choice of stages, such as an epic whose spec holds something private and must run without the spec check:
+
+```sh
+gh workflow run gate.yml --ref epic/<slug> -f pr=<n> -f spec=false
+```
+
+`--ref` is the pull request's own branch; the gate fails on any other. `-f reviewers='["bug-reviewer"]'` names the reviewers; without it the usual ones for the branch run. Such a run is not among the pull request's checks, and GitHub accepts it only for a workflow that `main` has.
 
 The jobs that hold secrets run only for branches of this repository. A pull request from a fork gets the light or the full tier and no review, and the gate refuses its number when started by hand.
 
