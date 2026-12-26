@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -36,8 +37,8 @@ func claudeReply(t *testing.T, stopReason string, blocks ...string) string {
 	event("message_start", `{"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","model":"claude-opus-5","content":[],"usage":{"input_tokens":5,"output_tokens":1}}}`)
 	for i, raw := range blocks {
 		var block struct {
-			Type, Text, ID, Name string
-			Input                json.RawMessage
+			Type, Text, ID, Name, Thinking, Signature string
+			Input                                     json.RawMessage
 		}
 		if err := json.Unmarshal([]byte(raw), &block); err != nil {
 			t.Fatal(err)
@@ -48,8 +49,15 @@ func claudeReply(t *testing.T, stopReason string, blocks ...string) string {
 			start = object{"type": "tool_use", "id": block.ID, "name": block.Name, "input": object{}}
 			delta = object{"type": "input_json_delta", "partial_json": string(block.Input)}
 		}
+		if block.Type == "thinking" {
+			start = object{"type": "thinking", "thinking": "", "signature": ""}
+			delta = object{"type": "thinking_delta", "thinking": block.Thinking}
+		}
 		event("content_block_start", asJSON(t, object{"type": "content_block_start", "index": i, "content_block": start}))
 		event("content_block_delta", asJSON(t, object{"type": "content_block_delta", "index": i, "delta": delta}))
+		if block.Type == "thinking" {
+			event("content_block_delta", asJSON(t, object{"type": "content_block_delta", "index": i, "delta": object{"type": "signature_delta", "signature": block.Signature}}))
+		}
 		event("content_block_stop", asJSON(t, object{"type": "content_block_stop", "index": i}))
 	}
 	event("message_delta", asJSON(t, object{"type": "message_delta", "delta": object{"stop_reason": stopReason}, "usage": object{"output_tokens": 7}}))
@@ -174,6 +182,10 @@ func TestDispatch_WaitIsLeftOutForTheHopThatDeclaredIt(t *testing.T) {
 func TestDispatch_WholeConversationInClaudesOwnForm(t *testing.T) {
 	const (
 		callsBoth = `{"type":"tool_use","id":"toolu_1","name":"shell","input":{"command":"make test"}}`
+		// Claude signs its thinking together with everything sent before it, so thinking that a body leaves out once stays out.
+		thinksAndWaits = `{"type":"thinking","thinking":"Nothing to say yet.","signature":"sig_waited"}`
+		thinksAndSays  = `{"type":"thinking","thinking":"Lint is done.","signature":"sig_said"}`
+
 		callsLint = `{"type":"tool_use","id":"toolu_2","name":"shell","input":{"command":"make lint"}}`
 	)
 	turns := []struct {
@@ -188,12 +200,13 @@ func TestDispatch_WholeConversationInClaudesOwnForm(t *testing.T) {
 			`{"type":"function_call_output","call_id":"toolu_1","status":"in_progress"}`,
 			`{"type":"function_call_output","call_id":"toolu_2","status":"in_progress"}`,
 		}, "tool_use", []string{saysBothRun, waits}, v1.FinishReasonWaiting, 1},
-		{[]string{`{"type":"function_call_output","call_id":"toolu_1","status":"in_progress","running_seconds":600,"output":"120 of 228"}`}, "tool_use", []string{waits}, v1.FinishReasonWaiting, 0},
-		{[]string{`{"type":"function_call_output","call_id":"toolu_2","status":"failed","output":"2 findings"}`}, "end_turn", []string{`{"type":"text","text":"Lint failed."}`}, v1.FinishReasonWaiting, 1},
+		{[]string{`{"type":"function_call_output","call_id":"toolu_1","status":"in_progress","running_seconds":600,"output":"120 of 228"}`}, "tool_use", []string{thinksAndWaits, waits}, v1.FinishReasonWaiting, 1},
+		{[]string{`{"type":"function_call_output","call_id":"toolu_2","status":"failed","output":"2 findings"}`}, "end_turn", []string{thinksAndSays, `{"type":"text","text":"Lint failed."}`}, v1.FinishReasonWaiting, 2},
 		{[]string{
 			`{"type":"message","role":"user","content":"And the tests?"}`,
 			`{"type":"function_call_output","call_id":"toolu_1","status":"completed","output":"228 passed"}`,
 		}, "end_turn", []string{`{"type":"text","text":"They passed."}`}, v1.FinishReasonStop, 1},
+		{[]string{`{"type":"message","role":"user","content":"Wait a little."}`}, "tool_use", []string{waits}, v1.FinishReasonStop, 0},
 		{[]string{`{"type":"message","role":"user","content":"Thanks."}`}, "end_turn", []string{`{"type":"text","text":"Sure."}`}, v1.FinishReasonStop, 1},
 	}
 	for mode, stream := range map[string]bool{"buffered": false, "streamed": true} {
@@ -243,8 +256,14 @@ func TestDispatch_WholeConversationInClaudesOwnForm(t *testing.T) {
 				} else if diff := cmp.Diff(messages, sent.Messages[:n]); n > 0 && diff != "" {
 					t.Errorf("turn %d: the messages sent before changed (-before +after):\n%s", i, diff)
 				}
-				// The message after a wait that left nothing in the history may still get the next result.
-				if turn.items > 0 {
+				if strings.Contains(body, "sig_waited") {
+					t.Errorf("turn %d: the thinking of a turn that only waited is sent: %s", i, body)
+				}
+				if said, sent := i > 3, strings.Contains(body, "sig_said"); said != sent {
+					t.Errorf("turn %d: the thinking before a text is sent %t, want %t: %s", i, sent, said, body)
+				}
+				// The message before a turn that only waited may still get the next result.
+				if turn.reply[len(turn.reply)-1] != waits || slices.Contains(turn.reply, saysBothRun) {
 					messages = sent.Messages
 				}
 

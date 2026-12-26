@@ -19,9 +19,9 @@ func addsWaitTool(req *v1.Request, rules v1.WireRules) bool {
 	return rules.AsyncToolsNative && polyfill.DeclaresWaitTool(polyfill.Messages, req)
 }
 
-// asyncToolResults returns req with its outputs in the order of polyfill.OutputsFirst, each in the form of asyncToolResult. req is never modified.
+// asyncToolResults returns req without the replies polyfill.WithoutUnseenReplies leaves out and with its outputs in the order of polyfill.OutputsFirst, each in the form of asyncToolResult. req is never modified.
 func asyncToolResults(req *v1.Request) *v1.Request {
-	ordered := polyfill.OutputsFirst(req)
+	ordered := polyfill.OutputsFirst(polyfill.WithoutUnseenReplies(req))
 	reported := map[string]bool{}
 	for i, it := range ordered.Input {
 		switch v := it.(type) {

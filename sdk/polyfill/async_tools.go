@@ -85,6 +85,51 @@ func OutputsFirst(req *v1.Request) *v1.Request {
 	return &changed
 }
 
+// WithoutUnseenReplies returns req without the replies that hold neither text nor a call, such as the reasoning before a call of WaitTool that was left out. The harness turns around such a reply are one (OutputsFirst), so its reasoning would move behind outputs it was written before. req is never modified, and is returned itself when it has no such reply.
+//
+// canonical: Reasoning of such a reply dropped — an upstream that signs reasoning refuses it after other items than it was written after.
+func WithoutUnseenReplies(req *v1.Request) *v1.Request {
+	kept := make([]v1.Item, 0, len(req.Input))
+	// reply is where the reply being read starts in kept, and seen whether it holds text or a call.
+	reply, inReply, seen := 0, false, true
+	end := func() {
+		if !seen {
+			kept = kept[:reply]
+		}
+		seen = true
+	}
+	for _, it := range req.Input {
+		visible, assistant := false, true
+		switch v := it.(type) {
+		case *v1.Reasoning:
+		case *v1.FunctionCall:
+			visible = true
+		case *v1.Message:
+			assistant = v.Role == v1.RoleAssistant
+			visible = hasContent(v)
+		default:
+			assistant = false
+		}
+		switch {
+		case !assistant:
+			end()
+			inReply = false
+		case !inReply:
+			inReply, reply, seen = true, len(kept), visible
+		default:
+			seen = seen || visible
+		}
+		kept = append(kept, it)
+	}
+	end()
+	if len(kept) == len(req.Input) {
+		return req
+	}
+	changed := *req
+	changed.Input = kept
+	return &changed
+}
+
 // orderHarnessTurns puts the outputs of req, each as write returns it, in the order AsyncToolsFallback describes.
 func orderHarnessTurns(req *v1.Request, write func(out *v1.FunctionCallOutput, call *toolCall, late bool, calls *toolCalls) v1.Item) *v1.Request {
 	from := slices.IndexFunc(req.Input, func(it v1.Item) bool {

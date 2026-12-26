@@ -265,3 +265,29 @@ func TestAsyncTools_Choice(t *testing.T) {
 		}
 	}
 }
+
+// Reasoning that led to nothing the harness can see is left out for good, so what is sent later never moves it behind another output.
+func TestWithoutUnseenReplies(t *testing.T) {
+	think := func(id string) v1.Item { return &v1.Reasoning{ID: id} }
+	says := func(text string) v1.Item {
+		return &v1.Message{Role: v1.RoleAssistant, Content: []v1.Part{&v1.OutputTextPart{Text: text}}}
+	}
+	asks := &v1.Message{Role: v1.RoleUser, Content: []v1.Part{&v1.TextPart{Text: "hi"}}}
+	call, out := &v1.FunctionCall{CallID: "c1", Name: "f"}, &v1.FunctionCallOutput{CallID: "c1", Status: v1.StatusInProgress}
+	for _, tc := range []struct {
+		name     string
+		in, want []v1.Item
+	}{
+		{"between outputs", []v1.Item{asks, think("a"), call, out, think("b"), out}, []v1.Item{asks, think("a"), call, out, out}},
+		{"with an empty message", []v1.Item{asks, think("a"), says(""), asks}, []v1.Item{asks, asks}},
+		{"at the end", []v1.Item{asks, think("a"), think("b")}, []v1.Item{asks}},
+		{"before a text", []v1.Item{asks, think("a"), says("x"), asks, think("b"), says("y")}, []v1.Item{asks, think("a"), says("x"), asks, think("b"), says("y")}},
+		{"after a text", []v1.Item{asks, says("x"), think("a"), asks}, []v1.Item{asks, says("x"), think("a"), asks}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if diff := cmp.Diff(tc.want, WithoutUnseenReplies(&v1.Request{Input: tc.in}).Input); diff != "" {
+				t.Errorf("(-want +got):\n%s", diff)
+			}
+		})
+	}
+}
