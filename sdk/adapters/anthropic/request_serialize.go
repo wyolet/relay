@@ -60,7 +60,7 @@ func (AnthropicTranslator) SerializeRequestWithRules(req *v1.Request, rules v1.W
 	// Tools are task-level (req.Tools), shared across models — not per-model.
 	if tc := req.Tools; tc != nil {
 		allowed := allowedToolNames(tc.Choice)
-		if declaresWaitTool(req, rules) {
+		if addsWaitTool(req, rules) {
 			out.Tools = append(out.Tools, waitTool)
 		}
 		for _, tool := range tc.Definitions {

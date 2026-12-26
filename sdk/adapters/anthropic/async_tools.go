@@ -1,132 +1,181 @@
 package anthropic
 
 import (
-	"github.com/wyolet/relay/sdk/internal/calltext"
-	"github.com/wyolet/relay/sdk/polyfill"
-	v1 "github.com/wyolet/relay/sdk/v1"
+	"bytes"
+	"encoding/json"
+	"slices"
+
+	"github.com/wyolet/relay/sdk/internal/jsonscan"
 )
 
-// Anthropic's own form for calls that run in the background: every output is a tool result with a status, and the model waits with a tool of Anthropic's. https://platform.claude.com/docs/en/agents-and-tools/tool-use/async-tools
-
-// stoppedCallText ends the result of a call that was stopped, in the words of Anthropic's documentation. Changing it, like changing the other texts of asyncToolResult, changes messages already sent and so breaks the upstream's prompt cache.
-const stoppedCallText = "This tool call was stopped before it finished. Its outcome is unknown."
-
-// waitTool goes first in tools, so it keeps its place when the caller adds tools. It names no longest wait: how long to wait is up to the caller.
-var waitTool = anthropicCanonTool{Type: "wait_20261101", Name: polyfill.WaitTool}
-
-// declaresWaitTool reports whether req is sent with waitTool: also before any call runs, because adding the tool later breaks the prompt cache.
-func declaresWaitTool(req *v1.Request, rules v1.WireRules) bool {
-	return rules.AsyncToolsNative && req.Tools != nil && len(req.Tools.Definitions) > 0
-}
-
-// asyncToolResults returns req with its outputs in the order of polyfill.OutputsFirst, each in the form of asyncToolResult. req is never modified.
-func asyncToolResults(req *v1.Request) *v1.Request {
-	ordered := polyfill.OutputsFirst(req)
-	reported := map[string]bool{}
-	for i, it := range ordered.Input {
-		switch v := it.(type) {
-		case *v1.FunctionCall:
-			delete(reported, v.CallID)
-		case *v1.FunctionCallOutput:
-			ordered.Input[i] = asyncToolResult(v, reported[v.CallID])
-			reported[v.CallID] = true
-		}
-	}
-	return ordered
-}
-
-// asyncToolResult returns out with the text and the Status (asyncResultStatus) of its tool result. The result of a running or a stopped call names the call and says so. A late one that ends its call is never empty: the model could wait for more.
+// UsesAsyncTools reports whether a Messages request body uses Anthropic's async tools: it declares the wait tool, or holds a tool result that is running or that follows an earlier result of the same call. A call's first result is an ordinary one when it has completed or failed.
 //
-// canonical: RunningSeconds and SilentSeconds of a final output dropped — the call has ended, so they ask nothing of the model.
-func asyncToolResult(out *v1.FunctionCallOutput, late bool) *v1.FunctionCallOutput {
-	text, media := calltext.Split(out)
-	result := *out
-	switch out.Status {
-	case v1.StatusFailed:
-	case v1.StatusInProgress:
-		state := calltext.StillRunning(out) + "."
-		if text != "" {
-			state += "\nOutput so far:\n" + text
-		}
-		calltext.Set(&result, state, media)
-	case v1.StatusIncomplete:
-		state := out.CallID + ": " + stoppedCallText
-		if text != "" {
-			state = out.CallID + ":\n" + text + "\n" + stoppedCallText
-		}
-		calltext.Set(&result, state, media)
-		result.Status = v1.StatusFailed
-		if len(media) > 0 {
-			// The API refuses a failed result that holds anything but text, so only the text says it here.
-			result.Status = ""
-		}
-	default:
-		if late && text == "" && len(media) == 0 {
-			calltext.Set(&result, out.CallID+" has finished.", nil)
-		}
+// https://platform.claude.com/docs/en/agents-and-tools/tool-use/async-tool-errors#terms
+func UsesAsyncTools(body []byte) bool {
+	uses, ok := findAsyncTools(body)
+	if ok {
+		return uses
 	}
-	return &result
-}
-
-// asyncResultStatus returns the status of a tool_result block, "" for none, which means completed.
-func asyncResultStatus(s v1.Status) string {
-	switch s {
-	case v1.StatusInProgress:
-		return "running"
-	case v1.StatusCompleted, v1.StatusFailed:
-		return string(s)
+	// The scan reads no escaped key. Encoding the body anew writes keys without escapes.
+	var decoded any
+	if json.Unmarshal(body, &decoded) != nil {
+		return false
 	}
-	return ""
-}
-
-// ReaderFor implements v1.WireRulesReader: where the request declares waitTool, the model's calls of it are left out of the response. A caller's own tool of that name is never sent beside it (polyfill.NoNativeToolName).
-func (t AnthropicTranslator) ReaderFor(req *v1.Request, rules v1.WireRules) v1.Translator {
-	if !declaresWaitTool(req, rules) {
-		return t
-	}
-	return waitToolReader{t}
-}
-
-type waitToolReader struct{ AnthropicTranslator }
-
-func (waitToolReader) ParseResponse(body []byte) (*v1.Response, error) {
-	return parseResponse(body, true)
-}
-
-func (waitToolReader) NewToCanonicalStream() func(chunk []byte) ([]byte, error) {
-	return (&anthropicToCanonicalStream{dropWait: true}).translate
-}
-
-func (waitToolReader) NewSummaryStream() (func([]byte) ([]byte, error), func([]byte) bool) {
-	return (&anthropicToCanonicalStream{dropWait: true}).translate, anthropicAffectsSummary
-}
-
-// DecodeSummary parses the whole response, because the finish reason depends on which tools were called.
-func (r waitToolReader) DecodeSummary(body []byte) (v1.Summary, error) {
-	resp, err := r.ParseResponse(body)
+	plain, err := json.Marshal(decoded)
 	if err != nil {
-		return r.AnthropicTranslator.DecodeSummary(body)
+		return false
 	}
-	return v1.Summary{Tokens: resp.Usage, FinishReason: resp.FinishReason, ServiceTier: resp.ServiceTier}, nil
+	uses, _ = findAsyncTools(plain)
+	return uses
 }
 
-// callsSeen are the tool calls of one response.
-type callsSeen struct{ wait, other bool }
-
-// add notes a call of the tool name and reports whether to leave it out: it is one of waitTool and dropWait is set.
-func (c *callsSeen) add(name string, dropWait bool) bool {
-	if dropWait && name == polyfill.WaitTool {
-		c.wait = true
-		return true
+// findAsyncTools is UsesAsyncTools for a body jsonscan can read; ok is false when it cannot.
+func findAsyncTools(body []byte) (uses, ok bool) {
+	var history []callEvent
+	top := jsonscan.Object(body)
+	for top.Next() {
+		switch key := top.Key(); {
+		case jsonscan.KeyIs(key, "tools"):
+			if uses, ok := declaresWaitTool(top.Value()); uses || !ok {
+				return uses, ok
+			}
+		case jsonscan.KeyIs(key, "messages"):
+			var running, ok bool
+			if history, running, ok = appendCallEvents(history, top.Value()); running || !ok {
+				return running, ok
+			}
+		}
 	}
-	c.other = true
+	return hasLateResult(history), !top.Err()
+}
+
+func declaresWaitTool(tools []byte) (declares, ok bool) {
+	if !isArray(tools) {
+		return false, true
+	}
+	els := jsonscan.Array(tools)
+	for els.Next() {
+		if !isObject(els.Value()) {
+			continue
+		}
+		var typ []byte
+		m := jsonscan.Object(els.Value())
+		for m.Next() {
+			if jsonscan.KeyIs(m.Key(), "type") {
+				typ = m.Value()
+			}
+		}
+		if m.Err() {
+			return false, false
+		}
+		// The type ends in the version of the tool, as in wait_20261101.
+		if bytes.HasPrefix(stringValue(typ), []byte("wait_")) {
+			return true, true
+		}
+	}
+	return false, !els.Err()
+}
+
+// callEvent is a tool_use block, or a tool_result block for one.
+type callEvent struct {
+	callID []byte
+	result bool
+}
+
+// appendCallEvents appends the calls and results of messages in the order they came, and stops at a running result.
+func appendCallEvents(history []callEvent, messages []byte) (_ []callEvent, running, ok bool) {
+	if !isArray(messages) {
+		return history, false, true
+	}
+	els := jsonscan.Array(messages)
+	for els.Next() {
+		if !isObject(els.Value()) {
+			continue
+		}
+		var content []byte
+		m := jsonscan.Object(els.Value())
+		for m.Next() {
+			if jsonscan.KeyIs(m.Key(), "content") {
+				content = m.Value()
+			}
+		}
+		if m.Err() {
+			return history, false, false
+		}
+		if !isArray(content) {
+			continue
+		}
+		blocks := jsonscan.Array(content)
+		for blocks.Next() {
+			if !isObject(blocks.Value()) {
+				continue
+			}
+			var event callEvent
+			if event, running, ok = readCallEvent(blocks.Value()); running || !ok {
+				return history, running, ok
+			}
+			if len(event.callID) > 0 {
+				history = append(history, event)
+			}
+		}
+		if blocks.Err() {
+			return history, false, false
+		}
+	}
+	return history, false, !els.Err()
+}
+
+// readCallEvent returns the event of a content block, one without a call id for a block of another type.
+func readCallEvent(block []byte) (event callEvent, running, ok bool) {
+	var typ, id, toolUseID, status []byte
+	m := jsonscan.Object(block)
+	for m.Next() {
+		switch key := m.Key(); {
+		case jsonscan.KeyIs(key, "type"):
+			typ = m.Value()
+		case jsonscan.KeyIs(key, "id"):
+			id = m.Value()
+		case jsonscan.KeyIs(key, "tool_use_id"):
+			toolUseID = m.Value()
+		case jsonscan.KeyIs(key, "status"):
+			status = m.Value()
+		}
+	}
+	if m.Err() {
+		return callEvent{}, false, false
+	}
+	switch string(stringValue(typ)) {
+	case "tool_use":
+		return callEvent{callID: stringValue(id)}, false, true
+	case "tool_result":
+		return callEvent{callID: stringValue(toolUseID), result: true}, string(stringValue(status)) == "running", true
+	}
+	return callEvent{}, false, true
+}
+
+// hasLateResult reports whether a result follows another of the same call. A call that takes over the id of an earlier one starts anew. It reorders history.
+func hasLateResult(history []callEvent) bool {
+	slices.SortStableFunc(history, func(a, b callEvent) int { return bytes.Compare(a.callID, b.callID) })
+	for i := 1; i < len(history); i++ {
+		previous, event := history[i-1], history[i]
+		if previous.result && event.result && bytes.Equal(previous.callID, event.callID) {
+			return true
+		}
+	}
 	return false
 }
 
-// finishReason returns reason, the response's own, as it is without the calls left out: a turn that only waited ended normally.
-func (c *callsSeen) finishReason(reason v1.FinishReason) v1.FinishReason {
-	if reason == v1.FinishReasonToolCalls && c.wait && !c.other {
-		return v1.FinishReasonStop
+// stringValue returns the text of a raw JSON string, nil for any other value. It allocates only for a string with an escape.
+func stringValue(raw []byte) []byte {
+	if len(raw) < 2 || raw[0] != '"' {
+		return nil
 	}
-	return reason
+	if bytes.IndexByte(raw, '\\') >= 0 {
+		return []byte(unquote(raw))
+	}
+	return raw[1 : len(raw)-1]
 }
+
+func isArray(raw []byte) bool { return len(raw) > 0 && raw[0] == '[' }
+
+func isObject(raw []byte) bool { return len(raw) > 0 && raw[0] == '{' }

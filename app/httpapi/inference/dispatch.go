@@ -169,7 +169,6 @@ func Dispatch(d Deps, w http.ResponseWriter, r *http.Request, in DispatchInput) 
 	if !ok {
 		return
 	}
-	first := &route.Hops[0]
 	lc.PayloadLog = principal.CapturesPayload()
 	if lc.PayloadLog {
 		lc.RequestBody = in.Body
@@ -182,6 +181,14 @@ func Dispatch(d Deps, w http.ResponseWriter, r *http.Request, in DispatchInput) 
 			"no adapter spec registered for "+string(in.Inbound))
 		return
 	}
+
+	candidates := asyncToolsHops(d.Specs, inboundSpec, in.Body, route.Hops)
+	if len(candidates) == 0 {
+		applyRouteIdentity(lc, route, nil, principal)
+		refuseAsyncTools(ctx, d, w, inboundSpec, in.ModelName)
+		return
+	}
+	first := &candidates[0]
 
 	// Native and byte-pass paths use the inbound adapter for every hop.
 	// Otherwise each hop uses its binding, within the family or translator
@@ -213,7 +220,7 @@ func Dispatch(d Deps, w http.ResponseWriter, r *http.Request, in DispatchInput) 
 	var hops []plan.RouteHop
 	switch {
 	case inboundSpec.BytePass:
-		hops = keepHops(route.Hops, func(h *plan.RouteHop) bool { return h.Binding.Spec.Adapter == adapters.OpenAI })
+		hops = keepHops(candidates, func(h *plan.RouteHop) bool { return h.Binding.Spec.Adapter == adapters.OpenAI })
 		if len(hops) == 0 {
 			d.fireUsageFailure(ctx, "embeddings_unsupported_host", "host does not support OpenAI-compatible embeddings")
 			writeAPIError(w, http.StatusBadRequest, "invalid_request_error", "embeddings_unsupported_host",
@@ -222,9 +229,9 @@ func Dispatch(d Deps, w http.ResponseWriter, r *http.Request, in DispatchInput) 
 			return
 		}
 	case fixed:
-		hops = keepHops(route.Hops, func(h *plan.RouteHop) bool { return native(h.Binding, h.Host) })
+		hops = keepHops(candidates, func(h *plan.RouteHop) bool { return native(h.Binding, h.Host) })
 	case in.Inbound == upstreamName || in.Inbound == family:
-		hops = keepHops(route.Hops, func(h *plan.RouteHop) bool {
+		hops = keepHops(candidates, func(h *plan.RouteHop) bool {
 			return h.Binding.Spec.Adapter == upstreamName || specs.Spec(h.Binding.Spec.Adapter).FamilyName() == family
 		})
 	default:
@@ -236,7 +243,7 @@ func Dispatch(d Deps, w http.ResponseWriter, r *http.Request, in DispatchInput) 
 		}
 		shape = upstreamName
 		group := specs.TranslatorGroup(upstreamName)
-		hops = keepHops(route.Hops, func(h *plan.RouteHop) bool {
+		hops = keepHops(candidates, func(h *plan.RouteHop) bool {
 			return h.Binding.Spec.Adapter == upstreamName || group != 0 && specs.TranslatorGroup(h.Binding.Spec.Adapter) == group
 		})
 	}
