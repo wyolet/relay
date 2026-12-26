@@ -3,9 +3,7 @@ package inference
 import (
 	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -223,21 +221,13 @@ func TestDispatch_AsyncToolsNative_NothingStandsBetweenACallAndItsDirectOutput(t
 // keepingUpstream answers every request with status and reply; sent returns the bodies it got.
 func keepingUpstream(t *testing.T, status int, reply string) (url string, sent func() []string) {
 	t.Helper()
-	bodies := make(chan string, 8)
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		b, _ := io.ReadAll(r.Body)
-		bodies <- string(b)
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(status)
-		_, _ = io.WriteString(w, reply)
-	}))
-	t.Cleanup(srv.Close)
-	return srv.URL, func() []string {
-		var all []string
-		for len(bodies) > 0 {
-			all = append(all, <-bodies)
+	url, calls := wireUpstream(t, status, "application/json", reply)
+	return url, func() []string {
+		var bodies []string
+		for _, call := range calls() {
+			bodies = append(bodies, call.Body)
 		}
-		return all
+		return bodies
 	}
 }
 
