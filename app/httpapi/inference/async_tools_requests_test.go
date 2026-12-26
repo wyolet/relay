@@ -217,3 +217,133 @@ func TestDispatch_ProxyModeForwardsAsyncToolsToAnyModel(t *testing.T) {
 		}
 	}
 }
+
+const (
+	responsesCallReply  = `{"id":"resp_1","object":"response","status":"completed","model":"gpt-6-astra","output":[{"type":"function_call","id":"fc_1","call_id":"c2","name":"run_tests","arguments":"{}","status":"completed","async":true}],"usage":{"input_tokens":1,"output_tokens":1,"total_tokens":2}}`
+	responsesCallStream = "event: response.output_item.done\ndata: {\"type\":\"response.output_item.done\",\"output_index\":0,\"item\":{\"type\":\"function_call\",\"call_id\":\"c2\",\"name\":\"run_tests\",\"arguments\":\"{}\",\"async\":true}}\n\nevent: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp_1\",\"status\":\"completed\"}}\n\n"
+)
+
+var responsesAsyncRequests = map[string]string{
+	"function tool":       `{"model":"test-model","tools":[{"type":"function","name":"run_tests","parameters":{"type":"object"},"async":true}], "input":"Run the tests."}`,
+	"custom tool":         `{"model":"test-model","tools":[{"type":"custom","name":"patch","async":true}], "input":"Run the tests."}`,
+	"tool in a namespace": `{"model":"test-model","tools":[{"type":"namespace","name":"ci","description":"CI","tools":[{"type":"function","name":"run_tests","parameters":{"type":"object"},"async":true}]}], "input":"Run the tests."}`,
+	"call in the input": `{"model":"test-model", "input":[{"role":"user","content":"Run the tests."},
+		{"type":"function_call","call_id":"c1","name":"run_tests","arguments":"{}","async":true},
+		{"type":"function_call_output","call_id":"c1","output":"227 passed"}]}`,
+}
+
+func responsesRequest(body string) DispatchInput {
+	return DispatchInput{Inbound: adapters.OpenAIResponses, Body: []byte(body), ModelName: "test-model"}
+}
+
+func TestDispatch_ResponsesAsyncToolsAreRefusedWhereNoHostTakesThem(t *testing.T) {
+	const refusal = `{"error":{"message":"model \"test-model\" does not support async tools","type":"invalid_request_error","code":"async_tools_unsupported"}}`
+	for route, hop := range map[string]hopFixture{
+		"Claude":                          {host: "anthropic", adapter: adapters.Anthropic, upstreamName: "claude-opus-5"},
+		"Gemini":                          {host: "google", adapter: adapters.Gemini, upstreamName: "gemini-4-argon"},
+		"older GPT":                       {host: "openai", adapter: adapters.OpenAI, upstreamName: "gpt-5.6-sol"},
+		"older GPT, unlisted host":        {host: "gateway", adapter: adapters.OpenAIResponses, upstreamName: "gpt-5.6-sol"},
+		"GPT-6 through Chat Completions":  {host: "gateway", adapter: adapters.OpenAI, upstreamName: "gpt-6-astra"},
+		"Claude on a host with Responses": {host: "gateway", adapter: adapters.OpenAIResponses, upstreamName: "claude-opus-5"},
+	} {
+		for use, body := range responsesAsyncRequests {
+			t.Run(route+"/"+use, func(t *testing.T) {
+				url, sent := keepingUpstream(t, http.StatusOK, responsesCallReply)
+				hop.url = url
+				d, pr := buildHopsDeps(t, hop)
+				useSpecs(&d, productionSpecs())
+				outcomes := watchOutcomes(&d)
+
+				w := dispatch(d, pr, responsesRequest(body))
+
+				if w.Code != http.StatusBadRequest {
+					t.Errorf("status %d, want 400", w.Code)
+				}
+				wantJSON(t, "answer", w.Body.String(), refusal)
+				if got := sent(); len(got) != 0 {
+					t.Errorf("the upstream was called: %v", got)
+				}
+				wantOutcome(t, outcomes, outcome{Status: http.StatusBadRequest, Kind: "async_tools_unsupported", Message: `model "test-model" does not support async tools`})
+			})
+		}
+	}
+}
+
+func TestDispatch_ResponsesAsyncToolsPassUntouched(t *testing.T) {
+	for _, hop := range []hopFixture{{host: "openai", adapter: adapters.OpenAI}, {host: "gateway", adapter: adapters.OpenAIResponses}} {
+		for use, body := range responsesAsyncRequests {
+			for _, reply := range []struct {
+				contentType, body string
+				stream            bool
+			}{{"application/json", responsesCallReply, false}, {"text/event-stream", responsesCallStream, true}} {
+				t.Run(hop.host+"/"+use+"/"+reply.contentType, func(t *testing.T) {
+					body := strings.Replace(body, "test-model", "gpt-6-astra", 1)
+					url, last := answeringUpstream(t, reply.contentType, reply.body)
+					hop.url, hop.upstreamName = url, "gpt-6-astra"
+					d, pr := buildHopsDeps(t, hop)
+					useSpecs(&d, productionSpecs())
+					in := responsesRequest(body)
+					in.Stream = reply.stream
+
+					w := dispatch(d, pr, in)
+
+					if w.Code != http.StatusOK || w.Body.String() != reply.body {
+						t.Errorf("answer %d %s, want the upstream's", w.Code, w.Body)
+					}
+					if path, got := last(); path != "/v1/responses" || got != body {
+						t.Errorf("sent %s to %s\nwant %s", got, path, body)
+					}
+				})
+			}
+		}
+	}
+}
+
+func TestDispatch_ResponsesToolsWithoutAsyncAreNeverRefused(t *testing.T) {
+	for route, tc := range map[string]struct {
+		hop   hopFixture
+		reply string
+	}{
+		"Claude":                         {hopFixture{host: "anthropic", adapter: adapters.Anthropic, upstreamName: "claude-opus-5"}, "/anthropic/text"},
+		"older GPT":                      {hopFixture{host: "openai", adapter: adapters.OpenAI, upstreamName: "gpt-5.6-sol"}, "/openai/responses-text"},
+		"GPT-6 through Chat Completions": {hopFixture{host: "gateway", adapter: adapters.OpenAI, upstreamName: "gpt-6-astra"}, "/openai/chat-text"},
+	} {
+		for use, body := range responsesAsyncRequests {
+			for flag, body := range map[string]string{"async false": strings.Replace(body, `"async":true`, `"async":false`, 1), "no flag": strings.Replace(body, `,"async":true`, "", 1)} {
+				t.Run(route+"/"+use+"/"+flag, func(t *testing.T) {
+					url, sent := keepingUpstream(t, http.StatusOK, readReply(t, sdkRepliesDir+tc.reply))
+					tc.hop.url = url
+					d, pr := buildHopsDeps(t, tc.hop)
+					useSpecs(&d, productionSpecs())
+
+					w := dispatch(d, pr, responsesRequest(body))
+
+					if w.Code != http.StatusOK || len(sent()) != 1 {
+						t.Errorf("status %d %s after %d upstream calls, want 200 after one", w.Code, w.Body, len(sent()))
+					}
+				})
+			}
+		}
+	}
+}
+
+func TestDispatch_ResponsesAsyncToolsSkipAHopThatTranslates(t *testing.T) {
+	gptURL, gptSent := keepingUpstream(t, http.StatusOK, responsesCallReply)
+	chatURL, chatSent := keepingUpstream(t, http.StatusOK, responsesCallReply)
+	d, pr := buildHopsDeps(t,
+		hopFixture{host: "gateway", url: chatURL, adapter: adapters.OpenAI, upstreamName: "gpt-6-astra"},
+		hopFixture{host: "openai", url: gptURL, adapter: adapters.OpenAI, upstreamName: "gpt-6-astra"})
+	useSpecs(&d, productionSpecs())
+
+	w := dispatch(d, pr, responsesRequest(responsesAsyncRequests["function tool"]))
+
+	if w.Code != http.StatusOK || w.Body.String() != responsesCallReply {
+		t.Errorf("answer %d %s, want the upstream's", w.Code, w.Body)
+	}
+	if got := gptSent(); len(got) != 1 || !strings.Contains(got[0], `"async":true`) {
+		t.Errorf("the host with Responses got %v, want the request once", got)
+	}
+	if got := chatSent(); len(got) != 0 {
+		t.Errorf("the Chat Completions host was called: %v", got)
+	}
+}
