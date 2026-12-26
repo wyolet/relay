@@ -119,16 +119,16 @@ func (f *FunctionCall) MarshalJSON() ([]byte, error) {
 }
 
 // FunctionCallOutput is an input item that delivers the result of a tool call.
-// Exactly one of Output (string) or Content ([]Part) is set on a valid item.
+// At most one of Output (string) or Content ([]Part) is set; a call that still runs, or printed nothing, needs neither.
 //
-// A call can have several outputs: any number with StatusInProgress while it runs, then one that ends it. Each is a new item; an earlier one is never changed.
+// A call can have several outputs: any number with StatusInProgress while it runs, then one that ends it. Each is a new item at the end of the history; an earlier one is never changed, and all of them stay there with the call while it runs. The first comes before the next request, the others when there is news.
 type FunctionCallOutput struct {
 	CallID string `json:"call_id"`
-	// Status is StatusInProgress while the call runs. StatusCompleted, StatusFailed and StatusIncomplete (stopped) end it; empty means StatusCompleted.
+	// Status is StatusInProgress while the call runs, with Output holding what it printed so far, if anything. StatusCompleted, StatusFailed and StatusIncomplete (stopped, or lost in a restart) end it; empty means StatusCompleted.
 	Status Status `json:"status,omitempty"`
 	// RunningSeconds is how long the call has run, 0 or more; nil when not known.
 	RunningSeconds *int `json:"running_seconds,omitempty"`
-	// SilentSeconds is how long ago the call last printed something, 0 or more; nil when not known.
+	// SilentSeconds is how long ago the call last printed something, 0 or more; nil when not known. From 60 on, the model is asked whether the call is stuck, in the form of AsyncToolsFallback.
 	SilentSeconds *int             `json:"silent_seconds,omitempty"`
 	Output        string           `json:"-"` // string form
 	Content       []Part           `json:"-"` // array form; mutually exclusive with Output

@@ -174,15 +174,178 @@ curl http://localhost:8080/v1/generate \
 | `model_config` | Per-model options keyed by model reference: `sampling` (`temperature`, `top_p`, `top_k`, `max_tokens`, `stop`, `seed`, ...), `reasoning`, `output` |
 | `tools` | Tool definitions, tool choice and parallel calls |
 | `cache_config` | Prompt-cache intent. See [Prompt caching](#prompt-caching). |
+| `request_config` | How Relay translates the request: `{"translation": {"async_tools": "auto"}}`. See [Choosing the form](#choosing-the-form). An unknown setting is a `400`. |
 | `session_config` | The session the request belongs to. See [Sessions](#sessions). |
 | `output_mode` | `sync` (default) or `stream` |
 | `metadata`, `user`, `extensions` | Caller metadata, end-user id, and vendor-specific fields that have no canonical form |
 
-The response carries `id`, `model`, `status`, `finish_reason`, `output` (items in the same form as `input`, so they can be appended to the next request) and `usage`, a map of token counts (`input`, `output`, `cache_read`, `cache_creation`, `reasoning`, ...). A refusal comes back as a normal `message` item with `finish_reason: "refusal"`. A turn that ends normally while a call still runs (its latest `function_call_output` in `input` has `status: "in_progress"`) has `finish_reason: "waiting"` instead of `"stop"`: send the next request when there is news of a call or a user message.
+The response carries `id`, `model`, `status`, `finish_reason`, `output` (items in the same form as `input`, so they can be appended to the next request) and `usage`, a map of token counts (`input`, `output`, `cache_read`, `cache_creation`, `reasoning`, ...). A refusal comes back as a normal `message` item with `finish_reason: "refusal"`. A turn that ends normally while a [tool call still runs](#async-tool-calls) has `finish_reason: "waiting"` instead of `"stop"`.
 
 With `output_mode: "stream"` the response is an SSE stream of six event types: `generation.created`, `item.started`, `item.delta`, `item.completed`, `generation.completed` and `error`.
 
 Send `X-WR-Usage: full` to get a `relay_usage` block on the response (on the final event when streaming) with the request id, token counts, upstream attempts and timing. It is added to canonical responses only.
+
+## Async tool calls
+
+A model that calls a slow tool does not have to wait for it. A canonical request can report that a call still runs, how it goes and how it ended, and Relay turns the reports into a form the model understands. Any call can become one that runs in the background: nothing on the tool says so, and the harness, the program that runs the tools, decides while it runs. Relay keeps nothing between requests: it reads all of this from `input`.
+
+This needs Relay v0.33.0 or later.
+
+<Warning>
+An earlier Relay ignores the fields below and does not refuse them. The model then reads the report of a running call as its result.
+</Warning>
+
+### Reporting a call
+
+A call can have several `function_call_output` items. Each is a new item at the end of `input`:
+
+```json
+{
+  "model": "claude-sonnet-5-5",
+  "instructions": "You are a coding agent.\n\n{{relay.async_tools}}",
+  "tools": {"definitions": [
+    {"type": "function", "name": "bash", "description": "Runs a command.", "parameters": {"type": "object", "properties": {"command": {"type": "string"}}}}
+  ]},
+  "input": [
+    {"type": "message", "role": "user", "content": "Run the tests and the linter."},
+    {"type": "function_call", "call_id": "c1", "name": "bash", "arguments": "{\"command\":\"make test\"}"},
+    {"type": "function_call", "call_id": "c2", "name": "bash", "arguments": "{\"command\":\"make lint\"}"},
+    {"type": "function_call_output", "call_id": "c1", "status": "in_progress"},
+    {"type": "function_call_output", "call_id": "c2", "status": "in_progress"},
+    {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "Both are running."}]},
+    {"type": "function_call_output", "call_id": "c2", "status": "completed", "running_seconds": 95, "output": "no issues"},
+    {"type": "message", "role": "user", "content": "How far are the tests?"},
+    {"type": "function_call_output", "call_id": "c1", "status": "in_progress", "running_seconds": 600, "silent_seconds": 5, "output": "120 of 228 done"}
+  ]
+}
+```
+
+| Field | Values |
+| --- | --- |
+| `status` | `in_progress` while the call runs. `completed`, `failed` or `incomplete` (it was stopped, or lost) ends it. Left out, it means `completed`. |
+| `running_seconds` | Optional whole number, 0 or more: how long the call has run |
+| `silent_seconds` | Optional whole number, 0 or more: how long ago it last printed something. From 60 on, the fallback form asks the model whether the call is stuck. |
+| `output` or `content` | The result, or, while the call runs, what it has printed so far or the last lines of it. Optional while it runs. |
+
+What the harness does:
+
+1. When a reply has calls, start them all. Send the next request with an output for **every** one of them: the result of a call that ended quickly, `in_progress` for one that still runs. Do not hold the request back for a slow call. This holds for any `finish_reason`; a call you do not run gets `failed`.
+2. While a call runs, send another `in_progress` output when the model should know how it goes. Relay sends no reports of its own, and each request you send is one the model answers, so when to do it is up to you.
+3. When the call ends, append its final output. Nothing may follow it for that call. Calls end in any order, and the model can make new ones meanwhile.
+4. When you stop a call, or find it gone after a restart, report it as `incomplete`, also when it had no output yet. If the model should be able to stop a call, give it a tool that takes the `call_id`; that tool's own call needs an output too.
+
+Say each thing once: a call without news needs nothing in a request. Outputs and user messages can stand in any order between two replies. Something that arrives while a request is under way goes after that request's reply. A request that failed can be sent again as it is.
+
+**A call and all its outputs stay in `input` while it runs.** Relay tells from them that it runs. To shorten a history, take out calls whose result the model has already had, each with all of its outputs.
+
+### What `waiting` asks of the harness
+
+| `finish_reason` | Meaning | Next |
+| --- | --- | --- |
+| `tool_calls` | The model made new calls. | Start them, and send the next request with an output for each. |
+| `waiting` | The turn ended normally and at least one call runs. | Show the text, if there is any: `output` can be `[]`. Send nothing until there is news, which is an output of a call or a user message. Then append it and send. |
+| `stop` | The turn ended normally and no call runs. | Wait for the user. |
+
+Every other reason keeps its meaning while calls run. `waiting` comes from every model, buffered and in the `generation.completed` event of a stream.
+
+### What each model receives
+
+| | Fallback, every model | Native, Claude (Messages) | Native, GPT-6 and later (Responses) |
+| --- | --- | --- | --- |
+| Call | as always | as always | `async: true` on the call and on every tool |
+| Running, first output | an ordinary tool result that says the call runs | a `tool_result` with the status `running` | an output that says the call runs |
+| Progress | a user message that names the call | another running `tool_result` | another output for the call |
+| Final output | a user message that names the call, says how it ended and holds the output | a final `tool_result` | another output for the call |
+
+A call that ends before the next request is an ordinary tool result in all three. The user messages of the fallback say that they come from the program that runs the tools and not from the user. None of Relay's texts is in the response or in the [logged request](/concepts/payload-logging), and none belongs in `input`: send the outputs as your tools gave them.
+
+### Explaining it to the model
+
+Write `{{relay.async_tools}}` in the system prompt where the model should read how slow calls work. Relay replaces it with a paragraph worded for the form the model gets. Without it nothing is added; using it is recommended.
+
+It works in `instructions`, in the system messages before the conversation and in hoisted ones. Anywhere else the text is sent as it stands. Any other `{{relay.…}}` in the system prompt, also with spaces inside the braces, is a `400` that quotes it.
+
+### Cache, and changing the model
+
+The same `input` always gives the same messages, so a harness that only appends keeps the [cached prefix](#prompt-caching). These change what was already sent, and everything from that place on is paid for once more:
+
+- **Another model.** It can change between any two requests, also while calls run, and no call or output is lost. The new model starts without a cache.
+- **Another form.** Choose one per session. With `auto`, a later Relay release can move a model to another default; `fallback` or `native` stays as you set it. With `native`, a failover to a host without the native form also changes it.
+- **An edit** to the system prompt, the tools or an earlier item, taking out a call included.
+- **More news of a call after a reply without text or a call**, with [Anthropic's native form](#native-async-tool-calls) only.
+
+A call can run longer than the cache lives. `cache_config.ttl` asks for a longer lifetime.
+
+### When a history is refused
+
+Relay checks the history of a canonical request once an output in it has a `status`, or `async_tools` is set to any value. Each of these is a `400` with the code `translate_request`; its message names the `call_id`, and no provider is called:
+
+- a call without an output between the reply it came in and the next one, or the end of `input`
+- an output for a call that already has a final one
+- an output for a call that does not stand before it in `input`
+
+A value outside the table above is refused in the same way, in every canonical request. In Go, `v1.Request.Validate` finds all of it before the request is sent.
+
+### Choosing the form
+
+`request_config` sets the form for the whole request, whichever model it reaches:
+
+```json
+{"request_config": {"translation": {"async_tools": "auto"}}}
+```
+
+| `async_tools` | Form |
+| --- | --- |
+| `auto` | The default of the model, today the fallback for every model. **Recommended**, and the same as leaving it out, except that the history is always checked. |
+| `fallback` | The fallback. It works on every model and is the form that was measured. |
+| `native` | The vendor's own form where Relay has one, else the fallback with a warning. |
+
+### Native async tool calls
+
+`native` is a choice whose wording and quality have not been measured:
+
+- **OpenAI**: a second output for a call was accepted in a small probe. A smaller model may start a running command again.
+- **Claude**: neither the paragraph that replaces `{{relay.async_tools}}`, with what it says about waiting, nor the line that asks Claude to answer the user first was measured.
+
+OpenAI's form is sent for GPT-6 and later on the Responses API of the host `openai`. Anthropic's is sent for the Claude models that take it on `anthropic`, `google-vertex` and `amazon-bedrock`. It is not for organizations that Anthropic has configured for HIPAA: async tools are not available to them.
+
+With Anthropic's form:
+
+- Relay declares Anthropic's `wait` tool in each request that has tools. When Claude calls it, the call is not in the response: a turn in which Claude only waits has `finish_reason: "waiting"` and `"output": []`. **This can also happen when the tool choice is `required`**, because Claude may choose `wait`. Treat it like any other `waiting`.
+- Relay sends one result of a call between two replies. When a turn had neither text nor a tool call, the outputs around it are joined: the result holds the text, images and files of all of them and the status of the newest. That changes a result already sent, so what follows it is paid for once more.
+- A user message in a turn that ends while a call runs is followed by a line that asks Claude to answer in text before it waits.
+- Keep the tool of a call in the request once the call had a running output, also after it has ended. A request that no longer defines the tool, or leaves it out of the allowed tools, is a `400` that names it.
+
+Everywhere else the request gets the fallback, and the response says so:
+
+```
+X-WR-Warnings: async_tools=fallback; reason=unsupported_by_model
+```
+
+| Reason | Meaning |
+| --- | --- |
+| `unsupported_by_shape` | Relay writes no native form in the wire shape the model is called in |
+| `unsupported_by_model` | The model does not take its vendor's form on this host |
+| `not_known_on_host` | Relay does not know whether the form works on this host |
+| `tool_name_taken` | The request defines a tool named `wait`, the name Anthropic's form needs for its own |
+
+After a failover the warning is about the host that answered. It is found in:
+
+| Transport | Place |
+| --- | --- |
+| HTTP, buffered or streamed | the `X-WR-Warnings` response header |
+| [WebSocket](#websocket) | `warnings` in the `start` frame |
+| [Go SDK](/go-sdk#warnings), through Relay or directly | `Warnings()` of the response or the stream |
+
+### Clients that use a vendor's own form
+
+All of the above is for canonical requests. A client that speaks a vendor's shape can use that vendor's async tools itself: Anthropic's `wait` tool, a running result or a second result for a call on `/anthropic/v1/messages`, or `async: true` on a tool or a call on `/openai/v1/responses`. Relay passes such a request on untouched to a model that takes the form, and never translates it. For any other model, an older one of the same vendor included, or when the model can only be reached through another wire shape, the answer is a `400` `invalid_request_error`:
+
+```
+model "gpt-4o" does not support async tools
+```
+
+On the Responses routes it has the code `async_tools_unsupported`. In [proxy mode](/concepts/proxy-mode) nothing is checked.
 
 ## Sessions
 
@@ -356,33 +519,6 @@ X-WR-Warnings: dropped_params=temperature,top_p; reason=unsupported_by_model
 
 The request still succeeds. Each drop is also counted in the `relay_dropped_params_total` metric.
 
-## Native async tool calls
-
-A canonical request can ask for the vendor's own form of async tool calls with `request_config: {"translation": {"async_tools": "native"}}`. OpenAI's form is sent for GPT-6 and later on the Responses API of the `openai` host: every function tool and call carries `async: true`, and each output of a call is sent as its own `function_call_output`.
-
-Anthropic's form is sent for the Claude models that take it on `anthropic`, `google-vertex` and `amazon-bedrock`. Every output is a `tool_result` with Anthropic's `status`, and Relay declares Anthropic's `wait` tool in each request that has tools. When Claude calls it, the call is not in the response: a turn in which Claude only waits has `finish_reason: "waiting"` and `"output": []`. This can also happen with a tool choice of `required`, because Claude may choose `wait`.
-
-Anthropic takes one result of a call between two replies. When a turn had neither text nor a tool call, Relay joins the outputs around it: the result holds the text, images and files of all of them and the status of the newest. A user message in a turn that ends while a call runs is followed by a line that asks Claude to answer in text before it waits.
-
-Keep the tool of a call in the request once the call had a running output, also after it has ended. A request that no longer defines the tool, or leaves it out of the allowed tools, is a `400` that names it.
-
-Everywhere else the request gets the form that every model accepts, and the response says so:
-
-```
-X-WR-Warnings: async_tools=fallback; reason=unsupported_by_model
-```
-
-| Reason | Meaning |
-| --- | --- |
-| `unsupported_by_shape` | Relay writes no native form in the wire shape the model is called in |
-| `unsupported_by_model` | The model does not take its vendor's form on this host |
-| `not_known_on_host` | Relay does not know whether the form works on this host |
-| `tool_name_taken` | The request defines a tool named `wait`, the name Anthropic's form needs for its own |
-
-After a failover the warning is about the host that answered.
-
-Write `{{relay.async_tools}}` in the system prompt of a canonical request where the model should read how slow tool calls work. Relay replaces it with a paragraph worded for the form each host is sent; without it nothing is added. It works in `instructions`, in the system messages before the conversation and in hoisted ones. Anywhere else the text is sent as it stands. Any other `{{relay.…}}` in the system prompt, also with spaces inside the braces, is a `400` that quotes it.
-
 ## Renamed parameters
 
 A host can declare request-body keys it expects under another name, per wire shape, in `spec.requestParamRenames`:
@@ -459,7 +595,9 @@ Relay writes errors in one envelope:
 | `400` | `invalid_model_key` | Proxy mode: the top-level `model` key is spelled with other letter case or escapes. Proxy mode forwards the body as sent, so the key must be exactly `model`. |
 | `400` | `duplicate_stream` | The body has more than one top-level stream key (`stream`; `output_mode` on `/v1/generate`), matched case-insensitively. |
 | `400` | `invalid_stream_key` | The top-level stream key is spelled with other letter case, e.g. `Stream`. An upstream that matches keys case-sensitively would read a different stream setting than relay. |
-| `400` | `translate_request` | The request could not be translated to the upstream's shape. |
+| `400` | `translate_request` | The request could not be read in its shape, or a canonical request breaks the rules of [async tool calls](#when-a-history-is-refused). |
+| `400` | `unsupported_request` | The upstream's shape cannot express the request. |
+| `400` | `async_tools_unsupported` | A request uses a vendor's own [async tools](#clients-that-use-a-vendors-own-form) and the model does not take them. An Anthropic-shaped answer has no code. |
 | `400` | `embeddings_unsupported_host` | An embeddings request routed to a binding that is not `adapter: openai`. |
 | `400` | `bad_request` | `X-WR-Proxy-Mode` has an unknown value, or proxy mode was asked for without an `Authorization` header. |
 | `400` | `missing_upstream_host`, `unknown_upstream_host` | Proxy mode: an anonymous request without `X-WR-Upstream-Host`, or a pinned host that does not exist or that the caller may not use. |

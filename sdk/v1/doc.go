@@ -42,4 +42,19 @@
 // signatures, OpenAI encrypted_content) are carried on the relevant item as
 // provider_data json.RawMessage. Round-tripped verbatim to the same vendor;
 // dropped cross-vendor. Customers never construct it.
+//
+// # Tool calls that run in the background
+//
+// A FunctionCallOutput with StatusInProgress reports that a call still runs, so the model can go on without its result. Any call can be reported so; nothing on the tool says it. The caller, the harness that runs the tools, does this:
+//
+//   - The next request has an output for every FunctionCall of the last response: the final one, or one with StatusInProgress. More with StatusInProgress can follow as progress, then one with StatusCompleted, StatusFailed or StatusIncomplete (stopped) ends the call. Each is a new item, sent once; calls end in any order.
+//   - Request.Input only grows, and a call and all its outputs stay in it while the call runs. Outputs and messages of the user come in any order between two responses.
+//   - On FinishReasonWaiting it sends nothing until a call or the user has news.
+//   - AsyncToolsPlaceholder in the system prompt is recommended: it becomes a paragraph that explains slow calls to the model.
+//
+// Request.Validate finds a history that breaks these rules, and RunningCalls the calls that run.
+//
+// Relay, or a client that calls a vendor directly, writes the reports in a form for the model the request reaches (AsyncTools), so one history works for every model and the model can change while calls run. The same history gives the same messages every time: a harness that only appends keeps the prompt cache. Another model starts without one, and another form changes what was already sent, so that is paid for once more.
+//
+// Relay v0.33.0 is the first that knows the reports. An earlier one ignores the status without an error, and the model takes the output of a running call for its result.
 package v1
