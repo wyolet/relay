@@ -202,3 +202,117 @@ func readReply(t *testing.T, dir string) string {
 	}
 	return string(b)
 }
+
+const toolCallFailed = "This tool call failed."
+
+// failedResults is a history in Anthropic's shape with a failed text result, an empty one, one with an image, and one for a call the history no longer holds.
+const failedResults = `{"model":"test-model","max_tokens":64,"messages":[
+	{"role":"user","content":[{"type":"tool_result","tool_use_id":"gone","content":"lost","is_error":true}]},
+	{"role":"assistant","content":[{"type":"tool_use","id":"c1","name":"shell","input":{}},{"type":"tool_use","id":"c2","name":"shell","input":{}},{"type":"tool_use","id":"c3","name":"shell","input":{}}]},
+	{"role":"user","content":[
+		{"type":"tool_result","tool_use_id":"c1","content":"{\"code\":1}","is_error":true},
+		{"type":"tool_result","tool_use_id":"c2","is_error":true},
+		{"type":"tool_result","tool_use_id":"c3","content":[{"type":"text","text":"see"},{"type":"image","source":{"type":"base64","media_type":"image/png","data":"QQ=="}}],"is_error":true}]}]}`
+
+// A client of Anthropic's shape never asked for the checks on statuses: its failed results reach every other shape as failed and are not refused.
+func TestDispatch_FailedToolResultReachesOtherShapes(t *testing.T) {
+	for _, tc := range []struct {
+		shape          adapters.Name
+		reply, turnsAt string
+		results        func(turns []any) []any
+		want           []any
+	}{
+		{adapters.OpenAI, sdkRepliesDir + "/openai/chat-text", "messages",
+			func(turns []any) (out []any) {
+				for _, turn := range turns {
+					if m := turn.(object); m["role"] == "tool" {
+						out = append(out, m["content"])
+					}
+				}
+				return out
+			},
+			[]any{toolCallFailed + "\nlost", toolCallFailed + "\n{\"code\":1}", toolCallFailed, toolCallFailed + "\nsee"}},
+		{adapters.OpenAIResponses, sdkRepliesDir + "/openai/responses-text", "input",
+			func(turns []any) (out []any) {
+				for _, turn := range turns {
+					if m := turn.(object); m["type"] == "function_call_output" {
+						out = append(out, m["output"])
+					}
+				}
+				return out
+			},
+			[]any{toolCallFailed + "\nlost", toolCallFailed + "\n{\"code\":1}", toolCallFailed, []any{
+				object{"type": "input_text", "text": toolCallFailed},
+				object{"type": "input_text", "text": "see"},
+				object{"type": "input_image", "image_url": "data:image/png;base64,QQ=="},
+			}}},
+		{adapters.Gemini, sdkRepliesDir + "/gemini/text", "contents",
+			func(turns []any) (out []any) {
+				for _, turn := range turns {
+					for _, part := range turn.(object)["parts"].([]any) {
+						if fr, ok := part.(object)["functionResponse"].(object); ok {
+							out = append(out, fr["response"])
+						}
+					}
+				}
+				return out
+			},
+			[]any{object{"output": toolCallFailed + "\nlost"}, object{"output": toolCallFailed + "\n{\"code\":1}"}, object{"output": toolCallFailed}, object{"output": toolCallFailed + "\nsee"}}},
+	} {
+		t.Run(string(tc.shape), func(t *testing.T) {
+			url, last := answeringUpstream(t, "application/json", readReply(t, tc.reply))
+			d, pr := buildHopsDeps(t, hopFixture{host: "somewhere", url: url, adapter: tc.shape})
+			useSpecs(&d, productionSpecs())
+
+			w := dispatch(d, pr, DispatchInput{Inbound: adapters.Anthropic, Body: []byte(failedResults), ModelName: "test-model"})
+
+			if w.Code != http.StatusOK {
+				t.Fatalf("status %d: %s", w.Code, w.Body)
+			}
+			_, body := last()
+			var sent object
+			if err := json.Unmarshal([]byte(body), &sent); err != nil {
+				t.Fatal(err)
+			}
+			if diff := cmp.Diff(tc.want, tc.results(sent[tc.turnsAt].([]any))); diff != "" {
+				t.Errorf("tool results sent upstream (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+// Anthropic refuses is_error with empty content or with anything but text.
+func TestDispatch_FailedOutputUsesTheMessagesField(t *testing.T) {
+	const history = `{"model":"test-model","input":[
+		{"type":"function_call","call_id":"c1","name":"shell","arguments":"{}"},
+		{"type":"function_call","call_id":"c2","name":"shell","arguments":"{}"},
+		{"type":"function_call","call_id":"c3","name":"shell","arguments":"{}"},
+		{"type":"function_call_output","call_id":"c1","status":"failed","output":"exit 1"},
+		{"type":"function_call_output","call_id":"c2","status":"failed","output":" \n"},
+		{"type":"function_call_output","call_id":"c3","status":"failed","content":[{"type":"input_image","image_url":"https://example.com/a.png"}]}]}`
+	url, last := answeringUpstream(t, "application/json", readReply(t, sdkRepliesDir+"/anthropic/text"))
+	d, pr := buildHopsDeps(t, hopFixture{host: "somewhere", url: url, adapter: adapters.Anthropic})
+	useSpecs(&d, productionSpecs())
+
+	w := dispatch(d, pr, DispatchInput{Inbound: adapters.Canonical, Body: []byte(history), ModelName: "test-model"})
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", w.Code, w.Body)
+	}
+	_, body := last()
+	var sent struct{ Messages []object }
+	if err := json.Unmarshal([]byte(body), &sent); err != nil {
+		t.Fatal(err)
+	}
+	want := []any{
+		object{"type": "tool_result", "tool_use_id": "c1", "content": "exit 1", "is_error": true},
+		object{"type": "tool_result", "tool_use_id": "c2", "content": toolCallFailed, "is_error": true},
+		object{"type": "tool_result", "tool_use_id": "c3", "content": []any{
+			object{"type": "text", "text": toolCallFailed},
+			object{"type": "image", "source": object{"type": "url", "url": "https://example.com/a.png"}},
+		}},
+	}
+	if diff := cmp.Diff(any(want), sent.Messages[len(sent.Messages)-1]["content"]); diff != "" {
+		t.Errorf("tool results sent upstream (-want +got):\n%s", diff)
+	}
+}
