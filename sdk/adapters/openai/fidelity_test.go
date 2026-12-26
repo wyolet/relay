@@ -28,15 +28,16 @@ func TestCCSerializeRequest_CanonicalFieldFidelity(t *testing.T) {
 			"OutputMode":                       `"stream":true`,
 		},
 		map[string]string{
-			"ModelConfig.Sampling.TopK":          "no top_k parameter",
-			"ModelConfig.Reasoning.Summary":      "no reasoning summary parameter",
-			"ModelConfig.Reasoning.BudgetTokens": "effort level only, no token budget",
-			"Tools.Definitions.ProviderData":     "Responses-only tool definition",
-			"Tools.Choice.Allowed":               "moot: the fixture's choice forces one tool",
-			"CacheConfig.Instructions":           "automatic prefix caching, no breakpoints",
-			"CacheConfig.Tools":                  "automatic prefix caching, no breakpoints",
-			"CacheConfig.History":                "automatic prefix caching, no breakpoints",
-			"Extensions":                         "only openai.* keys are owned (rule 7)",
+			"ModelConfig.Sampling.TopK":            "no top_k parameter",
+			"ModelConfig.Reasoning.Summary":        "no reasoning summary parameter",
+			"ModelConfig.Reasoning.BudgetTokens":   "effort level only, no token budget",
+			"Tools.Definitions.ProviderData":       "Responses-only tool definition",
+			"Tools.Choice.Allowed":                 "moot: the fixture's choice forces one tool",
+			"CacheConfig.Instructions":             "automatic prefix caching, no breakpoints",
+			"CacheConfig.Tools":                    "automatic prefix caching, no breakpoints",
+			"CacheConfig.History":                  "automatic prefix caching, no breakpoints",
+			"RequestConfig.Translation.AsyncTools": "an instruction to the translating side",
+			"Extensions":                           "only openai.* keys are owned (rule 7)",
 		},
 	)
 }
@@ -72,6 +73,7 @@ func TestResponsesSerializeRequest_CanonicalFieldFidelity(t *testing.T) {
 			"CacheConfig.Instructions":              "automatic prefix caching, no breakpoints",
 			"CacheConfig.Tools":                     "automatic prefix caching, no breakpoints",
 			"CacheConfig.History":                   "automatic prefix caching, no breakpoints",
+			"RequestConfig.Translation.AsyncTools":  "an instruction to the translating side",
 			"Extensions":                            "only openai.service_tier is owned here (rule 7)",
 		},
 	)

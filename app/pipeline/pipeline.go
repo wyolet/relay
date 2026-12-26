@@ -88,6 +88,9 @@ type OrgObserver interface {
 	ObserveOrg(accountID, credentialID, orgID string)
 }
 
+// HopBody returns the body to send to hop: body itself unless the hop's host, its model or the shape the hop is called with needs another one, plus the top-level keys a host rename dropped. It must not modify body. Run calls it on the first attempt at each hop, so a failover sends each host its own form. An error means that this hop cannot be sent the request: Run passes the hop over.
+type HopBody func(hop *plan.RouteHop, shape adapters.Name, body []byte) ([]byte, []string, error)
+
 // Request is the pre-resolved input. Built by the handler/router.
 type Request struct {
 	// Body is the upstream wire body. Run sets it to nil once an upstream response is accepted: no retry can follow, and a long stream must not pin it.
@@ -108,10 +111,13 @@ type Request struct {
 	// Hops are the route's pools in failover order, each with the credentials that may serve and the counters each one's request must fit. No slot in any hop → ErrNoKeys. Body is built once, so every hop must accept it in the shape it is called with, after HopBody.
 	Hops []plan.RouteHop
 
-	// HopBody, when set, returns the body to send to hop: Body itself unless the hop's host or the shape the hop is called with rewrites it, plus the top-level keys a host rename dropped. It must not modify Body. Run calls it on the first attempt at each hop, so a failover sends each host its own form.
-	HopBody func(hop *plan.RouteHop, shape adapters.Name, body []byte) ([]byte, []string)
+	// HopBody, when set, writes each hop's body from Body.
+	HopBody HopBody
 	// BodyShape is the wire shape every hop is called with when HopAdapters is nil, handed to HopBody. It also picks each hop's upstream path (Host.Spec.PathFor).
 	BodyShape adapters.Name
+
+	// Canonical is the request Body was translated from, nil when Body is in the caller's own shape. The response to it is read through v1.TranslatorFor. Run sets it to nil together with Body.
+	Canonical *v1.Request
 
 	ModelName string
 
@@ -141,6 +147,8 @@ type Result struct {
 	Headers http.Header
 	Body    io.ReadCloser
 	KeyHash string
+	// Hop is the hop that served.
+	Hop *plan.RouteHop
 	// BodyDropped are the keys Request.HopBody dropped from the body the serving hop was sent.
 	BodyDropped []string
 }
@@ -381,7 +389,9 @@ func (p *Pipeline) makeResult(req *Request, st *runState, resp *http.Response, c
 		if tp, ok := st.adapter.(TranslatorProvider); ok && req.HopAdapters != nil {
 			req.Lifecycle.Translator = tp.Translator()
 		}
+		req.Lifecycle.Translator = v1.TranslatorFor(req.Lifecycle.Translator, req.Canonical)
 	}
+	req.Canonical = nil
 
 	// The first-byte reader stamps the upstream TTFT + response-end marks as
 	// the caller drains the tee. What the tee feeds differs by mode:
@@ -445,6 +455,7 @@ func (p *Pipeline) makeResult(req *Request, st *runState, resp *http.Response, c
 		Headers:     resp.Header,
 		Body:        body,
 		KeyHash:     st.cur.slot.Credential.KeyHash,
+		Hop:         st.cur.hop,
 		BodyDropped: st.bodyDropped,
 	}
 }

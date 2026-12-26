@@ -177,7 +177,7 @@ curl http://localhost:8080/v1/generate \
 | `output_mode` | `sync` (default) or `stream` |
 | `metadata`, `user`, `extensions` | Caller metadata, end-user id, and vendor-specific fields that have no canonical form |
 
-The response carries `id`, `model`, `status`, `finish_reason`, `output` (items in the same form as `input`, so they can be appended to the next request) and `usage`, a map of token counts (`input`, `output`, `cache_read`, `cache_creation`, `reasoning`, ...). A refusal comes back as a normal `message` item with `finish_reason: "refusal"`.
+The response carries `id`, `model`, `status`, `finish_reason`, `output` (items in the same form as `input`, so they can be appended to the next request) and `usage`, a map of token counts (`input`, `output`, `cache_read`, `cache_creation`, `reasoning`, ...). A refusal comes back as a normal `message` item with `finish_reason: "refusal"`. A turn that ends normally while a call still runs (its latest `function_call_output` in `input` has `status: "in_progress"`) has `finish_reason: "waiting"` instead of `"stop"`: send the next request when there is news of a call or a user message.
 
 With `output_mode: "stream"` the response is an SSE stream of six event types: `generation.created`, `item.started`, `item.delta`, `item.completed`, `generation.completed` and `error`.
 
@@ -248,6 +248,24 @@ X-WR-Warnings: dropped_params=temperature,top_p; reason=unsupported_by_model
 ```
 
 The request still succeeds. Each drop is also counted in the `relay_dropped_params_total` metric.
+
+## Native async tool calls
+
+A canonical request can ask for the vendor's own form of async tool calls with `request_config: {"translation": {"async_tools": "native"}}`. OpenAI's form is sent for GPT-6 and later on the Responses API of the `openai` host: every function tool and call carries `async: true`, and each output of a call is sent as its own `function_call_output`. Everywhere else the request gets the form that every model accepts, and the response says so:
+
+```
+X-WR-Warnings: async_tools=fallback; reason=unsupported_by_model
+```
+
+| Reason | Meaning |
+| --- | --- |
+| `unsupported_by_shape` | Relay writes no native form in the wire shape the model is called in |
+| `unsupported_by_model` | The model does not take its vendor's form on this host |
+| `not_known_on_host` | Relay does not know whether the form works on this host |
+
+After a failover the warning is about the host that answered.
+
+Write `{{relay.async_tools}}` in the system prompt of a canonical request where the model should read how slow tool calls work. Relay replaces it with a paragraph worded for the form each host is sent; without it nothing is added. It works in `instructions`, in the system messages before the conversation and in hoisted ones. Anywhere else the text is sent as it stands. Any other `{{relay.…}}` in the system prompt, also with spaces inside the braces, is a `400` that quotes it.
 
 ## Renamed parameters
 

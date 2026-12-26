@@ -163,6 +163,8 @@ func splitToolResults(parts []v1.Part, raw json.RawMessage, breakpoints *cacheBr
 			Type      string          `json:"type"`
 			ToolUseID string          `json:"tool_use_id"`
 			Content   json.RawMessage `json:"content"`
+			IsError   json.RawMessage `json:"is_error"`
+			Status    json.RawMessage `json:"status"`
 		}
 		if err := json.Unmarshal(b, &probe); err != nil {
 			continue
@@ -196,6 +198,7 @@ func splitToolResults(parts []v1.Part, raw json.RawMessage, breakpoints *cacheBr
 			}
 			toolResults = append(toolResults, &v1.FunctionCallOutput{
 				CallID:      probe.ToolUseID,
+				Status:      toolResultStatus(probe.IsError, probe.Status),
 				Output:      output,
 				Content:     mediaParts,
 				CacheConfig: breakpoints.blockAnchor(b),
@@ -205,6 +208,16 @@ func splitToolResults(parts []v1.Part, raw json.RawMessage, breakpoints *cacheBr
 		}
 	}
 	return toolResults, textParts
+}
+
+// toolResultStatus maps a tool_result's raw is_error and status, which say that the call failed in two ways. Anything else means nothing was reported, so a history without failures stays one without statuses.
+//
+// canonical: status "running" dropped — a request with async tools is not translated, see UsesAsyncTools.
+func toolResultStatus(isError, status []byte) v1.Status {
+	if string(isError) == "true" || string(stringValue(status)) == "failed" {
+		return v1.StatusFailed
+	}
+	return ""
 }
 
 // anthropicAssistantContentToItems converts an assistant message content to canonical items in wire order.

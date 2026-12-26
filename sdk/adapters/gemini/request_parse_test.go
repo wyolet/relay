@@ -2,6 +2,7 @@ package gemini
 
 import (
 	"encoding/json"
+	"regexp"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -19,8 +20,11 @@ func parseRequest(t *testing.T, body string) *v1.Request {
 	return req
 }
 
+var madeUpCallID = regexp.MustCompile(`__relay_call_[A-Z2-7]{8}\b`)
+
 // assertJSON fails unless got (a value, or raw JSON bytes) and want are the
-// same JSON document, key order and whitespace aside.
+// same JSON document, key order and whitespace aside. The random suffix of a
+// call id relay made up reads as <random> in got.
 func assertJSON(t *testing.T, got any, want string) {
 	t.Helper()
 	g, ok := got.([]byte)
@@ -30,6 +34,7 @@ func assertJSON(t *testing.T, got any, want string) {
 			t.Fatal(err)
 		}
 	}
+	g = madeUpCallID.ReplaceAll(g, []byte("__relay_call_<random>"))
 	if diff := cmp.Diff(decodeJSON(t, []byte(want)), decodeJSON(t, g)); diff != "" {
 		t.Errorf("JSON mismatch (-want +got):\n%s", diff)
 	}

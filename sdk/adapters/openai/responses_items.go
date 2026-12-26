@@ -67,6 +67,7 @@ type ResponsesFunctionCall struct {
 	Name      string          `json:"name"`
 	Arguments string          `json:"arguments"` // JSON string
 	Status    ResponsesStatus `json:"status,omitempty"`
+	Async     bool            `json:"async,omitempty"` // the call may run in the background
 }
 
 func (*ResponsesFunctionCall) isResponsesItem() {}
@@ -83,6 +84,7 @@ func (f *ResponsesFunctionCall) MarshalJSON() ([]byte, error) {
 		Name      string            `json:"name"`
 		Arguments string            `json:"arguments"`
 		Status    ResponsesStatus   `json:"status,omitempty"`
+		Async     bool              `json:"async,omitempty"`
 	}
 	return json.Marshal(wire{
 		Type:      ResponsesItemTypeFunctionCall,
@@ -91,6 +93,7 @@ func (f *ResponsesFunctionCall) MarshalJSON() ([]byte, error) {
 		Name:      f.Name,
 		Arguments: f.Arguments,
 		Status:    f.Status,
+		Async:     f.Async,
 	})
 }
 

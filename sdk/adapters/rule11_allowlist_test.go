@@ -30,6 +30,9 @@ var (
 		paths:  []string{result2 + ".content[input_text].*"},
 		folded: "text parts of a tool result flatten into its output string",
 	}
+	requestConfigDrop = annotated("canonical: RequestConfig dropped — it tells", "request_config.*")
+	resultStatusDrop  = annotated("canonical: FunctionCallOutput.Status/RunningSeconds/SilentSeconds dropped —", result1+".status", result1+".running_seconds", result1+".silent_seconds")
+
 	geminiFilenameDrop = annotated("canonical: FilePart.Filename dropped — Gemini API", userMsg+".content[input_file*].filename")
 )
 
@@ -46,6 +49,8 @@ func carriable(why string, paths ...string) allowedDrop {
 var allowedDrops = map[string][]allowedDrop{
 	"openai-chat": {
 		hoistedSystem,
+		requestConfigDrop,
+		resultStatusDrop,
 		toolResultText,
 		annotated("canonical: CacheConfig.Instructions/Tools/History dropped", "cache_config.instructions", "cache_config.tools", "cache_config.history"),
 		annotated("canonical: ItemCacheConfig.Anchor dropped — OpenAI", userMsg+".cache_config.anchor", call1+".cache_config.anchor", result1+".cache_config.anchor"),
@@ -64,6 +69,8 @@ var allowedDrops = map[string][]allowedDrop{
 	},
 	"openai-responses": {
 		hoistedSystem,
+		requestConfigDrop,
+		resultStatusDrop,
 		annotated("canonical: CacheConfig.Instructions/Tools/History dropped", "cache_config.instructions", "cache_config.tools", "cache_config.history"),
 		annotated("canonical: ItemCacheConfig.Anchor dropped — OpenAI", userMsg+".cache_config.anchor", call1+".cache_config.anchor", result1+".cache_config.anchor"),
 		annotated("canonical: Extensions keys other than openai.service_tier dropped", "extensions.acme.trace", "extensions.openai.logit_bias", "extensions.openai.logprobs", "extensions.openai.store", "extensions.openai.top_logprobs"),
@@ -82,6 +89,8 @@ var allowedDrops = map[string][]allowedDrop{
 	},
 	"anthropic": {
 		hoistedSystem,
+		requestConfigDrop,
+		resultStatusDrop,
 		developerAsSystem,
 		{paths: []string{"cache_config.ttl"}, folded: "a TTL over 5m rounds to Anthropic's 1h tier"},
 		{paths: []string{"cache_config.history"}, folded: "History's breakpoint parses back as an anchor on the last input item"},
@@ -107,6 +116,8 @@ var allowedDrops = map[string][]allowedDrop{
 	},
 	"gemini": {
 		hoistedSystem,
+		requestConfigDrop,
+		resultStatusDrop,
 		developerAsSystem,
 		toolResultText,
 		{paths: []string{"model", "output_mode"}, folded: "the model and stream mode ride the generateContent URL, not the body"},

@@ -40,6 +40,7 @@ func TestSerializeRequest_CanonicalFieldFidelity(t *testing.T) {
 			"CacheConfig.TTL":                       "implicit caching, no retention knob",
 			"User":                                  "no end-user identifier",
 			"Metadata":                              "no request metadata",
+			"RequestConfig.Translation.AsyncTools":  "an instruction to the translating side",
 			"Extensions":                            "no Gemini-owned keys (rule 7)",
 		},
 	)

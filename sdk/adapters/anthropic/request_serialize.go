@@ -14,9 +14,9 @@ func (t AnthropicTranslator) SerializeRequest(req *v1.Request) ([]byte, error) {
 	return t.SerializeRequestWithRules(req, v1.WireRules{})
 }
 
-// SerializeRequestWithRules is SerializeRequest for an upstream model that reads Messages under rules. Only rules.SystemInPlace changes the body; rules.SystemAsUser is the form without it, and the reasoning and user-turn rules are errors, since Messages carries thinking back in its own blocks.
+// SerializeRequestWithRules is SerializeRequest for an upstream model that reads Messages under rules. Only rules.SystemInPlace changes the body; rules.SystemAsUser is the form without it, and the other rules are errors: Messages carries thinking back in its own blocks, and its own form for async tool calls is not written.
 func (AnthropicTranslator) SerializeRequestWithRules(req *v1.Request, rules v1.WireRules) ([]byte, error) {
-	if rules.ReasoningField != "" || rules.EmptyReasoning || rules.UserTurnRequired {
+	if rules.ReasoningField != "" || rules.EmptyReasoning || rules.UserTurnRequired || rules.AsyncToolsNative {
 		return nil, fmt.Errorf("anthropic serialize_request: wire rules %+v do not apply to Messages", rules)
 	}
 	if rules.SystemInPlace && rules.SystemAsUser {
@@ -42,6 +42,7 @@ func (AnthropicTranslator) SerializeRequestWithRules(req *v1.Request, rules v1.W
 	}
 	// canonical: Metadata dropped — Anthropic metadata accepts only user_id,
 	// which User already fills; arbitrary keys 400.
+	// canonical: RequestConfig dropped — it tells the translating side what to do, not the model.
 	// canonical: Extensions dropped — no Anthropic-owned extension keys exist;
 	// rule 7 has an adapter ignore keys it does not own.
 	// canonical: CacheConfig.Key dropped — Anthropic breakpoints are

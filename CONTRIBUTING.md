@@ -110,6 +110,12 @@ A request goes from the inbound shape to canonical (`sdk/v1`) to the upstream sh
 - **Nothing is dropped silently**, in either direction: rule 4 in [`CLAUDE.md`](CLAUDE.md#rules-a-change-must-not-break).
 - **`app/httpapi/inference/` does not know the shapes.** Routes are mounted from the registry with `inference.MountRegistry`. A new shape is a `Spec` in `internal/adapterspecs`; tests take theirs from `adapterspecs.Specs()`.
 
+What relay sends and answers for every pair of inbound and upstream shape is recorded in `app/httpapi/inference/testdata/shape_pairs/recorded`, one file per pair, and `TestRecordedShapePairs` fails on the first byte that differs. When a change is meant to alter those bytes, record them again and review the diff:
+
+```sh
+go test ./app/httpapi/inference -run '^TestRecordedShapePairs$' -update
+```
+
 ## Hot-path discipline
 
 The request path is performance-critical. In particular: no Postgres calls on the request path (reads come from the in-memory snapshot); token counts come from the provider response, not relay-side tokenization; usage and payload emits are async via bounded channels with drop-on-full — never block the response.

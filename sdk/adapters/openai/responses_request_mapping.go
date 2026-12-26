@@ -143,6 +143,7 @@ func responsesRequestToCanonical(req *ResponsesRequest) (*v1.Request, error) {
 func responsesToolToCanonical(t ResponsesTool) *v1.FunctionTool {
 	switch v := t.(type) {
 	case *ResponsesFunctionTool:
+		// canonical: async dropped — whether calls may run in the background is not part of a canonical tool.
 		params := v.Parameters
 		if params == nil {
 			params = json.RawMessage(`{}`)
@@ -240,6 +241,7 @@ func canonicalToResponsesRequest(req *v1.Request) (*ResponsesRequest, error) {
 		// caches prefixes automatically; the breakpoint flags have no wire form.
 	}
 
+	// canonical: RequestConfig dropped — it tells the translating side what to do, not the model.
 	// canonical: Extensions keys other than openai.service_tier dropped — the
 	// remaining openai.* keys are Chat Completions knobs the Responses API
 	// lacks, and rule 7 has an adapter ignore keys it does not own.

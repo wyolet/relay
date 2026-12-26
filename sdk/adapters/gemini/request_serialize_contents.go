@@ -178,10 +178,11 @@ func (t GeminiTranslator) canonicalItemsToGemini(items []v1.Item) ([]geminiConte
 			pendingFCs = append(pendingFCs, *v)
 
 		case *v1.FunctionCallOutput:
+			// canonical: FunctionCallOutput.Status/RunningSeconds/SilentSeconds dropped — a functionResponse has no field for them; v1.FailureAsText writes StatusFailed out as text, polyfill.AsyncToolsFallback the others.
 			// canonical: ItemCacheConfig.Anchor dropped — Gemini caches implicitly; it has no breakpoint.
 			seenConversation = true
 			flushFCs()
-			pendingFCOs = append(pendingFCOs, *v)
+			pendingFCOs = append(pendingFCOs, *v1.FailureAsText(v))
 
 		case *v1.Reasoning:
 			// Emit as a thought part so that thoughtSignature is round-tripped.

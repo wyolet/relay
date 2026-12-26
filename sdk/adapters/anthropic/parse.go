@@ -37,6 +37,11 @@ func OverloadedError(msg string) []byte {
 	return errorBody("overloaded_error", msg)
 }
 
+// InvalidRequestError returns the body Anthropic's API sends with the 400 for a request it refuses.
+func InvalidRequestError(msg string) []byte {
+	return errorBody("invalid_request_error", msg)
+}
+
 // ParseError returns the HTTP status and JSON envelope body if err is a *parseError,
 // otherwise reports ok=false.
 func ParseError(err error) (status int, body []byte, ok bool) {

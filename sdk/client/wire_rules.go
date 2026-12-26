@@ -4,24 +4,29 @@ import (
 	"fmt"
 
 	"github.com/wyolet/relay/sdk/adapters/anthropic"
+	"github.com/wyolet/relay/sdk/adapters/gemini"
 	"github.com/wyolet/relay/sdk/adapters/openai"
 	"github.com/wyolet/relay/sdk/polyfill"
 	v1 "github.com/wyolet/relay/sdk/v1"
 	"github.com/wyolet/relay/sdk/wirerules"
 )
 
-// WithWireRules sets the wire rules requests are serialized under, replacing what polyfill.SystemMessage, polyfill.ReasoningField and polyfill.UserTurn say for each request's model, and no other polyfill: a Chat Completions or Anthropic Messages client built by For looks them up by its catalog host and its base URL, one built by OpenAI, Anthropic or New by its base URL. Use it for an address the lists cannot know, such as a self-hosted Ollama or a gateway in front of Anthropic; v1.WireRules{} sends the shape as defined. Non-zero rules on a translator that does not implement v1.WireRulesSerializer fail every call.
+// WithWireRules sets the wire rules requests are serialized under, replacing what polyfill.SystemMessage, polyfill.ReasoningField and polyfill.UserTurn say for each request's model, and no other polyfill (rules.AsyncToolsNative is ignored, a request's TranslationConfig decides it): a Chat Completions or Anthropic Messages client built by For looks them up by its catalog host and its base URL, one built by OpenAI, Anthropic or New by its base URL. Use it for an address the lists cannot know, such as a self-hosted Ollama or a gateway in front of Anthropic; v1.WireRules{} sends the shape as defined. Non-zero rules on a translator that does not implement v1.WireRulesSerializer fail every call.
 func WithWireRules(rules v1.WireRules) Option {
 	return func(c *Client) { c.wireRules, c.wireRulesSet = rules, true }
 }
 
-// shapeOf returns the shape t speaks, "" for one the client has no wire rules for.
+// shapeOf returns the shape t speaks, "" for canonical and for a translator of the caller's own.
 func shapeOf(t v1.Translator) polyfill.Shape {
 	switch t.(type) {
 	case openai.CCTranslator, *openai.CCTranslator:
 		return polyfill.ChatCompletions
+	case openai.ResponsesTranslator, *openai.ResponsesTranslator:
+		return polyfill.Responses
 	case anthropic.AnthropicTranslator, *anthropic.AnthropicTranslator:
 		return polyfill.Messages
+	case gemini.GeminiTranslator, *gemini.GeminiTranslator:
+		return polyfill.Gemini
 	}
 	return ""
 }
@@ -35,16 +40,42 @@ func (c *Client) targetFor(model string) polyfill.Target {
 	return t
 }
 
-// serializeRequest serializes req through the client's translator under the rules WithWireRules set, else those of sdk/wirerules for req's first model; zero rules take the plain SerializeRequest.
+// speaksCanonical reports whether the client sends requests to relay in canonical, which translates them itself.
+func (c *Client) speaksCanonical() bool {
+	switch c.translator.(type) {
+	case v1.IdentityTranslator, *v1.IdentityTranslator:
+		return true
+	}
+	return false
+}
+
+// serializeRequest serializes req through the client's translator. For a vendor's shape it first does what relay does with a canonical request: it refuses what v1.Request.Validate refuses and writes the outputs of running calls and v1.AsyncToolsPlaceholder in the form of polyfill.AsyncToolsForm. The rules are those WithWireRules set, else those of sdk/wirerules for req's first model; zero rules take the plain SerializeRequest.
 func (c *Client) serializeRequest(req *v1.Request) ([]byte, error) {
+	if c.speaksCanonical() {
+		return c.serializeWithRules(req, c.wireRules)
+	}
+	if err := req.Validate(); err != nil {
+		return nil, err
+	}
+	var model string
+	if len(req.Model) > 0 {
+		model = req.Model[0]
+	}
+	shape, target := shapeOf(c.translator), c.targetFor(model)
+	form, _ := polyfill.AsyncToolsForm(shape, target, req)
 	rules := c.wireRules
 	if !c.wireRulesSet {
-		var model string
-		if len(req.Model) > 0 {
-			model = req.Model[0]
-		}
-		req, rules = v1.ApplyCanonicalRules(req, wirerules.For(shapeOf(c.translator), c.targetFor(model)))
+		rules = wirerules.For(shape, target)
 	}
+	rules.AsyncToolsNative = form == polyfill.AsyncToolsNative
+	req = polyfill.WriteAsyncTools(req, form)
+	if !c.wireRulesSet {
+		req, rules = v1.ApplyCanonicalRules(req, rules)
+	}
+	return c.serializeWithRules(req, rules)
+}
+
+func (c *Client) serializeWithRules(req *v1.Request, rules v1.WireRules) ([]byte, error) {
 	if rules == (v1.WireRules{}) {
 		return c.translator.SerializeRequest(req)
 	}

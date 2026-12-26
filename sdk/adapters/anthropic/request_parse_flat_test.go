@@ -1,12 +1,15 @@
 package anthropic
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+
+	v1 "github.com/wyolet/relay/sdk/v1"
 )
 
 // bs spells the backslash of a JSON \u escape in the cases below.
@@ -37,6 +40,8 @@ var flatAcceptCases = []string{
 	`"messages":[{"role":"user","content":[{"type":"image","source":{"type":"base64","media_type":"image/png","data":"QQ=="}},{"type":"image","source":{"type":"url","url":""}},{"type":"image","source":null},{"type":"image"},{"type":"document","source":{"type":"base64","media_type":"application/pdf","data":"QQ=="},"title":"t"},{"type":"document","source":{"type":"url","url":"https://x"}},{"type":"document","source":{"type":"file","file_id":"f"}},{"type":"document","source":{"type":"text","data":"x"}},{"type":null,"text":"untyped","cache_control":null}]}]`,
 	`"messages":[{"role":"user","content":"<system>\nbe brief\n</system>"},{"role":"user","content":[{"type":"text","text":"<system>\nwrapped\n</system>","cache_control":{"type":"ephemeral"}}]},{"role":"user","content":[{"type":"tool_result","tool_use_id":"t"},{"type":"text","text":"<system>\nnot alone\n</system>"}]}]`,
 	`"messages":[{"role":"system","content":[{"type":"text","text":"mid","cache_control":{"type":"ephemeral"}}]},{"role":"system","content":[]},{"role":"system"},{"role":"developer","content":"unknown role"},{"role":"developer","content":5},{"role":null,"content":[{"type":"tool_use","id":"x"}]},{"content":"no role"}]`,
+	`"messages":[{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"a","is_error": true },{"type":"tool_result","tool_use_id":"t2","content":"b","is_error":false},{"type":"tool_result","tool_use_id":"t3","content":"c","is_error":null},{"type":"tool_result","tool_use_id":"t4","content":"d","is_error":"true"},{"type":"tool_result","tool_use_id":"t5","content":"e"}]}]`,
+	`"messages":[{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"a","status":"failed"},{"type":"tool_result","tool_use_id":"t2","content":"b","status":"completed"},{"type":"tool_result","tool_use_id":"t3","content":"c","status":5}]}]`,
 	`"messages":[{"role":"user","content":[]},{"role":"user","content":null},{"role":"user"},{"role":"user","content":[{"type":"text","text":"x","citations":[{"a":1}]}]}]`,
 }
 
@@ -124,6 +129,35 @@ func TestParseRequestFlat_MatchesLayered(t *testing.T) {
 			t.Errorf("%s: flat declined a body it must decode", name)
 		case ok && strings.HasPrefix(name, "decline-"):
 			t.Errorf("%s: flat accepted a body it must leave to the layered decode", name)
+		}
+	}
+}
+
+func TestParseRequest_FailureBecomesFailed(t *testing.T) {
+	for name, parse := range map[string]func([]byte) (*v1.Request, error){
+		"layered": parseRequestLayered,
+		"flat": func(body []byte) (*v1.Request, error) {
+			req, ok := parseRequestFlat(body)
+			if !ok {
+				return nil, errors.New("declined")
+			}
+			return req, nil
+		},
+	} {
+		for member, want := range map[string]v1.Status{
+			`,"is_error":true`: v1.StatusFailed, `,"is_error":false`: "", `,"is_error":null`: "", `,"is_error":"true"`: "", ``: "",
+			`,"status":"failed"`: v1.StatusFailed, `,"status":"completed"`: "", `,"status":null`: "",
+		} {
+			t.Run(name+member, func(t *testing.T) {
+				req, err := parse(flatCaseBody(`"messages":[{"role":"user","content":[{"type":"tool_result","tool_use_id":"t1","content":"a"` + member + `}]}]`))
+				if err != nil {
+					t.Fatal(err)
+				}
+				out := req.Input[0].(*v1.FunctionCallOutput)
+				if out.Status != want || out.Output != "a" {
+					t.Errorf("status %q, output %q; want %q and the output kept", out.Status, out.Output, want)
+				}
+			})
 		}
 	}
 }

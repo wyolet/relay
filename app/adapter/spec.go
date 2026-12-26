@@ -163,8 +163,14 @@ type Spec struct {
 	// Embeddings), this field is nil — the standard Name-equality check handles it.
 	IsNativePath func(b *binding.Binding, h *host.Host) bool
 
+	// Shape is the name the polyfill lists have for the body this spec sends upstream; empty when no list covers it.
+	Shape polyfill.Shape
+
 	// WireRules returns how target t reads this shape, applied when a request is serialized from canonical for it (v1.WireRulesSerializer); its Translator must implement v1.WireRulesSerializer. Nil applies none to any target.
 	WireRules func(t polyfill.Target) v1.WireRules
+
+	// AsyncTools is set for a shape whose vendor has async tool calls of its own, which have no translation: a request that uses them goes only to hosts that get its body untouched and whose model takes them (polyfill.AsyncToolsAccepted for Shape). Nil means a request is never searched for them.
+	AsyncTools *AsyncTools
 
 	// Overloaded is how this shape's callers expect to be told the server is overloaded, sent when relay refuses a request for its own lack of capacity (the in-flight cap, an unreachable state store). Nil means 503 in relay's error envelope.
 	Overloaded *ErrorResponse
@@ -180,6 +186,14 @@ type Spec struct {
 	// orgHeader and orgNameHeader are Org's header names in canonical form, so a response's header map is indexed without canonicalizing per call; empty without Org.
 	orgHeader     string
 	orgNameHeader string
+}
+
+// AsyncTools is a shape's own form of async tool calls.
+type AsyncTools struct {
+	// Used reports whether a request body in this shape uses the form.
+	Used func(body []byte) bool
+	// Refusal is how this shape's callers expect to be told, in msg, that the model does not take the form.
+	Refusal func(msg string) ErrorResponse
 }
 
 // InboundPath describes one inbound HTTP route for a spec.
