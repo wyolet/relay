@@ -44,6 +44,16 @@ func TestDispatch_AsyncToolsPlaceholderBecomesTheParagraphOfTheForm(t *testing.T
 		return []any{"I: " + p + " {{name}}\nH: " + p,
 			object{"type": "message", "role": "developer", "content": []any{object{"type": "input_text", "text": "L: " + p}}}}
 	}
+	promptAsMessage := func(sent object) any {
+		input := sent["input"].([]any)
+		return []any{sent["instructions"], input[0], input[1]}
+	}
+	asMessageWith := func(p string) any {
+		developer := func(text string) object {
+			return object{"type": "message", "role": "developer", "content": []any{object{"type": "input_text", "text": text}}}
+		}
+		return []any{nil, developer("I: " + p + " {{name}}\nH: " + p), developer("L: " + p)}
+	}
 	const p = fallbackParagraph
 	for _, tc := range []struct {
 		name, asked string
@@ -56,6 +66,8 @@ func TestDispatch_AsyncToolsPlaceholderBecomesTheParagraphOfTheForm(t *testing.T
 		{"Responses, native", "native", "openai", "gpt-6-astra", adapters.OpenAIResponses, "/openai/responses-text", responsesPrompt, responsesWith(nativeParagraph)},
 		{"Responses, auto", "auto", "openai", "gpt-6-astra", adapters.OpenAIResponses, "/openai/responses-text", responsesPrompt, responsesWith(p)},
 		{"Responses, native on a model without it", "native", "openai", "gpt-5.6-sol", adapters.OpenAIResponses, "/openai/responses-text", responsesPrompt, responsesWith(p)},
+		{"Responses, native, system prompt as a message", "native", "openai", "gpt-6.2-sol", adapters.OpenAIResponses, "/openai/responses-text", promptAsMessage, asMessageWith(nativeParagraph)},
+		{"Responses, auto, system prompt as a message", "auto", "openai", "gpt-6.2-sol", adapters.OpenAIResponses, "/openai/responses-text", promptAsMessage, asMessageWith(p)},
 		{"Chat Completions", "auto", "openai", "gpt-6-astra", adapters.OpenAI, "/openai/chat-text", chatPrompt, []any{
 			object{"role": "system", "content": "I: " + p + " {{name}}\nH: " + p}, object{"role": "system", "content": "L: " + p}}},
 		{"Messages", "auto", "anthropic", "claude-opus-5", adapters.Anthropic, "/anthropic/text",
