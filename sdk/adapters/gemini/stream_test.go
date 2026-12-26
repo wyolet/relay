@@ -153,7 +153,7 @@ func TestToCanonicalStream_MatchesParseResponse(t *testing.T) {
 	want := `[
 		{"type":"reasoning","id":"rs_0","summary":[{"text":"plan"}],"content":"plan","status":"completed","provider_data":{"thoughtSignature":"sig-rs"}},
 		{"type":"message","id":"msg_1","status":"completed","role":"assistant","content":[{"type":"output_text","text":"Calling."}]},
-		{"type":"function_call","id":"fc_2","call_id":"lookup__relay_call_2","name":"lookup","arguments":"{\"x\":1}","status":"completed","provider_data":{"thoughtSignature":"sig-fc"}}]`
+		{"type":"function_call","id":"fc_2","call_id":"lookup__relay_call_<random>","name":"lookup","arguments":"{\"x\":1}","status":"completed","provider_data":{"thoughtSignature":"sig-fc"}}]`
 
 	wantDone := v1.GenerationCompletedEvent{Status: v1.StatusCompleted, FinishReason: v1.FinishReasonToolCalls, Usage: usage.Tokens{"input": 10, "output": 8, "reasoning": 3}}
 
@@ -222,7 +222,7 @@ func TestToCanonicalStream_ThoughtSignatureOnEmptyTextPart(t *testing.T) {
 			frames: []string{
 				`{"candidates":[{"content":{"role":"model","parts":[{"functionCall":{"name":"f","args":{}},"thoughtSignature":"s1"},{"text":"","thoughtSignature":"s2"}]},"finishReason":"STOP","index":0}]}`,
 			},
-			want: `[{"type":"function_call","id":"fc_0","call_id":"f__relay_call_0","name":"f","arguments":"{}","status":"completed","provider_data":{"thoughtSignature":"s1"}},
+			want: `[{"type":"function_call","id":"fc_0","call_id":"f__relay_call_<random>","name":"f","arguments":"{}","status":"completed","provider_data":{"thoughtSignature":"s1"}},
 				{"type":"reasoning","id":"rs_1","status":"completed","provider_data":{"emptyTextPart":true,"thoughtSignature":"s2"}}]`,
 		},
 		{
@@ -281,7 +281,7 @@ func TestToCanonicalStream_FramesWithoutContentThenCallWithoutArgs(t *testing.T)
 	if want := []string{v1.EventGenerationCreated, v1.EventItemStarted, v1.EventItemDelta, v1.EventItemCompleted, v1.EventGenerationCompleted}; !reflect.DeepEqual(s.events, want) {
 		t.Errorf("events %v, want %v", s.events, want)
 	}
-	assertJSON(t, s.items, `[{"type":"function_call","id":"fc_0","call_id":"f__relay_call_0","name":"f","arguments":"{}","status":"completed"}]`)
+	assertJSON(t, s.items, `[{"type":"function_call","id":"fc_0","call_id":"f__relay_call_<random>","name":"f","arguments":"{}","status":"completed"}]`)
 }
 
 func TestToCanonicalStream_ErrorFrameSurfaces(t *testing.T) {

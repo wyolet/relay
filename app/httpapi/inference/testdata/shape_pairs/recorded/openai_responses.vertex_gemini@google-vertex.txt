@@ -174,7 +174,7 @@ POST /v1/projects/proj-1/locations/us-central1/publishers/google/models/gemini-3
 {"contents":[{"role":"user","parts":[{"text":"Weather in Oslo?"}]},{"role":"model","parts":[{"thoughtSignature":"skip_thought_signature_validator","functionCall":{"id":"call_oslo","name":"get_weather","args":{"city":"Oslo"}}}]},{"role":"user","parts":[{"functionResponse":{"id":"call_oslo","name":"get_weather","response":{"output":"4 C"}}}]}],"systemInstruction":{"parts":[{"text":"Be brief."}]},"tools":[{"functionDeclarations":[{"name":"get_weather","description":"Current weather for a city.","parametersJsonSchema":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}}]}]}
 === request tool_call, reply tool_calls_without_ids, buffered: client response
 200; Content-Type: application/json; X-Wr-Origin: upstream
-{"id":"gemini-{now}","object":"response","created_at":{now},"model":"gemini-2.5-flash","status":"completed","output":[{"type":"function_call","id":"fc_0","call_id":"get_weather__relay_call_0","name":"get_weather","arguments":"{\"city\":\"Lima\"}","status":"completed"},{"type":"function_call","id":"fc_1","call_id":"get_weather__relay_call_1","name":"get_weather","arguments":"{\"city\":\"Quito\"}","status":"completed"}],"usage":{"input_tokens":90,"output_tokens":20,"total_tokens":110,"input_tokens_details":{"cached_tokens":0},"output_tokens_details":{"reasoning_tokens":0}},"error":null,"incomplete_details":null,"instructions":"Be brief.","temperature":null,"top_p":null,"parallel_tool_calls":true,"tools":[{"type":"function","name":"get_weather","description":"Current weather for a city.","parameters":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]},"strict":false}],"metadata":{},"tool_choice":"auto"}
+{"id":"gemini-{now}","object":"response","created_at":{now},"model":"gemini-2.5-flash","status":"completed","output":[{"type":"function_call","id":"fc_0","call_id":"get_weather__relay_call_{random 1}","name":"get_weather","arguments":"{\"city\":\"Lima\"}","status":"completed"},{"type":"function_call","id":"fc_1","call_id":"get_weather__relay_call_{random 2}","name":"get_weather","arguments":"{\"city\":\"Quito\"}","status":"completed"}],"usage":{"input_tokens":90,"output_tokens":20,"total_tokens":110,"input_tokens_details":{"cached_tokens":0},"output_tokens_details":{"reasoning_tokens":0}},"error":null,"incomplete_details":null,"instructions":"Be brief.","temperature":null,"top_p":null,"parallel_tool_calls":true,"tools":[{"type":"function","name":"get_weather","description":"Current weather for a city.","parameters":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]},"strict":false}],"metadata":{},"tool_choice":"auto"}
 === request tool_call, reply tool_calls_without_ids, streamed: upstream body
 POST /v1/projects/proj-1/locations/us-central1/publishers/google/models/gemini-3-1-pro-preview:streamGenerateContent?alt=sse
 {"contents":[{"role":"user","parts":[{"text":"Weather in Oslo?"}]},{"role":"model","parts":[{"thoughtSignature":"skip_thought_signature_validator","functionCall":{"id":"call_oslo","name":"get_weather","args":{"city":"Oslo"}}}]},{"role":"user","parts":[{"functionResponse":{"id":"call_oslo","name":"get_weather","response":{"output":"4 C"}}}]}],"systemInstruction":{"parts":[{"text":"Be brief."}]},"tools":[{"functionDeclarations":[{"name":"get_weather","description":"Current weather for a city.","parametersJsonSchema":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}}]}]}
@@ -187,31 +187,31 @@ event: response.in_progress
 data: {"type":"response.in_progress","sequence_number":1,"response":{"id":"gemini-{now}","object":"response","created_at":{now},"model":"gemini-2.5-flash","status":"in_progress","output":[],"error":null,"incomplete_details":null,"instructions":null,"temperature":null,"top_p":null,"parallel_tool_calls":false,"tools":[],"metadata":{},"tool_choice":"auto"}}
 
 event: response.output_item.added
-data: {"type":"response.output_item.added","sequence_number":2,"output_index":0,"item":{"type":"function_call","id":"fc_0","call_id":"get_weather__relay_call_0","name":"get_weather","arguments":"","status":"in_progress"}}
+data: {"type":"response.output_item.added","sequence_number":2,"output_index":0,"item":{"type":"function_call","id":"fc_0","call_id":"get_weather__relay_call_{random 1}","name":"get_weather","arguments":"","status":"in_progress"}}
 
 event: response.function_call_arguments.delta
-data: {"type":"response.function_call_arguments.delta","sequence_number":3,"item_id":"fc_0","output_index":0,"call_id":"get_weather__relay_call_0","delta":"{\"city\":\"Lima\"}"}
+data: {"type":"response.function_call_arguments.delta","sequence_number":3,"item_id":"fc_0","output_index":0,"call_id":"get_weather__relay_call_{random 1}","delta":"{\"city\":\"Lima\"}"}
 
 event: response.function_call_arguments.done
-data: {"type":"response.function_call_arguments.done","sequence_number":4,"item_id":"fc_0","output_index":0,"call_id":"get_weather__relay_call_0","arguments":"{\"city\":\"Lima\"}"}
+data: {"type":"response.function_call_arguments.done","sequence_number":4,"item_id":"fc_0","output_index":0,"call_id":"get_weather__relay_call_{random 1}","arguments":"{\"city\":\"Lima\"}"}
 
 event: response.output_item.done
-data: {"type":"response.output_item.done","sequence_number":5,"output_index":0,"item":{"type":"function_call","id":"fc_0","call_id":"get_weather__relay_call_0","name":"get_weather","arguments":"{\"city\":\"Lima\"}","status":"completed"}}
+data: {"type":"response.output_item.done","sequence_number":5,"output_index":0,"item":{"type":"function_call","id":"fc_0","call_id":"get_weather__relay_call_{random 1}","name":"get_weather","arguments":"{\"city\":\"Lima\"}","status":"completed"}}
 
 event: response.output_item.added
-data: {"type":"response.output_item.added","sequence_number":6,"output_index":1,"item":{"type":"function_call","id":"fc_1","call_id":"get_weather__relay_call_1","name":"get_weather","arguments":"","status":"in_progress"}}
+data: {"type":"response.output_item.added","sequence_number":6,"output_index":1,"item":{"type":"function_call","id":"fc_1","call_id":"get_weather__relay_call_{random 2}","name":"get_weather","arguments":"","status":"in_progress"}}
 
 event: response.function_call_arguments.delta
-data: {"type":"response.function_call_arguments.delta","sequence_number":7,"item_id":"fc_1","output_index":1,"call_id":"get_weather__relay_call_1","delta":"{\"city\":\"Quito\"}"}
+data: {"type":"response.function_call_arguments.delta","sequence_number":7,"item_id":"fc_1","output_index":1,"call_id":"get_weather__relay_call_{random 2}","delta":"{\"city\":\"Quito\"}"}
 
 event: response.function_call_arguments.done
-data: {"type":"response.function_call_arguments.done","sequence_number":8,"item_id":"fc_1","output_index":1,"call_id":"get_weather__relay_call_1","arguments":"{\"city\":\"Quito\"}"}
+data: {"type":"response.function_call_arguments.done","sequence_number":8,"item_id":"fc_1","output_index":1,"call_id":"get_weather__relay_call_{random 2}","arguments":"{\"city\":\"Quito\"}"}
 
 event: response.output_item.done
-data: {"type":"response.output_item.done","sequence_number":9,"output_index":1,"item":{"type":"function_call","id":"fc_1","call_id":"get_weather__relay_call_1","name":"get_weather","arguments":"{\"city\":\"Quito\"}","status":"completed"}}
+data: {"type":"response.output_item.done","sequence_number":9,"output_index":1,"item":{"type":"function_call","id":"fc_1","call_id":"get_weather__relay_call_{random 2}","name":"get_weather","arguments":"{\"city\":\"Quito\"}","status":"completed"}}
 
 event: response.completed
-data: {"type":"response.completed","sequence_number":10,"response":{"id":"gemini-{now}","object":"response","created_at":{now},"model":"gemini-2.5-flash","status":"completed","output":[{"type":"function_call","id":"fc_0","call_id":"get_weather__relay_call_0","name":"get_weather","arguments":"{\"city\":\"Lima\"}","status":"completed"},{"type":"function_call","id":"fc_1","call_id":"get_weather__relay_call_1","name":"get_weather","arguments":"{\"city\":\"Quito\"}","status":"completed"}],"usage":{"input_tokens":90,"output_tokens":20,"total_tokens":110,"input_tokens_details":{"cached_tokens":0},"output_tokens_details":{"reasoning_tokens":0}},"error":null,"incomplete_details":null,"instructions":null,"temperature":null,"top_p":null,"parallel_tool_calls":false,"tools":[],"metadata":{},"tool_choice":"auto"}}
+data: {"type":"response.completed","sequence_number":10,"response":{"id":"gemini-{now}","object":"response","created_at":{now},"model":"gemini-2.5-flash","status":"completed","output":[{"type":"function_call","id":"fc_0","call_id":"get_weather__relay_call_{random 1}","name":"get_weather","arguments":"{\"city\":\"Lima\"}","status":"completed"},{"type":"function_call","id":"fc_1","call_id":"get_weather__relay_call_{random 2}","name":"get_weather","arguments":"{\"city\":\"Quito\"}","status":"completed"}],"usage":{"input_tokens":90,"output_tokens":20,"total_tokens":110,"input_tokens_details":{"cached_tokens":0},"output_tokens_details":{"reasoning_tokens":0}},"error":null,"incomplete_details":null,"instructions":null,"temperature":null,"top_p":null,"parallel_tool_calls":false,"tools":[],"metadata":{},"tool_choice":"auto"}}
 
 
 === request tool_call, reply cut_off, buffered: upstream body

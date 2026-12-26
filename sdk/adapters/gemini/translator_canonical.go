@@ -1,8 +1,8 @@
 package gemini
 
 import (
+	"crypto/rand"
 	"encoding/json"
-	"fmt"
 	"strings"
 
 	v1 "github.com/wyolet/relay/sdk/v1"
@@ -15,11 +15,14 @@ type GeminiTranslator struct {
 	Vertex bool
 }
 
-// Gemini's functionCall.id is optional — without it tool results match calls by function name. Canonical (and OpenAI/Anthropic clients downstream) require a unique CallID per call, so when the id is absent we synthesize CallID = name + callIDSep + index and strip it back to the bare name when emitting a functionResponse upstream. callIDSep is chosen to never collide with a real function name.
-const callIDSep = "__relay_call_"
+// Gemini's functionCall.id is optional: without it, results match calls by function name. Canonical needs a CallID that is unique within the conversation, so relay makes one up, name + callIDSep + a random suffix, and never sends it to Gemini. Histories also hold ids whose suffix is the call's index in its response. callIDSep is chosen to never collide with a real function name.
+const (
+	callIDSep          = "__relay_call_"
+	callIDSuffixLength = 8 // 40 random bits; short, since some APIs cap a call id at 64 characters
+)
 
-func geminiCallID(name string, idx int) string {
-	return fmt.Sprintf("%s%s%d", name, callIDSep, idx)
+func newGeminiCallID(name string) string {
+	return name + callIDSep + rand.Text()[:callIDSuffixLength]
 }
 
 // geminiFuncNameFromCallID recovers the bare Gemini function name from a
@@ -32,7 +35,7 @@ func geminiFuncNameFromCallID(callID string) string {
 	return callID
 }
 
-// geminiWireCallID is the functionCall/functionResponse id to send: empty for a CallID relay derived from the function name, since Gemini never sent one.
+// geminiWireCallID is the functionCall/functionResponse id to send: empty for a CallID relay made up, since Gemini never sent one.
 func geminiWireCallID(callID, name string) string {
 	if callID == name || strings.Contains(callID, callIDSep) {
 		return ""

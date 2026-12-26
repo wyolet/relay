@@ -129,7 +129,7 @@ POST /v1beta/models/gemini-3-1-pro-preview:generateContent
 {"contents":[{"role":"user","parts":[{"text":"Weather in Oslo?"}]},{"role":"model","parts":[{"thoughtSignature":"skip_thought_signature_validator","functionCall":{"id":"call_oslo","name":"get_weather","args":{"city":"Oslo"}}}]},{"role":"user","parts":[{"functionResponse":{"id":"call_oslo","name":"get_weather","response":{"output":"4 C"}}}]}],"systemInstruction":{"parts":[{"text":"Be brief."}]},"tools":[{"functionDeclarations":[{"name":"get_weather","description":"Current weather for a city.","parametersJsonSchema":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}}]}]}
 === request tool_call, reply tool_calls_without_ids, buffered: client response
 200; Content-Type: application/json; X-Wr-Origin: upstream
-{"id":"gemini-{now}","object":"response","created_at":{now},"model":"gemini-2.5-flash","status":"completed","finish_reason":"tool_calls","output":[{"type":"function_call","id":"fc_0","call_id":"get_weather__relay_call_0","name":"get_weather","arguments":"{\"city\":\"Lima\"}","status":"completed"},{"type":"function_call","id":"fc_1","call_id":"get_weather__relay_call_1","name":"get_weather","arguments":"{\"city\":\"Quito\"}","status":"completed"}],"usage":{"input":90,"output":20}}
+{"id":"gemini-{now}","object":"response","created_at":{now},"model":"gemini-2.5-flash","status":"completed","finish_reason":"tool_calls","output":[{"type":"function_call","id":"fc_0","call_id":"get_weather__relay_call_{random 1}","name":"get_weather","arguments":"{\"city\":\"Lima\"}","status":"completed"},{"type":"function_call","id":"fc_1","call_id":"get_weather__relay_call_{random 2}","name":"get_weather","arguments":"{\"city\":\"Quito\"}","status":"completed"}],"usage":{"input":90,"output":20}}
 === request tool_call, reply tool_calls_without_ids, streamed: upstream body
 POST /v1beta/models/gemini-3-1-pro-preview:streamGenerateContent?alt=sse
 {"contents":[{"role":"user","parts":[{"text":"Weather in Oslo?"}]},{"role":"model","parts":[{"thoughtSignature":"skip_thought_signature_validator","functionCall":{"id":"call_oslo","name":"get_weather","args":{"city":"Oslo"}}}]},{"role":"user","parts":[{"functionResponse":{"id":"call_oslo","name":"get_weather","response":{"output":"4 C"}}}]}],"systemInstruction":{"parts":[{"text":"Be brief."}]},"tools":[{"functionDeclarations":[{"name":"get_weather","description":"Current weather for a city.","parametersJsonSchema":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}}]}]}
@@ -139,22 +139,22 @@ event: generation.created
 data: {"id":"gemini-{now}","model":"gemini-2.5-flash"}
 
 event: item.started
-data: {"item_id":"fc_0","item_type":"function_call","index":0,"name":"get_weather","call_id":"get_weather__relay_call_0"}
+data: {"item_id":"fc_0","item_type":"function_call","index":0,"name":"get_weather","call_id":"get_weather__relay_call_{random 1}"}
 
 event: item.delta
 data: {"item_id":"fc_0","index":0,"kind":"arguments","delta":"{\"city\":\"Lima\"}"}
 
 event: item.completed
-data: {"item_id":"fc_0","index":0,"item":{"type":"function_call","id":"fc_0","call_id":"get_weather__relay_call_0","name":"get_weather","arguments":"{\"city\":\"Lima\"}","status":"completed"}}
+data: {"item_id":"fc_0","index":0,"item":{"type":"function_call","id":"fc_0","call_id":"get_weather__relay_call_{random 1}","name":"get_weather","arguments":"{\"city\":\"Lima\"}","status":"completed"}}
 
 event: item.started
-data: {"item_id":"fc_1","item_type":"function_call","index":1,"name":"get_weather","call_id":"get_weather__relay_call_1"}
+data: {"item_id":"fc_1","item_type":"function_call","index":1,"name":"get_weather","call_id":"get_weather__relay_call_{random 2}"}
 
 event: item.delta
 data: {"item_id":"fc_1","index":1,"kind":"arguments","delta":"{\"city\":\"Quito\"}"}
 
 event: item.completed
-data: {"item_id":"fc_1","index":1,"item":{"type":"function_call","id":"fc_1","call_id":"get_weather__relay_call_1","name":"get_weather","arguments":"{\"city\":\"Quito\"}","status":"completed"}}
+data: {"item_id":"fc_1","index":1,"item":{"type":"function_call","id":"fc_1","call_id":"get_weather__relay_call_{random 2}","name":"get_weather","arguments":"{\"city\":\"Quito\"}","status":"completed"}}
 
 event: generation.completed
 data: {"id":"gemini-{now}","status":"completed","finish_reason":"tool_calls","usage":{"input":90,"output":20}}
