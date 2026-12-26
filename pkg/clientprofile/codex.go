@@ -1,6 +1,7 @@
 package clientprofile
 
 import (
+	"cmp"
 	"encoding/json"
 	"net/http"
 	"strings"
@@ -24,24 +25,35 @@ func (codex) Match(r *http.Request) bool {
 	return strings.HasPrefix(r.Header.Get("User-Agent"), uaPrefix)
 }
 
+const (
+	codexSessionHeader      = "session-id"
+	codexThreadHeader       = "thread-id"
+	codexParentThreadHeader = "x-codex-parent-thread-id"
+)
+
 // codexAttributionHeaders are the client's own request markers, each a short identifier worth keeping against a usage record.
 //
 // x-codex-turn-metadata and x-codex-turn-state are deliberately left out: the first is a multi-hundred-byte JSON blob repeated on every request (its useful ids — session, thread — are already captured from their own headers), and the second is an opaque resume token whose contents relay cannot interpret.
 var codexAttributionHeaders = []string{
-	"session-id",
-	"thread-id",
+	codexSessionHeader,
+	codexThreadHeader,
 	"x-client-request-id",
 	"x-codex-installation-id",
 	"x-codex-window-id",
-	"x-codex-parent-thread-id",
+	codexParentThreadHeader,
 	"x-openai-subagent",
 	"originator",
 }
 
 func (codex) AttributionHeaders() []string { return codexAttributionHeaders }
 
-// SessionKey reads the per-conversation marker — codexAttributionHeaders[0], named once so the two uses cannot drift apart. Codex asks no gateway to count tokens today, so nothing reads this yet; it is what a calibrated count would key on if it ever does.
-func (codex) SessionKey(h http.Header) string { return h.Get(codexAttributionHeaders[0]) }
+// SessionKey reads the per-conversation marker. Codex asks no gateway to count tokens today, so nothing reads this yet; it is what a calibrated count would key on if it ever does.
+func (codex) SessionKey(h http.Header) string { return h.Get(codexSessionHeader) }
+
+// Session is the thread: a subagent runs in a thread of its own and names the one that started it.
+func (codex) Session(h http.Header) (id, parentID string) {
+	return cmp.Or(h.Get(codexThreadHeader), h.Get(codexSessionHeader)), h.Get(codexParentThreadHeader)
+}
 
 // Codex never asks a key-authenticated gateway for a model list — it refreshes only for a ChatGPT-backend or command-auth provider — so this document is served for the operator to save and hand back through the `model_catalog_json` config key, which replaces the bundled catalog wholesale. Its shape is Codex's own /models response, `{"models":[…]}`, not the OpenAI list-models envelope.
 //

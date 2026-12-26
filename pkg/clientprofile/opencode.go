@@ -37,6 +37,9 @@ func (opencode) AttributionHeaders() []string { return opencodeAttributionHeader
 // SessionKey reads the per-conversation marker — opencodeAttributionHeaders[0], named once so the two uses cannot drift apart.
 func (opencode) SessionKey(h http.Header) string { return h.Get(opencodeAttributionHeaders[0]) }
 
+// Session is the conversation; the client marks no subagent.
+func (p opencode) Session(h http.Header) (id, parentID string) { return p.SessionKey(h), "" }
+
 // ModelListPath is where OpenCode reads a model catalog: the models.dev document, which it fetches as "{source}/api.json" and also accepts as a file through OPENCODE_MODELS_PATH. It is not a list-models endpoint in the vendor sense — OpenCode asks a provider for no such thing.
 func (opencode) ModelListPath() string { return "/api.json" }
 
