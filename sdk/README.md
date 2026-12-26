@@ -82,7 +82,7 @@ A call has one or more outputs (`v1.FunctionCallOutput`), each a new item at the
 - **Say each thing once.** A call without news needs nothing in a request.
 - **One final output per call**, and nothing after it. The last three rows can come many requests later, and calls can end in any order.
 - **Append only, and keep a call with all its outputs in the history while it runs.** An output whose call is gone is refused. To shorten a history, take out calls whose result the model has already had, each with all of its outputs.
-- **Outputs and messages of the user can come in any order** between two replies. This holds from the turn with the first `Status` on; earlier turns are sent as they stand. When one arrives while a request is under way, append it after that reply.
+- **Outputs and messages of the user can come in any order** between two replies. This holds from the turn with the first `Status` on; earlier turns are sent as they stand, except that Claude's native form puts the outputs of every turn first. When one arrives while a request is under way, append it after that reply.
 
 Write `v1.AsyncToolsPlaceholder` in the system prompt where the model should read how slow calls work. It is replaced by a paragraph on its way to the model. Without it nothing is added; using it is recommended.
 

@@ -48,7 +48,7 @@
 // A FunctionCallOutput with StatusInProgress reports that a call still runs, so the model can go on without its result. Any call can be reported so; nothing on the tool says it. The caller, the harness that runs the tools, does this:
 //
 //   - The next request has an output for every FunctionCall of the last response: the final one, or one with StatusInProgress. More with StatusInProgress can follow as progress, then one with StatusCompleted, StatusFailed or StatusIncomplete (stopped) ends the call. Each is a new item, sent once; calls end in any order.
-//   - Request.Input only grows, and a call and all its outputs stay in it while the call runs. Outputs and messages of the user come in any order between two responses, from the turn that holds the first Status on; earlier turns are sent as they stand.
+//   - Request.Input only grows, and a call and all its outputs stay in it while the call runs. Outputs and messages of the user come in any order between two responses, from the turn that holds the first Status on; earlier turns are sent as they stand, except that Claude's native form puts the outputs of every turn first.
 //   - On FinishReasonWaiting it sends nothing until a call or the user has news.
 //   - AsyncToolsPlaceholder in the system prompt is recommended: it becomes a paragraph that explains slow calls to the model.
 //

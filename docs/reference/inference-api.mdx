@@ -234,7 +234,7 @@ What the harness does:
 3. When the call ends, append its final output. Nothing may follow it for that call. Calls end in any order, and the model can make new ones meanwhile.
 4. When you stop a call, or find it gone after a restart, report it as `incomplete`, also when it had no output yet. If the model should be able to stop a call, give it a tool that takes the `call_id`; that tool's own call needs an output too.
 
-Say each thing once: a call without news needs nothing in a request. Outputs and user messages can stand in any order between two replies, from the turn with the first `status` on; Relay sends earlier turns as they stand. Something that arrives while a request is under way goes after that request's reply. A request that failed can be sent again as it is.
+Say each thing once: a call without news needs nothing in a request. Outputs and user messages can stand in any order between two replies, from the turn with the first `status` on; Relay sends earlier turns as they stand, except that Claude's native form puts the outputs of every turn first. Something that arrives while a request is under way goes after that request's reply. A request that failed can be sent again as it is.
 
 **A call and all its outputs stay in `input` while it runs.** Relay tells from them that it runs. To shorten a history, take out calls whose result the model has already had, each with all of its outputs.
 
