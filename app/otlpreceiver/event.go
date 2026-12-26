@@ -44,10 +44,10 @@ func buildEvent(snap *appcatalog.Snapshot, reporter *lifecycle.Context, c report
 		Status:         status(inf),
 		DurationMs:     inf.Duration.Milliseconds(),
 		Streamed:       inf.Streamed,
-		FinishReason:   inf.FinishReason,
+		FinishReason:   withoutNUL(inf.FinishReason),
 		ErrorKind:      errorKind(inf),
 		RelayKeyHash:   reporter.RelayKeyHash,
-		RequestedModel: inf.RequestModel,
+		RequestedModel: withoutNUL(inf.RequestModel),
 		ProjectID:      reporter.ProjectID,
 		Project:        reporter.ProjectName,
 		TeamID:         reporter.TeamID,
@@ -70,7 +70,7 @@ func buildEvent(snap *appcatalog.Snapshot, reporter *lifecycle.Context, c report
 		ev.Timestamp = received
 	}
 	if ev.RequestedModel == "" {
-		ev.RequestedModel = inf.ResponseModel
+		ev.RequestedModel = withoutNUL(inf.ResponseModel)
 	}
 	if inf.TimeToFirstChunk > 0 {
 		ev.Upstream = &usagelog.UpstreamTiming{
@@ -130,6 +130,9 @@ func tokens(t otlp.TokenCounts) sdkusage.Tokens {
 	return out
 }
 
+// withoutNUL drops the NUL characters of a reported string: Postgres refuses them, and with them every event of the batch.
+func withoutNUL(s string) string { return strings.ReplaceAll(s, "\x00", "") }
+
 func extras(inf otlp.Inference, from origin) map[string]string {
 	out := map[string]string{ExtrasKeyConvention: inf.Convention}
 	for key, v := range map[string]string{
@@ -144,7 +147,7 @@ func extras(inf otlp.Inference, from origin) map[string]string {
 		usagelog.ExtrasKeyInstance:    from.instance,
 		extrasKeyClientIP:             from.clientIP,
 	} {
-		if v != "" {
+		if v = withoutNUL(v); v != "" {
 			out[key] = v
 		}
 	}

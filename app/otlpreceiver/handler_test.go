@@ -460,14 +460,14 @@ func TestExportRecordsAPricedUsageEvent(t *testing.T) {
 	}
 }
 
-// A conversation id relay would refuse as a session id costs the call its session, not its record, and stays in extras as reported.
+// A conversation id relay would refuse as a session id costs the call its session, not its record, and stays in extras without its NUL characters.
 func TestExportSessionIDLimits(t *testing.T) {
 	longest := strings.Repeat("x", 256)
-	for name, tc := range map[string]struct{ reported, want string }{
-		"longest":        {longest, longest},
-		"over the limit": {longest + "x", ""},
-		"NUL character":  {"a\x00b", ""},
-		"none":           {"", ""},
+	for name, tc := range map[string]struct{ reported, want, extra string }{
+		"longest":        {longest, longest, longest},
+		"over the limit": {longest + "x", "", longest + "x"},
+		"NUL character":  {"a\x00b", "", "ab"},
+		"none":           {"", "", ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			fx := newFixture(t)
@@ -475,8 +475,31 @@ func TestExportSessionIDLimits(t *testing.T) {
 			if rec := fx.post(t, otlp.MediaTypeProtobuf, export(t, span)); rec.Code != http.StatusOK || len(fx.events) != 1 {
 				t.Fatalf("status = %d events = %d", rec.Code, len(fx.events))
 			}
-			if ev := fx.events[0]; ev.SessionID != tc.want || ev.Extras["session_id"] != tc.reported {
-				t.Errorf("session_id = %q, extras %q, want %q and the reported id", ev.SessionID, ev.Extras["session_id"], tc.want)
+			if ev := fx.events[0]; ev.SessionID != tc.want || ev.Extras["session_id"] != tc.extra {
+				t.Errorf("session_id = %q, extras %q, want %q and %q", ev.SessionID, ev.Extras["session_id"], tc.want, tc.extra)
+			}
+		})
+	}
+}
+
+// Postgres refuses a NUL in text and jsonb, and with it the whole batch the event is in.
+func TestExportedStringsAreStoredWithoutNUL(t *testing.T) {
+	for _, attr := range []string{
+		"gen_ai.provider.name", "gen_ai.request.model", "gen_ai.response.model", "gen_ai.response.id",
+		"gen_ai.response.finish_reasons", "gen_ai.conversation.id", "error.type",
+	} {
+		t.Run(attr, func(t *testing.T) {
+			fx := newFixture(t)
+			span := pbSpan(1, str("gen_ai.operation.name", "chat"), str(attr, "a\x00b"))
+			if rec := fx.post(t, otlp.MediaTypeProtobuf, export(t, span)); rec.Code != http.StatusOK || len(fx.events) != 1 {
+				t.Fatalf("status = %d events = %d", rec.Code, len(fx.events))
+			}
+			stored, err := json.Marshal(fx.events[0])
+			if err != nil {
+				t.Fatal(err)
+			}
+			if bytes.Contains(stored, []byte(`\u0000`)) || !bytes.Contains(stored, []byte(`"ab"`)) {
+				t.Errorf("event = %s, want the value as ab", stored)
 			}
 		})
 	}
