@@ -141,33 +141,10 @@ func TestIntegration_SessionIndexBuildHoldsNothingBack(t *testing.T) {
 		}
 		return s
 	}
-	indexState := func() (exists, valid bool) {
-		t.Helper()
-		if err := pool.QueryRow(ctx, "SELECT count(*) > 0, count(*) FILTER (WHERE indisvalid) = 2 FROM pg_index WHERE indexrelid IN (to_regclass($1), to_regclass($2))", table+"_session_idx", table+"_response_idx").Scan(&exists, &valid); err != nil {
-			t.Fatal(err)
-		}
-		return exists, valid
-	}
-
 	// A concurrent build waits for every older snapshot.
-	reader, err := pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = reader.Rollback(context.Background()) }()
-	if _, err := reader.Exec(ctx, "SELECT count(*) FROM pg_class"); err != nil {
-		t.Fatal(err)
-	}
-
+	release := openTransaction(t, pool, "SELECT count(*) FROM pg_class")
 	first := open()
-	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
-		if started, _ := indexState(); started {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("the index build did not start")
-		}
-	}
+	awaitIndexes(t, pool, table, "started", 10*time.Second)
 	second := open()
 	for i, s := range []*Sink{first, second} {
 		ev := usage.Event{RequestID: fmt.Sprint(i), Timestamp: time.Now().UTC(), Status: 200, LaneAccountID: "acct", SessionID: "s"}
@@ -178,17 +155,15 @@ func TestIntegration_SessionIndexBuildHoldsNothingBack(t *testing.T) {
 			t.Fatalf("session during the build = %+v, %v", got, err)
 		}
 	}
-	if _, valid := indexState(); valid {
+	if _, valid := sessionIndexState(t, pool, table); valid {
 		t.Fatal("the build finished while it was held back: this test shows nothing")
 	}
 	_ = first.Close()
 	_ = second.Close()
-	if err := reader.Rollback(ctx); err != nil {
-		t.Fatal(err)
-	}
+	release()
 
 	for deadline := time.Now().Add(20 * time.Second); ; {
-		if _, valid := indexState(); valid {
+		if _, valid := sessionIndexState(t, pool, table); valid {
 			break
 		}
 		if time.Now().After(deadline) {
@@ -197,6 +172,81 @@ func TestIntegration_SessionIndexBuildHoldsNothingBack(t *testing.T) {
 		s := open()
 		time.Sleep(200 * time.Millisecond)
 		_ = s.Close()
+	}
+}
+
+// Pods that start together build both session indexes without waiting for each other.
+func TestIntegration_SinksStartedTogetherBuildTheIndexes(t *testing.T) {
+	dsn := os.Getenv("RELAY_TEST_PG_DSN")
+	if dsn == "" {
+		t.Skip("RELAY_TEST_PG_DSN unset; skipping live PostgreSQL index check")
+	}
+	table := fmt.Sprintf("usage_events_pods_%d", time.Now().UnixNano())
+	pool, err := pgxpool.New(t.Context(), dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	t.Cleanup(func() { dropTables(pool, table) })
+
+	if err := ensureSchema(t.Context(), pool, table); err != nil {
+		t.Fatal(err)
+	}
+
+	// A concurrent build waits for the table's open writes first. That keeps the first pod at the start of its build, as a large table does, until the second pod has come to its own.
+	release := openTransaction(t, pool, "LOCK TABLE "+table+" IN ROW EXCLUSIVE MODE")
+	for range 2 {
+		s, err := New(t.Context(), Config{DSN: dsn, Table: table, FlushInterval: time.Hour})
+		if err != nil {
+			t.Fatalf("New: %v", err)
+		}
+		t.Cleanup(func() { _ = s.Close() })
+		awaitIndexes(t, pool, table, "started", 10*time.Second)
+	}
+	// Longer than Postgres waits before its one check for a deadlock: a second pod that waits here is past it, so a deadlock ends the first pod's build and leaves an invalid index.
+	time.Sleep(1500 * time.Millisecond)
+	release()
+	awaitIndexes(t, pool, table, "valid", 20*time.Second)
+}
+
+// openTransaction runs statement in a transaction that stays open until release.
+func openTransaction(t *testing.T, pool *pgxpool.Pool, statement string) (release func()) {
+	t.Helper()
+	tx, err := pool.BeginTx(t.Context(), pgx.TxOptions{IsoLevel: pgx.RepeatableRead})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = tx.Rollback(context.Background()) })
+	if _, err := tx.Exec(t.Context(), statement); err != nil {
+		t.Fatal(err)
+	}
+	return func() {
+		if err := tx.Rollback(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// sessionIndexState reports whether the build of a session index has started and whether both are valid.
+func sessionIndexState(t *testing.T, pool *pgxpool.Pool, table string) (started, valid bool) {
+	t.Helper()
+	if err := pool.QueryRow(t.Context(), "SELECT count(*) > 0, count(*) FILTER (WHERE indisvalid) = 2 FROM pg_index WHERE indexrelid IN (to_regclass($1), to_regclass($2))", table+"_session_idx", table+"_response_idx").Scan(&started, &valid); err != nil {
+		t.Fatal(err)
+	}
+	return started, valid
+}
+
+// awaitIndexes returns once the session indexes are in state, "started" or "valid".
+func awaitIndexes(t *testing.T, pool *pgxpool.Pool, table, state string, within time.Duration) {
+	t.Helper()
+	for deadline := time.Now().Add(within); ; time.Sleep(10 * time.Millisecond) {
+		started, valid := sessionIndexState(t, pool, table)
+		if valid || state == "started" && started {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the session indexes are not %s after %s", state, within)
+		}
 	}
 }
 

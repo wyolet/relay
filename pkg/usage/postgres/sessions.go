@@ -2,6 +2,7 @@ package postgres
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/wyolet/relay/pkg/usage"
 	"github.com/wyolet/relay/pkg/usage/internal/querysql"
 )
@@ -51,22 +53,12 @@ func (s *Sink) keepIndexing(ctx context.Context) {
 	ticker := time.NewTicker(indexRetryInterval)
 	defer ticker.Stop()
 	for {
-		standing := 0
-		for _, idx := range sessionIndexes {
-			index := s.cfg.Table + idx.suffix
-			done, err := s.buildIndex(ctx, index, idx.covers)
-			if ctx.Err() != nil {
-				return
-			}
-			if err != nil {
-				s.log.Warn("usage/postgres: build session index", "index", index, "err", err)
-			}
-			if done {
-				standing++
-			}
-		}
-		if standing == len(sessionIndexes) {
+		done, err := s.buildIndexes(ctx)
+		if ctx.Err() != nil || done {
 			return
+		}
+		if err != nil {
+			s.log.Warn("usage/postgres: build session indexes", "err", err)
 		}
 		select {
 		case <-ctx.Done():
@@ -76,38 +68,51 @@ func (s *Sink) keepIndexing(ctx context.Context) {
 	}
 }
 
-// buildIndex reports whether the index stands. It builds without blocking writes, and leaves the build to the pod that holds the lock. Under the lock an invalid index is what an interrupted build left.
-func (s *Sink) buildIndex(ctx context.Context, index, covers string) (bool, error) {
+// buildIndexes reports whether the sessionIndexes stand, and leaves the build to the pod that holds the lock. One lock covers them all, because two concurrent builds on one table wait for each other.
+func (s *Sink) buildIndexes(ctx context.Context) (bool, error) {
 	conn, err := s.pool.Acquire(ctx)
 	if err != nil {
 		return false, err
 	}
 	defer conn.Release()
 
+	lock := s.cfg.Table + "_session_indexes"
 	var locked bool
-	if err := conn.QueryRow(ctx, "SELECT pg_try_advisory_lock(hashtextextended($1, 0))", index).Scan(&locked); err != nil || !locked {
+	if err := conn.QueryRow(ctx, "SELECT pg_try_advisory_lock(hashtextextended($1, 0))", lock).Scan(&locked); err != nil || !locked {
 		return false, err
 	}
 	// The context ends only when the sink closes, and closing its pool releases the lock too.
-	defer func() { _, _ = conn.Exec(ctx, "SELECT pg_advisory_unlock(hashtextextended($1, 0))", index) }()
+	defer func() { _, _ = conn.Exec(ctx, "SELECT pg_advisory_unlock(hashtextextended($1, 0))", lock) }()
 
+	var errs []error
+	for _, idx := range sessionIndexes {
+		index := s.cfg.Table + idx.suffix
+		if err := buildIndex(ctx, conn, s.cfg.Table, index, idx.covers); err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", index, err))
+		}
+	}
+	return len(errs) == 0, errors.Join(errs...)
+}
+
+// buildIndex builds the index without blocking writes, unless it stands. Under the lock an invalid index is what an interrupted build left.
+func buildIndex(ctx context.Context, conn *pgxpool.Conn, table, index, covers string) error {
 	var exists, valid bool
 	if err := conn.QueryRow(ctx,
 		"SELECT count(*) > 0, COALESCE(bool_and(indisvalid), false) FROM pg_index WHERE indexrelid = to_regclass($1)", index,
 	).Scan(&exists, &valid); err != nil {
-		return false, err
+		return err
 	}
 	if valid {
-		return true, nil
+		return nil
 	}
 	if exists {
 		if _, err := conn.Exec(ctx, "DROP INDEX CONCURRENTLY IF EXISTS "+index); err != nil {
-			return false, err
+			return err
 		}
 	}
-	_, err = conn.Exec(ctx, fmt.Sprintf(
-		"CREATE INDEX CONCURRENTLY %s ON %s %s", index, s.cfg.Table, covers))
-	return err == nil, err
+	_, err := conn.Exec(ctx, fmt.Sprintf(
+		"CREATE INDEX CONCURRENTLY %s ON %s %s", index, table, covers))
+	return err
 }
 
 const upsertSessionsSQL = insertSessionsSQL + `
