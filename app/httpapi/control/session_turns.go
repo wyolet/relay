@@ -178,8 +178,8 @@ func (t *sessionTurn) addContent(c, named *capturedTurn, before []*capturedTurn)
 	if c.content != contentAvailable {
 		return
 	}
-	base, known := c.base(named, before)
-	t.Messages = c.messages[known:]
+	var base *capturedTurn
+	base, t.Messages = c.newMessages(named, before)
 	if base != nil {
 		t.BaseRequestID = base.event.RequestID
 	}

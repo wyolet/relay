@@ -296,6 +296,38 @@ func TestSessionTurns_ReplySentBackInAnotherShape(t *testing.T) {
 	}
 }
 
+// A hosted tool call is in no reply, so the turn after it returns the call, and not the rest of the answer around it.
+func TestSessionTurns_HostedCallSentBack(t *testing.T) {
+	const (
+		reasoning = `{"type":"reasoning","id":"rs","summary":[{"type":"summary_text","text":"hm"}]}`
+		answer    = `{"type":"message","id":"m1","role":"assistant","status":"completed","content":[{"type":"output_text","text":"it is out","annotations":[]}]}`
+		asked     = `{"role":"user","content":"is it out?"}`
+		thanks    = `{"role":"user","content":"thanks"}`
+	)
+	responses := func(ev *usagelog.Event) { ev.RequestShape = "openai_responses" }
+	for _, call := range []string{
+		`{"type":"web_search_call","id":"ws","status":"completed","action":{"type":"search","query":"out"}}`,
+		`{"type":"file_search_call","id":"fs","status":"completed","queries":["out"]}`,
+		`{"type":"code_interpreter_call","id":"ci","status":"completed","code":"1","container_id":"c","outputs":[]}`,
+		`{"type":"mcp_call","id":"mcp","name":"look","arguments":"{}","server_label":"s","output":"yes"}`,
+	} {
+		reader := &fakeUsageReader{events: []usagelog.Event{turnEvent("t1", 0, responses), turnEvent("t2", time.Millisecond, responses)}}
+		output := reasoning + "," + call + "," + answer
+		store := storedBatch(
+			payload.Record{RequestID: "t1", RequestBody: []byte(`{"input":[` + asked + `]}`), ResponseBody: []byte(`{"id":"r1","object":"response","status":"completed","model":"m","output":[` + output + `]}`)},
+			payload.Record{RequestID: "t2", RequestBody: []byte(`{"input":[` + asked + "," + output + "," + thanks + `]}`)},
+		)
+		got := readSessionTurns(t, turnsAPI(t, Deps{Authz: testRBAC(), UsageReader: reader, PayloadReader: store}, scopeActors), "root", "")
+		messages := []string{}
+		for _, m := range got.turns[1].Messages {
+			messages = append(messages, string(m))
+		}
+		if diff := cmp.Diff([]string{call, thanks}, messages); diff != "" {
+			t.Errorf("messages (-want +got):\n%s", diff)
+		}
+	}
+}
+
 // Digits beyond a float's precision still tell two messages apart.
 func TestSessionTurns_LargeNumbersDiffer(t *testing.T) {
 	reader := &fakeUsageReader{events: []usagelog.Event{turnEvent("t1", 0, nil), turnEvent("t2", time.Millisecond, nil)}}

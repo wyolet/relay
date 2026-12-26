@@ -94,8 +94,8 @@ func withoutSystemPrompt(messages []json.RawMessage) []json.RawMessage {
 	return rest
 }
 
-// base returns the turn c continues from and how many of c's messages that turn already returned, as messages or as its reply; nil and 0 when c has nothing in common with any. The turn named by last_message_id is the only candidate when it can be read.
-func (c *capturedTurn) base(named *capturedTurn, before []*capturedTurn) (*capturedTurn, int) {
+// newMessages returns the turn c continues from and those of c's messages that turn did not return, as messages or as its reply; nil and all of them when c has nothing in common with any. The turn named by last_message_id is the only candidate when it can be read.
+func (c *capturedTurn) newMessages(named *capturedTurn, before []*capturedTurn) (*capturedTurn, []json.RawMessage) {
 	candidates := slices.Clone(before)
 	if named.available() {
 		candidates = []*capturedTurn{named}
@@ -117,17 +117,17 @@ func (c *capturedTurn) base(named *capturedTurn, before []*capturedTurn) (*captu
 	}
 	// A title request often sends the same first message as the conversation. Of turns that share the same, the one whose reply was sent back is the one continued.
 	var base *capturedTurn
-	replied := 0
+	fresh := c.messages[shared:]
 	for _, b := range closest {
-		n := 0
+		left := c.messages[shared:]
 		if whole {
-			n = c.repliesSentBack(shared, b.reply().items)
+			left = c.withoutReply(left, b.reply().items)
 		}
-		if n > replied || base == nil && shared > 0 {
-			base, replied = b, n
+		if len(left) < len(fresh) || base == nil && shared > 0 {
+			base, fresh = b, left
 		}
 	}
-	return base, shared + replied
+	return base, fresh
 }
 
 func (c *capturedTurn) available() bool { return c != nil && c.content == contentAvailable }
@@ -140,31 +140,33 @@ func commonMessages(a, b []messageDigest) int {
 	return n
 }
 
-// repliesSentBack returns how many of c's messages from the one at start on repeat reply, which the client sends in its own shape.
-func (c *capturedTurn) repliesSentBack(start int, reply []v1.Item) int {
+// withoutReply drops the messages at the head of the list that repeat reply, which the client sends in its own shape. One that canonical has no item for, such as a hosted tool call, is not in reply: it stays, and the reply can go on after it.
+func (c *capturedTurn) withoutReply(messages []json.RawMessage, reply []v1.Item) []json.RawMessage {
 	left := replyTextsOf(reply)
-	n := 0
-	for _, raw := range c.messages[start:] {
-		items := c.itemsOf(raw)
-		if !slices.ContainsFunc(items, isModelItem) || !left.take(items) {
-			break
+	rest := []json.RawMessage{}
+	for i, raw := range messages {
+		items, err := c.itemsOf(raw)
+		if err != nil || len(items) > 0 && !left.take(items) {
+			return append(rest, messages[i:]...)
 		}
-		n++
+		if len(items) == 0 {
+			rest = append(rest, raw)
+		}
 	}
-	return n
+	return rest
 }
 
-// itemsOf reads one message as canonical items, nil when the shape cannot.
-func (c *capturedTurn) itemsOf(message json.RawMessage) []v1.Item {
+// itemsOf reads one message as canonical items.
+func (c *capturedTurn) itemsOf(message json.RawMessage) ([]v1.Item, error) {
 	body, err := json.Marshal(map[string]any{"model": "any", c.spec.RequestKeys().Messages: []json.RawMessage{message}})
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	req, err := c.spec.Translator.ParseRequest(body)
 	if err != nil {
-		return nil
+		return nil, err
 	}
-	return req.Input
+	return req.Input, nil
 }
 
 func isModelItem(item v1.Item) bool {
