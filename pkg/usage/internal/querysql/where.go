@@ -31,8 +31,14 @@ func (d Dialect) Aggregate(q usage.EventQuery, groupBy string) (string, []any) {
 	if usage.CountsRefused(q, groupBy) {
 		return d.where(q, "NOT (status = 0 AND error_kind != '' AND refusal = '')")
 	}
-	return d.where(q, "refusal = '' AND NOT (status = 0 AND error_kind != '')")
+	return d.where(q, served)
 }
+
+// served mirrors !Event.LogOnly.
+const served = "refusal = '' AND NOT (status = 0 AND error_kind != '')"
+
+// SessionCounted matches the records a session's numbers cover, as usage.SessionOf picks them.
+const SessionCounted = "(" + served + " AND source != 'count')"
 
 type predicate struct {
 	dialect Dialect

@@ -178,6 +178,7 @@ var alterTableSQL = []string{
 	`ALTER TABLE usage_events ADD INDEX IF NOT EXISTS idx_team_id team_id TYPE bloom_filter GRANULARITY 4`,
 	`ALTER TABLE usage_events ADD INDEX IF NOT EXISTS idx_relay_key_hash relay_key_hash TYPE bloom_filter GRANULARITY 4`,
 	`ALTER TABLE usage_events ADD INDEX IF NOT EXISTS idx_lane_account_id lane_account_id TYPE bloom_filter GRANULARITY 4`,
+	`ALTER TABLE usage_events ADD INDEX IF NOT EXISTS idx_session_id session_id TYPE bloom_filter GRANULARITY 4`,
 }
 
 // ensureSchema creates the table if absent, then verifies its columns match
@@ -188,6 +189,10 @@ var alterTableSQL = []string{
 func ensureSchema(ctx context.Context, conn clickhouse.Conn, retentionDays int) error {
 	if err := conn.Exec(ctx, createTableSQL); err != nil {
 		return fmt.Errorf("usage/clickhouse: create table: %w", err)
+	}
+
+	if err := conn.Exec(ctx, createSessionsTableSQL); err != nil {
+		return fmt.Errorf("usage/clickhouse: create sessions table: %w", err)
 	}
 
 	for _, stmt := range alterTableSQL {
@@ -239,6 +244,10 @@ type Sink struct {
 	native chan *nativeInserter
 	wal    *wal.Writer[usage.Event]
 	log    *slog.Logger
+
+	retentionDays int
+	stopPrune     context.CancelFunc
+	pruneDone     chan struct{}
 }
 
 // New opens a ClickHouse connection, ensures the schema exists, constructs
@@ -289,8 +298,10 @@ func (b *Builder) Build(cfg Config) (*Sink, error) {
 	}
 
 	s := &Sink{
-		conn: conn,
-		log:  slog.Default(),
+		conn:          conn,
+		log:           slog.Default(),
+		retentionDays: cfg.RetentionDays,
+		pruneDone:     make(chan struct{}),
 	}
 	if opts.Protocol == clickhouse.Native {
 		var database string
@@ -310,6 +321,9 @@ func (b *Builder) Build(cfg Config) (*Sink, error) {
 		return nil, err
 	}
 
+	pruneCtx, stopPrune := context.WithCancel(context.Background())
+	s.stopPrune = stopPrune
+	go s.pruneLoop(pruneCtx)
 	return s, nil
 }
 
@@ -326,6 +340,8 @@ func (s *Sink) WriteBatch(evs []usage.Event) error {
 
 // Close flushes the WAL and closes the ClickHouse connection.
 func (s *Sink) Close() error {
+	s.stopPrune()
+	<-s.pruneDone
 	if err := s.wal.Close(); err != nil {
 		s.log.Warn("usage/clickhouse: wal close", "err", err)
 	}
@@ -351,6 +367,10 @@ func (s *Sink) insertBatch(events []usage.Event) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
+	// Sessions first: a failure on either side has the whole segment sent again, and only the entries can be written twice without a trace.
+	if err := s.insertSessions(ctx, usage.SessionEntries(events)); err != nil {
+		return err
+	}
 	if s.native != nil {
 		n := <-s.native
 		defer func() { s.native <- n }()

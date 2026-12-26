@@ -24,6 +24,7 @@ type (
 	TimeSeriesResult = usage.TimeSeriesResult
 	FacetQuery       = usage.FacetQuery
 	FacetValue       = usage.FacetValue
+	Session          = usage.Session
 )
 
 const (

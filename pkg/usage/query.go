@@ -64,6 +64,9 @@ type Reader interface {
 
 	// Facet returns the most frequent values of q.Dim over the filtered set with their request counts, requests desc then value asc, capped at FacetLimit(q.Limit). It counts what Summary counts (LogOnly excluded) and nothing else; the empty value is a value like any other.
 	Facet(ctx context.Context, q FacetQuery) ([]FacetValue, error)
+
+	// Session returns the session id of the account over every record still kept, nil when it has none.
+	Session(ctx context.Context, accountID, id string) (*Session, error)
 }
 
 // EventQuery filters the raw event stream. All fields are optional;

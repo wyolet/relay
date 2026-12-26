@@ -44,7 +44,7 @@ func TestIntegration_RoundTrip(t *testing.T) {
 		t.Fatalf("New: %v", err)
 	}
 	defer func() {
-		_, _ = s.pool.Exec(ctx, "DROP TABLE IF EXISTS "+table)
+		dropTables(s.pool, table)
 		s.Close()
 	}()
 
@@ -324,7 +324,7 @@ func TestIntegration_EnsureSchemaAddsRelayKey(t *testing.T) {
 		t.Fatalf("connect: %v", err)
 	}
 	defer pool.Close()
-	defer func() { _, _ = pool.Exec(ctx, "DROP TABLE IF EXISTS "+table) }()
+	defer dropTables(pool, table)
 
 	// The older schema is this file's DDL cut before the new column, so the fixture can't drift from the current one.
 	withoutKey := strings.SplitN(fmt.Sprintf(createTableSQL, table), ",\n    relay_key ", 2)[0] + "\n)"
@@ -365,7 +365,7 @@ func TestIntegration_EnsureSchemaAddsPoolAndAccount(t *testing.T) {
 		t.Fatalf("connect: %v", err)
 	}
 	defer pool.Close()
-	defer func() { _, _ = pool.Exec(ctx, "DROP TABLE IF EXISTS "+table) }()
+	defer dropTables(pool, table)
 
 	withoutPool := strings.SplitN(fmt.Sprintf(createTableSQL, table), ",\n    pool_id ", 2)[0] + "\n)"
 	if _, err := pool.Exec(ctx, withoutPool); err != nil {
@@ -417,7 +417,7 @@ func TestIntegration_EnsureSchemaAddsRefusalAndLane(t *testing.T) {
 		t.Fatalf("connect: %v", err)
 	}
 	defer pool.Close()
-	defer func() { _, _ = pool.Exec(ctx, "DROP TABLE IF EXISTS "+table) }()
+	defer dropTables(pool, table)
 
 	older := strings.SplitN(fmt.Sprintf(createTableSQL, table), ",\n    refusal ", 2)[0] + "\n)"
 	if _, err := pool.Exec(ctx, older); err != nil {

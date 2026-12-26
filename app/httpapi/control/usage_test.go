@@ -502,6 +502,13 @@ func (f *fakeUsageReader) Facet(_ context.Context, q usagelog.FacetQuery) ([]usa
 	return usage.TopValues(usage.FilterEvents(f.events, q.EventQuery), q.Dim, q.Limit, usage.CountsRefused(q.EventQuery, q.Dim))
 }
 
+func (f *fakeUsageReader) Session(_ context.Context, accountID, id string) (*usagelog.Session, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls++
+	return usage.SessionOf(f.events, accountID, id)
+}
+
 // newUsageHarness mounts the usage + logs read endpoints behind the actor-
 // injecting middleware from scope_test.go. Stores is nil, so a scoped
 // caller resolves to zero owned keys (the fail-closed path).

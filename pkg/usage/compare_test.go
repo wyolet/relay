@@ -131,6 +131,8 @@ func (r *queryRecorder) TimeSeries(context.Context, TimeSeriesQuery) (TimeSeries
 
 func (r *queryRecorder) Facet(context.Context, FacetQuery) ([]FacetValue, error) { return nil, nil }
 
+func (r *queryRecorder) Session(context.Context, string, string) (*Session, error) { return nil, nil }
+
 func (r *queryRecorder) Summary(_ context.Context, q SummaryQuery) (SummaryResult, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()

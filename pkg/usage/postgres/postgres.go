@@ -280,6 +280,10 @@ func New(ctx context.Context, cfg Config) (*Sink, error) {
 		pool.Close()
 		return nil, err
 	}
+	if err := ensureSessionSchema(pingCtx, pool, cfg.Table); err != nil {
+		pool.Close()
+		return nil, err
+	}
 
 	s := &Sink{
 		pool:   pool,
@@ -380,8 +384,13 @@ func (s *Sink) prune() {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	cutoff := time.Now().UTC().AddDate(0, 0, -s.cfg.RetentionDays)
-	_, err := s.pool.Exec(ctx,
-		fmt.Sprintf("DELETE FROM %s WHERE ts < $1", s.cfg.Table), cutoff)
+	// One transaction, so a session loses its entry together with its last record.
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, fmt.Sprintf("DELETE FROM %s WHERE ts < $1", s.cfg.Table), cutoff); err != nil {
+			return err
+		}
+		return pruneSessions(ctx, tx, s.cfg.Table, cutoff)
+	})
 	if err != nil {
 		s.log.Warn("usage/postgres: prune", "err", err)
 	}
@@ -491,16 +500,12 @@ func (s *Sink) insertBatch(events []usage.Event) error {
 		})
 	}
 
-	_, err := s.pool.CopyFrom(
-		ctx,
-		pgx.Identifier{s.cfg.Table},
-		expectedColumns,
-		pgx.CopyFromRows(rows),
-	)
-	if err != nil {
-		return fmt.Errorf("copy from: %w", err)
-	}
-	return nil
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if _, err := tx.CopyFrom(ctx, pgx.Identifier{s.cfg.Table}, expectedColumns, pgx.CopyFromRows(rows)); err != nil {
+			return fmt.Errorf("copy from: %w", err)
+		}
+		return upsertSessions(ctx, tx, s.cfg.Table, usage.SessionEntries(events))
+	})
 }
 
 // Events returns raw usage events matching q, newest-first.

@@ -209,3 +209,13 @@ func (r *reloadableReader) Facet(ctx context.Context, q FacetQuery) ([]FacetValu
 	}
 	return cur.Facet(ctx, q)
 }
+
+func (r *reloadableReader) Session(ctx context.Context, accountID, id string) (*Session, error) {
+	r.mu.RLock()
+	cur := r.cur
+	r.mu.RUnlock()
+	if cur == nil {
+		return nil, nil
+	}
+	return cur.Session(ctx, accountID, id)
+}
