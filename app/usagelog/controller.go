@@ -221,6 +221,16 @@ func (r *reloadableReader) Sessions(ctx context.Context, q SessionQuery) ([]Sess
 	return cur.Sessions(ctx, q)
 }
 
+func (r *reloadableReader) SessionStats(ctx context.Context, q EventQuery) (SessionStats, error) {
+	r.mu.RLock()
+	cur := r.cur
+	r.mu.RUnlock()
+	if cur == nil {
+		return SessionStats{}, nil
+	}
+	return cur.SessionStats(ctx, q)
+}
+
 // errNoBackend keeps an erase from reading as done before a backend is there to do it.
 var errNoBackend = errors.New("usagelog: no usage backend is running")
 

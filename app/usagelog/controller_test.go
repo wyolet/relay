@@ -68,6 +68,9 @@ func (f *fakeBackend) Facet(context.Context, FacetQuery) ([]FacetValue, error) {
 func (f *fakeBackend) Sessions(context.Context, SessionQuery) ([]Session, error) {
 	return nil, f.answer("Sessions")
 }
+func (f *fakeBackend) SessionStats(context.Context, EventQuery) (SessionStats, error) {
+	return SessionStats{}, f.answer("SessionStats")
+}
 func (f *fakeBackend) EraseSessions(context.Context, SessionErase) (int64, error) {
 	return 0, f.answer("EraseSessions")
 }
@@ -108,9 +111,10 @@ func readAnswers(r Reader) []string {
 	_, e4 := r.TimeSeries(ctx, TimeSeriesQuery{})
 	_, e5 := r.Facet(ctx, FacetQuery{})
 	_, e6 := r.Sessions(ctx, SessionQuery{})
-	_, e7 := r.EraseSessions(ctx, SessionErase{})
+	_, e7 := r.SessionStats(ctx, EventQuery{})
+	_, e8 := r.EraseSessions(ctx, SessionErase{})
 	var out []string
-	for _, err := range []error{e1, e2, e3, e4, e5, e6, e7} {
+	for _, err := range []error{e1, e2, e3, e4, e5, e6, e7, e8} {
 		if err != nil {
 			out = append(out, err.Error())
 		}
@@ -160,7 +164,7 @@ func TestController_Reconcile(t *testing.T) {
 	if _, closed := b.built[1].state(); closed != 0 {
 		t.Fatal("the new sink was closed")
 	}
-	want := []string{"clickhouse.Events", "clickhouse.Count", "clickhouse.Summary", "clickhouse.TimeSeries", "clickhouse.Facet", "clickhouse.Sessions", "clickhouse.EraseSessions"}
+	want := []string{"clickhouse.Events", "clickhouse.Count", "clickhouse.Summary", "clickhouse.TimeSeries", "clickhouse.Facet", "clickhouse.Sessions", "clickhouse.SessionStats", "clickhouse.EraseSessions"}
 	if got := readAnswers(c.Reader()); !slices.Equal(got, want) {
 		t.Fatalf("reads = %v, want every method delegated to the live backend", got)
 	}
