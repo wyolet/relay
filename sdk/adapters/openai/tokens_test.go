@@ -58,6 +58,7 @@ func TestExtractTokens(t *testing.T) {
 			want: usage.Tokens{"input": 10},
 		},
 		{name: "zero usage", body: `{"usage":{"prompt_tokens":0,"completion_tokens":0,"total_tokens":0}}`},
+		{name: "a total that is no count", body: `{"usage":{"prompt_tokens":5,"completion_tokens":2,"total_tokens":"7"}}`, want: usage.Tokens{"input": 5, "output": 2}},
 		{name: "no usage", body: `{"id":"c","choices":[{"delta":{"content":"hello"}}]}`},
 		{name: "malformed", body: `{bad json`},
 		{name: "blank", body: " \n\t"},
