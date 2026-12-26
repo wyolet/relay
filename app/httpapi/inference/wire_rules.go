@@ -6,6 +6,7 @@ import (
 	"github.com/wyolet/relay/app/adapter"
 	"github.com/wyolet/relay/app/plan"
 	"github.com/wyolet/relay/pkg/adapters"
+	"github.com/wyolet/relay/sdk/polyfill"
 	v1 "github.com/wyolet/relay/sdk/v1"
 )
 
@@ -15,7 +16,18 @@ func hopWireRules(specs *adapter.Registry, hop *plan.RouteHop) v1.WireRules {
 	if s == nil || s.WireRules == nil {
 		return v1.WireRules{}
 	}
-	return s.WireRules(hop.Host, hop.UpstreamModel)
+	return s.WireRules(hopTarget(hop))
+}
+
+// hopTarget is what the catalog and the route know of where hop sends a request.
+func hopTarget(hop *plan.RouteHop) polyfill.Target {
+	return polyfill.Target{
+		Providers:     hop.Providers,
+		Model:         hop.Snapshot,
+		UpstreamModel: hop.UpstreamModel,
+		Host:          hop.Host.Meta.Name,
+		BaseURL:       hop.Host.Spec.BaseURL,
+	}
 }
 
 // serializeWithRules serializes req through t under rules; zero rules take the plain SerializeRequest.

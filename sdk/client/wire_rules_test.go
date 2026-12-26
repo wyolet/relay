@@ -5,11 +5,13 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/wyolet/relay/sdk/adapters/openai"
 	"github.com/wyolet/relay/sdk/catalog"
+	"github.com/wyolet/relay/sdk/polyfill"
 	v1 "github.com/wyolet/relay/sdk/v1"
 )
 
@@ -320,5 +322,27 @@ func TestOpenAI_WireRulesByModel(t *testing.T) {
 				t.Errorf("last message %v, want %v", last, want)
 			}
 		})
+	}
+}
+
+// The catalog's names for the model a client was built for say nothing about another upstream name.
+func TestForFrom_TargetNamesTheModelSent(t *testing.T) {
+	cat, err := catalog.Index(&catalog.Catalog{Hosts: []catalog.Host{{Name: "bedrock", BaseURL: "https://bedrock.example", Models: []catalog.Binding{
+		{MetadataName: "claude-opus-5", Name: "anthropic.claude-opus-5-v1:0", Adapter: "anthropic", Providers: []string{"anthropic"}},
+	}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := ForFrom(cat, "claude-opus-5", "sk")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for model, want := range map[string]polyfill.Target{
+		"anthropic.claude-opus-5-v1:0": {Providers: []string{"anthropic"}, Model: "claude-opus-5", UpstreamModel: "anthropic.claude-opus-5-v1:0", Host: "bedrock", BaseURL: "https://bedrock.example"},
+		"another-model":                {UpstreamModel: "another-model", Host: "bedrock", BaseURL: "https://bedrock.example"},
+	} {
+		if got := c.targetFor(model); !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: target = %+v, want %+v", model, got, want)
+		}
 	}
 }

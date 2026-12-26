@@ -5,8 +5,7 @@ import (
 
 	"github.com/wyolet/relay/app/adapter"
 	"github.com/wyolet/relay/pkg/adapters"
-	"github.com/wyolet/relay/pkg/catalogkind/host"
-	"github.com/wyolet/relay/pkg/meta"
+	"github.com/wyolet/relay/sdk/polyfill"
 	relayv1 "github.com/wyolet/relay/sdk/v1"
 )
 
@@ -28,13 +27,9 @@ func TestChatCompletionsWireRules(t *testing.T) {
 		{"my-deepseek", "https://api.deepseek.com/v1", "m", deepseek},
 		{"deepseek", "https://proxy.example", "m", deepseek},
 	} {
-		h := &host.Host{Meta: meta.Metadata{Name: tc.name}, Spec: host.Spec{BaseURL: tc.baseURL}}
-		if got := ChatCompletionsWireRules(h, tc.model); got != tc.want {
+		if got := ChatCompletionsWireRules(polyfill.Target{Host: tc.name, BaseURL: tc.baseURL, UpstreamModel: tc.model}); got != tc.want {
 			t.Errorf("%s at %q for %q: rules = %+v, want %+v", tc.name, tc.baseURL, tc.model, got, tc.want)
 		}
-	}
-	if got := ChatCompletionsWireRules(nil, "m"); got != (relayv1.WireRules{}) {
-		t.Errorf("nil host: rules = %+v, want none", got)
 	}
 }
 
@@ -53,13 +48,9 @@ func TestMessagesWireRules(t *testing.T) {
 		{"deepseek", "https://api.deepseek.com/anthropic", "deepseek-flash", relayv1.WireRules{}},
 		{"google-vertex", "https://aiplatform.googleapis.com", "claude-opus-4-8", relayv1.WireRules{}},
 	} {
-		h := &host.Host{Meta: meta.Metadata{Name: tc.name}, Spec: host.Spec{BaseURL: tc.baseURL}}
-		if got := MessagesWireRules(h, tc.model); got != tc.want {
+		if got := MessagesWireRules(polyfill.Target{Host: tc.name, BaseURL: tc.baseURL, UpstreamModel: tc.model}); got != tc.want {
 			t.Errorf("%s at %q for %q: rules = %+v, want %+v", tc.name, tc.baseURL, tc.model, got, tc.want)
 		}
-	}
-	if got := MessagesWireRules(nil, "claude-opus-5"); got != (relayv1.WireRules{}) {
-		t.Errorf("nil host: rules = %+v, want none", got)
 	}
 }
 
@@ -78,7 +69,7 @@ func TestMessagesWireRulesSerialize(t *testing.T) {
 		&relayv1.Message{Role: relayv1.RoleUser, Content: []relayv1.Part{&relayv1.TextPart{Text: "hi"}}},
 	}}
 	for _, model := range []string{"claude-opus-5", "claude-opus-4-7"} {
-		if _, err := rs.SerializeRequestWithRules(req, s.WireRules(&host.Host{Meta: meta.Metadata{Name: "anthropic"}}, model)); err != nil {
+		if _, err := rs.SerializeRequestWithRules(req, s.WireRules(polyfill.Target{Host: "anthropic", UpstreamModel: model})); err != nil {
 			t.Errorf("%s: %v", model, err)
 		}
 	}
@@ -101,7 +92,7 @@ func TestChatCompletionsWireRulesSerialize(t *testing.T) {
 		&relayv1.Message{Role: relayv1.RoleUser, Content: []relayv1.Part{&relayv1.TextPart{Text: "hi"}}},
 	}}
 	for _, name := range []string{"deepseek", "moonshotai", "ollama-cloud", "ollama-self", "alibaba", "mistral", "xiaomi", "minimax", "google"} {
-		if _, err := rs.SerializeRequestWithRules(req, s.WireRules(&host.Host{Meta: meta.Metadata{Name: name}}, "m")); err != nil {
+		if _, err := rs.SerializeRequestWithRules(req, s.WireRules(polyfill.Target{Host: name, UpstreamModel: "m"})); err != nil {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
