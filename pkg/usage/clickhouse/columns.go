@@ -60,6 +60,7 @@ type eventColumns struct {
 	lastMessageID         proto.ColStr
 	seq                   proto.ColInt64
 	requestShape          *proto.ColLowCardinality[string]
+	runningCalls          proto.ColStr
 
 	input proto.Input
 	// lowCardinality lists every LowCardinality buffer, map keys included:
@@ -147,6 +148,7 @@ func newEventColumns() *eventColumns {
 		{Name: "last_message_id", Data: &c.lastMessageID},
 		{Name: "seq", Data: &c.seq},
 		{Name: "request_shape", Data: c.requestShape},
+		{Name: "running_calls", Data: &c.runningCalls},
 	}
 	return c
 }
@@ -230,6 +232,7 @@ func (c *eventColumns) appendEvent(ev *usage.Event) {
 	c.lastMessageID.Append(ev.LastMessageID)
 	c.seq.Append(seq)
 	c.requestShape.Append(ev.RequestShape)
+	c.runningCalls.Append(usage.EncodeRunningCalls(ev.RunningCalls))
 }
 
 // reset empties every column and keeps its capacity.

@@ -3,6 +3,7 @@ package lifecycle
 import (
 	"time"
 
+	"github.com/wyolet/relay/pkg/usage"
 	v1 "github.com/wyolet/relay/sdk/v1"
 )
 
@@ -55,6 +56,9 @@ type Context struct {
 
 	// Session is the request's session_config, else the session its client's headers name, nil when neither names one. Set at the inference entry, before routing, so a refused request keeps it.
 	Session *v1.SessionConfig
+
+	// RunningCalls returns the calls a canonical request with a session reports as running, nil when its history cannot be read. Nil itself for every other request. Set at the inference entry, before routing; until the request is translated it parses the body, so only post-flight may call it.
+	RunningCalls func() []usage.RunningCall
 
 	// Attempts is the number of upstream tries the pipeline made (1 when
 	// the first key succeeded; >1 on failover). Pipeline-only; stays 0 in

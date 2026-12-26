@@ -141,6 +141,15 @@ func (sk *Sink) Sessions(ctx context.Context, q usage.SessionQuery) ([]usage.Ses
 	return usage.Sessions(all, q)
 }
 
+// RunningCalls returns the calls the newest matching event still in the store reports as running.
+func (sk *Sink) RunningCalls(ctx context.Context, q usage.EventQuery) ([]usage.RunningCall, error) {
+	all, err := sk.scan(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return usage.NewestRunningCalls(all, q), nil
+}
+
 // SessionStats works out the figures across the matching sessions from the events still in the store.
 func (sk *Sink) SessionStats(ctx context.Context, q usage.EventQuery) (usage.SessionStats, error) {
 	all, err := sk.scan(ctx)

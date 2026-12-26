@@ -153,6 +153,9 @@ func buildEventWithSummary(lc *lifecycle.Context, status int, errKind, errMsg st
 		out.SessionID, out.LastMessageID, out.Seq = s.ID, s.LastMessageID, s.Seq
 		out.SessionParentID, out.SessionTitle, out.SessionMetadata = s.ParentID, s.Title, s.Metadata
 	}
+	if lc.RunningCalls != nil {
+		out.RunningCalls = lc.RunningCalls()
+	}
 	if !lc.EventTime.IsZero() {
 		out.Timestamp = lc.EventTime
 	}
