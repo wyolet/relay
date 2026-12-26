@@ -337,14 +337,3 @@ func TestUsageHook_ResponseID(t *testing.T) {
 		}
 	}
 }
-
-// An answer replaced by an error after its usage was collected leaves no response id; a stream that broke off keeps it.
-func TestEvent_DeliveryFailureAndResponseID(t *testing.T) {
-	for status, want := range map[int]string{500: "", 200: "resp-1"} {
-		ev := Event{ResponseID: "resp-1"}
-		ev.SetDeliveryFailure(status, "kind", "message")
-		if ev.ResponseID != want {
-			t.Errorf("status %d: response id %q, want %q", status, ev.ResponseID, want)
-		}
-	}
-}

@@ -1,14 +1,18 @@
 package inference
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/wyolet/relay/pkg/adapters"
+	"github.com/wyolet/relay/pkg/catalogkind/host"
 	"github.com/wyolet/relay/pkg/httpheader"
 )
 
@@ -238,5 +242,111 @@ func TestResponseID_WebSocket(t *testing.T) {
 	}
 	if got := events.next(t).ResponseID; got != want {
 		t.Errorf("response_id = %q, the client received %q", got, want)
+	}
+}
+
+// A client that leaves before it received the id has none on its record, although relay reads the rest of the upstream's answer; one that leaves after the first event keeps it.
+func TestResponseID_ClientLeaves(t *testing.T) {
+	for _, upstream := range []adapters.Name{adapters.OpenAI, adapters.OpenAIResponses, adapters.Anthropic, adapters.Gemini} {
+		for _, in := range []adapters.Name{adapters.Canonical, adapters.OpenAI, adapters.OpenAIResponses, adapters.Anthropic} {
+			for _, tc := range []struct {
+				name               string
+				stream, echo       bool
+				receivesFirstEvent bool
+			}{
+				{"buffered, before the answer", false, false, false},
+				{"streamed, before the first event", true, false, false},
+				{"streamed, after the first event", true, false, true},
+				{"buffered with usage echo, before the answer", false, true, false},
+				{"streamed with usage echo, before the first event", true, true, false},
+			} {
+				t.Run(fmt.Sprintf("%s to %s %s", in, upstream, tc.name), func(t *testing.T) {
+					d, pr, events, _ := sessionDeps(t, upstream, http.StatusOK, "")
+					first, rest := "", sessionReply[upstream]
+					if tc.stream {
+						first, rest, _ = strings.Cut(strings.ReplaceAll(idStream[upstream], "\r\n", "\n"), "\n\n")
+						first += "\n\n"
+					}
+					if !tc.receivesFirstEvent {
+						first, rest = "", first+rest
+					}
+					left := make(chan struct{})
+					up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+						_, _ = io.Copy(io.Discard, r.Body)
+						w.Header().Set("Content-Type", map[bool]string{false: "application/json", true: "text/event-stream"}[tc.stream])
+						_, _ = io.WriteString(w, first)
+						w.(http.Flusher).Flush()
+						<-left
+						_, _ = io.WriteString(w, rest)
+					}))
+					t.Cleanup(up.Close)
+					setHostSpec(t, d.Catalog, host.Spec{BaseURL: up.URL, Backend: vertexBackend})
+
+					ctx, leave := context.WithCancel(t.Context())
+					r := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(idRequest(in, tc.stream))).WithContext(ctx)
+					if tc.echo {
+						r.Header.Set(httpheader.HeaderUsage, httpheader.UsageValueFull)
+					}
+					w := &leavingWriter{ResponseRecorder: httptest.NewRecorder(), leave: func() { leave(); close(left) }, afterBody: tc.receivesFirstEvent}
+					if !tc.receivesFirstEvent {
+						time.AfterFunc(20*time.Millisecond, func() { leave(); close(left) })
+					}
+					handleShape(d.Specs.Spec(in), d, w, withNormalContext(r, pr))
+					want := ""
+					if tc.receivesFirstEvent {
+						want = receivedID(t, in, w.atLeave)
+					}
+					ev := events.next(t)
+					if ev.ResponseID != want {
+						t.Errorf("response_id = %q, the client received %q before it left", ev.ResponseID, want)
+					}
+				})
+			}
+		}
+	}
+}
+
+// leavingWriter is a client that leaves once it has received the first part of the body.
+type leavingWriter struct {
+	*httptest.ResponseRecorder
+	leave     func()
+	afterBody bool
+	atLeave   string
+}
+
+func (w *leavingWriter) Write(p []byte) (int, error) {
+	n, err := w.ResponseRecorder.Write(p)
+	if w.afterBody && w.atLeave == "" {
+		w.atLeave = w.Body.String()
+		w.leave()
+	}
+	return n, err
+}
+
+// refusingWriter is a client whose connection fails on the first byte of the body.
+type refusingWriter struct{ *httptest.ResponseRecorder }
+
+func (refusingWriter) Write([]byte) (int, error) { return 0, io.ErrClosedPipe }
+
+func TestResponseID_FailedWrite(t *testing.T) {
+	for _, stream := range []bool{false, true} {
+		reply := sessionReply[adapters.OpenAI]
+		if stream {
+			reply = idStream[adapters.OpenAI]
+		}
+		for name, in := range map[string]adapters.Name{"translated": adapters.Anthropic, "unread": adapters.OpenAI, "proxy mode": adapters.OpenAI} {
+			t.Run(fmt.Sprintf("%s stream=%v", name, stream), func(t *testing.T) {
+				d, pr, events, _ := sessionDeps(t, adapters.OpenAI, http.StatusOK, reply)
+				body := idRequest(in, stream)
+				r := withNormalContext(httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body)), pr)
+				if name == "proxy mode" {
+					r = anonymousProxyRequest(body)
+				}
+				handleShape(d.Specs.Spec(in), d, refusingWriter{httptest.NewRecorder()}, r)
+				if got := events.next(t).ResponseID; got != "" {
+					t.Errorf("response_id = %q, the client received nothing", got)
+				}
+			})
+		}
 	}
 }

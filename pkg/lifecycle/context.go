@@ -187,7 +187,7 @@ type Context struct {
 	responseSummary    v1.Summary
 	responseSummarySet bool
 
-	// ClientResponseID is the response id in a translated stream as the client was sent it, empty until an event with one goes out: relay may have made it up, so the upstream's frames cannot tell it. Nil when the client got the upstream's own bytes or a buffered answer, whose Summary has it. Set by the handler before it closes the body.
+	// ClientResponseID is the response id the client received, empty for none. Nil when the client received the whole of the upstream's own bytes, whose Summary has the id. The handler sets it, before it closes the body, for a response relay translated, where relay may have made the id up, and for one the client left early.
 	ClientResponseID *string
 
 	// ResponseStatus is the upstream HTTP status the runner stamps at
@@ -292,6 +292,13 @@ func (c *Context) StreamSummary() (v1.Summary, bool) {
 		return v1.Summary{}, false
 	}
 	return c.streamSummary, c.streamSummarySet
+}
+
+// SetClientResponseID records the response id the client received. Nil-safe.
+func (c *Context) SetClientResponseID(id string) {
+	if c != nil {
+		c.ClientResponseID = &id
+	}
 }
 
 // ResponseSummary returns the buffered response's Summary, and whether one was recorded. Nil-safe.

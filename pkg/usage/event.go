@@ -2,6 +2,7 @@
 package usage
 
 import (
+	"strings"
 	"time"
 
 	sdkusage "github.com/wyolet/relay/sdk/usage"
@@ -153,10 +154,18 @@ func CountsRefused(q EventQuery, groupBy string) bool {
 	return len(q.Refusal) > 0 || groupBy == "refusal"
 }
 
-// SetDeliveryFailure updates an event collected before response delivery ended. An error status means the client received an error in place of the response.
+// SetDeliveryFailure updates an event collected before response delivery ended.
 func (e *Event) SetDeliveryFailure(status int, kind, message string) {
 	e.Status, e.ErrorKind, e.ErrorMessage = status, kind, message
-	if status >= 400 {
-		e.ResponseID = ""
+}
+
+// maxResponseIDBytes is the longest last_message_id a request can name, so a longer response id could never be continued from.
+const maxResponseIDBytes = 1024
+
+// SetResponseID sets the id of the response the caller received. An id over 1024 bytes or with a NUL character, which not every usage store can hold, counts as none.
+func (e *Event) SetResponseID(id string) {
+	if len(id) > maxResponseIDBytes || strings.ContainsRune(id, 0) {
+		id = ""
 	}
+	e.ResponseID = id
 }

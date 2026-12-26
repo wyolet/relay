@@ -2,7 +2,6 @@ package usagelog
 
 import (
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/wyolet/relay/pkg/lifecycle"
@@ -170,7 +169,13 @@ func buildEventWithSummary(lc *lifecycle.Context, status int, errKind, errMsg st
 
 	out.Tokens = sum.Tokens
 	out.FinishReason = string(sum.FinishReason)
-	out.ResponseID = responseID(lc, status, sum)
+	if lc.ClientResponseID != nil {
+		sum.ResponseID = *lc.ClientResponseID
+	}
+	// An error body may carry an id of its own; it names no response.
+	if status < 400 {
+		out.SetResponseID(sum.ResponseID)
+	}
 
 	// Emit-time cost: priced only when a rate sheet was stamped AND tokens
 	// matched its meters — anything else stays unpriced (CostNanos nil),
@@ -209,19 +214,4 @@ func buildEventWithSummary(lc *lifecycle.Context, status int, errKind, errMsg st
 	}
 
 	return &out
-}
-
-// maxResponseIDBytes is the longest last_message_id a request can name, so a longer response id could never be continued from.
-const maxResponseIDBytes = 1024
-
-// responseID is the id of the answer the client received, empty when it received an error. One with a NUL character is left out because not every usage store can hold it.
-func responseID(lc *lifecycle.Context, status int, sum v1.Summary) string {
-	id := sum.ResponseID
-	if lc.ClientResponseID != nil {
-		id = *lc.ClientResponseID
-	}
-	if status >= 400 || len(id) > maxResponseIDBytes || strings.ContainsRune(id, 0) {
-		return ""
-	}
-	return id
 }
