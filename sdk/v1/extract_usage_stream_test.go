@@ -27,9 +27,9 @@ func TestStreamSummarizer(t *testing.T) {
 		{"canonical stream", IdentityTranslator{}, createdFrame + deltaFrame + completedFrame, completedSummary},
 		{"translated stream", passTranslator{}, createdFrame + deltaFrame + completedFrame, completedSummary},
 		{"filtered stream", filterTranslator{seen: &seen}, createdFrame + deltaFrame + completedFrame, completedSummary},
-		{"no generation.completed", IdentityTranslator{}, createdFrame + deltaFrame, Summary{}},
+		{"no generation.completed", IdentityTranslator{}, createdFrame + deltaFrame, Summary{ResponseID: "g"}},
 		{"a later frame without a summary keeps the one found", IdentityTranslator{}, completedFrame + deltaFrame, completedSummary},
-		{"translator error on every chunk", failingTranslator{}, completedFrame, Summary{}},
+		{"translator error on every chunk", failingTranslator{}, completedFrame, Summary{ResponseID: "g"}},
 		{"nil translator", nil, completedFrame, Summary{}},
 	}
 	for _, tc := range tests {

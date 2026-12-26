@@ -236,6 +236,17 @@ func (r *Registry) Finalize(ctx context.Context, lc *Context, ev *PostFlightEven
 			}
 		}
 	}
+	// The usage echo collects its results before the response they are part of is written.
+	if lc != nil && lc.filled && lc.ClientResponseID != nil {
+		for _, value := range lc.collected {
+			if v, ok := value.(interface{ SetResponseID(string) }); ok {
+				func() {
+					defer recoverLifecycle(lc, "client response id")
+					v.SetResponseID(*lc.ClientResponseID)
+				}()
+			}
+		}
+	}
 	r.Fill(lc, ev)
 
 	r.mu.RLock()

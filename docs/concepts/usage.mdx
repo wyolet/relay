@@ -178,13 +178,13 @@ Token counts come from the provider's response; Relay does not tokenize. `tokens
 
 - `input`: prompt tokens not read from or written to a prompt cache. `cache_read` and `cache_creation` count those separately.
 - `output`: every generated token, reasoning included.
-- Some keys are parts of another key, not additions to it: `reasoning`, `audio_output`, `accepted_prediction` and `rejected_prediction` are inside `output`; `audio_input` is inside `input`; `cache_creation_1h` (prompt tokens written to a 1-hour cache, which Anthropic bills at a higher rate than its 5-minute writes) is inside `cache_creation`.
+- Some keys are parts of another key, not additions to it: `reasoning`, `audio_output`, `accepted_prediction` and `rejected_prediction` are inside `output`; `audio_input` is inside `input`; `cache_creation_1h` and `cache_creation_12h` (prompt tokens written to a 1-hour cache by Anthropic and to a 12-hour cache by OpenAI, billed at a higher rate than their shorter writes) are inside `cache_creation`.
 
 A request's total is `input + cache_read + cache_creation + output`.
 
 `cost_nanos` is computed once, when the event is recorded, from the rate sheet of the host binding that served the request. Changing a rate sheet does not reprice past events. When no rate sheet applies (the binding has none, it is disabled, or no reported token matches a priced meter), the event is unpriced: `cost_nanos` is absent, which is not a cost of zero. Summaries count such events in `unpriced`, so a total cost next to a non-zero `unpriced` is a lower bound.
 
-Each token is charged once. A part whose meter has a rate on the sheet is charged at that rate and left out of its whole's charge; a part without a rate is charged inside its whole. With an output rate of 1.2 and a reasoning rate of 4 (USD per million), a response with `output: 3000` and `reasoning: 2500` charges 500 tokens on `tokens.output` and 2,500 on `tokens.reasoning`. `cost_breakdown` lists the charge per meter, which for `tokens.input` and `tokens.output` can therefore be less than the rate times the stored count.
+Each token is charged once. A part whose meter has a rate on the sheet is charged at that rate and left out of its whole's charge; a part without a rate is charged inside its whole. Cache writes are never free for lack of a rate: without a `tokens.cache_creation` rate they are charged as input, except a part that has its own. With an output rate of 1.2 and a reasoning rate of 4 (USD per million), a response with `output: 3000` and `reasoning: 2500` charges 500 tokens on `tokens.output` and 2,500 on `tokens.reasoning`. `cost_breakdown` lists the charge per meter, which for `tokens.input` and `tokens.output` can therefore be less than the rate times the stored count.
 
 The context-length tier is chosen by the prompt length, `input + cache_read + cache_creation`: a request whose prompt reaches a rate's `aboveTokens` pays that tier's rate on every meter, even when most of the prompt is a cache hit.
 

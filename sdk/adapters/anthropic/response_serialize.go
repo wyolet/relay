@@ -131,6 +131,7 @@ func canonicalUsageToAnthropic(t usage.Tokens) map[string]any {
 	if v := t["cache_creation"]; v > 0 {
 		u["cache_creation_input_tokens"] = v
 	}
+	// canonical: cache_creation_12h dropped — Anthropic has no 12-hour lifetime; the tokens stay counted in cache_creation_input_tokens.
 	// The TTL split goes out only when it was reported: without it the
 	// share of 5-minute vs 1-hour writes is unknown.
 	if h := t["cache_creation_1h"]; h > 0 {

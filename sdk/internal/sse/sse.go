@@ -7,7 +7,11 @@
 // scope.
 package sse
 
-import "bytes"
+import (
+	"bytes"
+
+	"github.com/wyolet/relay/sdk/internal/jsonscan"
+)
 
 // Scanner walks the events of one SSE byte slice. Event and Data alias the
 // input, except Data of a multi-line event, which is a fresh slice.
@@ -67,6 +71,16 @@ func (s *Scanner) Event() []byte { return s.event }
 
 // Data returns the current event's data.
 func (s *Scanner) Data() []byte { return s.data }
+
+// FirstStringAt returns the first non-empty string at path (as jsonscan.StringAt reads it) in the data of b's events.
+func FirstStringAt(b []byte, path ...string) string {
+	for sc := NewScanner(b); sc.Next(); {
+		if s := jsonscan.StringAt(sc.Data(), path...); s != "" {
+			return s
+		}
+	}
+	return ""
+}
 
 func nextLine(b []byte) (line, rest []byte) {
 	lf := bytes.IndexByte(b, '\n')

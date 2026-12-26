@@ -140,6 +140,14 @@ func (s *StreamSession) Frames() int {
 	return s.frames
 }
 
+// ResponseID is the response id in the frames fed so far, empty for none. Nil-safe.
+func (s *StreamSession) ResponseID() string {
+	if s == nil {
+		return ""
+	}
+	return s.summ.Summary().ResponseID
+}
+
 // Finish closes the session: any buffered partial frame is flushed, the
 // summarizer's Summary is stashed on the Context (before observers' Result
 // runs, so they read it) along with the rate-limit tokens, each observer's

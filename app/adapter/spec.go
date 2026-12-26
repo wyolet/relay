@@ -126,6 +126,9 @@ type Spec struct {
 	// If nil, the adapter returns nil tokens (no usage tracking).
 	ExtractTokens func(body []byte) pkgusage.Tokens
 
+	// CacheWritesInInput marks an upstream that counts the tokens written to its prompt cache inside its input count: token rate limits on input then count them too.
+	CacheWritesInInput bool
+
 	// StreamUsage is set for shapes whose streams report token usage only
 	// when the request asks for it. Nil when the stream always carries usage.
 	StreamUsage *StreamUsageOptIn

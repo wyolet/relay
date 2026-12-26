@@ -12,6 +12,10 @@ import (
 // translate every frame.
 type translateAll struct{ v1.Translator }
 
+func (a translateAll) StreamResponseID(chunk []byte) string {
+	return a.Translator.(v1.StreamResponseID).StreamResponseID(chunk)
+}
+
 // checkSummaryFrames feeds frames through one summary stream, checking the
 // predicate's verdict on each, then checks that the filtered summaries equal
 // the unfiltered ones and returns the filtered one.
@@ -99,7 +103,7 @@ func TestCCSummaryFrameSequence(t *testing.T) {
 		{"a tier counts only when it changes",
 			[]string{tier("default", "a"), tier("default", "b"), tier("flex", "c"), tier("flex", "d"), tier("default", "e"), `data: [DONE]`},
 			[]bool{true, false, true, false, true, true},
-			v1.Summary{FinishReason: v1.FinishReasonStop, ServiceTier: "default"}},
+			v1.Summary{FinishReason: v1.FinishReasonStop, ServiceTier: "default", ResponseID: "c"}},
 		{"only the first refusal delta counts",
 			[]string{
 				`data: {"choices":[{"delta":{"role":"assistant","refusal":""}}]}`,

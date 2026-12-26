@@ -1,0 +1,28 @@
+{
+  "id": "chatcmpl-write",
+  "object": "response",
+  "created_at": 1783670400,
+  "model": "gpt-5.6-sol",
+  "status": "completed",
+  "finish_reason": "stop",
+  "output": [
+    {
+      "type": "message",
+      "id": "msg_chatcmpl-write",
+      "status": "completed",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "output_text",
+          "text": "Twenty days a year."
+        }
+      ]
+    }
+  ],
+  "usage": {
+    "cache_creation": 7000,
+    "cache_read": 4000,
+    "input": 1000,
+    "output": 100
+  }
+}

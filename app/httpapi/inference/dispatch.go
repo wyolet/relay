@@ -445,6 +445,9 @@ func serveResponse(d Deps, w http.ResponseWriter, r *http.Request, in DispatchIn
 		w.WriteHeader(result.Status)
 		dst, stop := keepAliveWriter(d, w, r, in)
 		defer stop()
+		sess := lc.StreamSession()
+		received := &receivedIDWriter{w: dst, ctx: r.Context(), readID: func([]byte) string { return sess.ResponseID() }}
+		dst = received
 		var filter *frameDropWriter
 		if hideUsage {
 			// The pipeline tee has already counted the relay-requested usage.
@@ -456,12 +459,16 @@ func serveResponse(d Deps, w http.ResponseWriter, r *http.Request, in DispatchIn
 		} else if filter != nil {
 			failure = writeFailure(filter.writeHeld())
 		}
+		if received.cutOff {
+			lc.SetClientResponseID(received.id)
+		}
 	} else if result.Status >= 400 {
 		// Preserve the provider's diagnostic, even for translated streams.
 		failure = forwardUpstreamError(w, result.Body, result.Status)
 	} else {
 		w.Header().Del("Content-Encoding")
 		w.Header().Del("Content-Length")
+		lc.SetClientResponseID("")
 		canonical := in.Inbound == adapters.Canonical
 		echo := canonical && usageEchoRequested(r)
 		if in.Stream {
@@ -469,7 +476,9 @@ func serveResponse(d Deps, w http.ResponseWriter, r *http.Request, in DispatchIn
 			dst, stop := keepAliveWriter(d, w, r, in)
 			defer stop()
 			shapes := streamShapes{upstream: req.BodyShape, inbound: in.Inbound}
-			failure = streamCanonical(d, dst, r, result.Body, echo, canonical, shapes, lc.Translator.NewToCanonicalStream(), fromCanonicalStream(spec.Translator, canon))
+			received := &receivedIDWriter{w: dst, ctx: r.Context(), readID: wireResponseID(spec.Translator)}
+			failure = streamCanonical(d, received, r, result.Body, echo, canonical, shapes, lc.Translator.NewToCanonicalStream(), fromCanonicalStream(spec.Translator, canon))
+			lc.SetClientResponseID(received.id)
 		} else {
 			failure = bufferCanonical(d, w, r, result.Body, result.Status, echo, canon, lc.Translator, spec.Translator)
 		}
@@ -701,7 +710,7 @@ func bufferCanonical(d Deps, w http.ResponseWriter, r *http.Request, body io.Rea
 		return &lifecycle.PostFlightEvent{Status: http.StatusBadGateway, ErrorKind: "translate_response", ErrorMessage: perr.Error()}
 	}
 	// The translation already decoded raw in full; post-flight reuses its Summary instead of reading the tee'd copy again.
-	lifecycle.FromContext(ctx).SetResponseSummary(v1.Summary{Tokens: canResp.Usage, FinishReason: canResp.FinishReason, ServiceTier: canResp.ServiceTier})
+	lifecycle.FromContext(ctx).SetResponseSummary(v1.Summary{Tokens: canResp.Usage, FinishReason: canResp.FinishReason, ServiceTier: canResp.ServiceTier, ResponseID: canResp.ID})
 	if echo {
 		setRelayUsage(d, r, status, raw, canResp)
 	}
@@ -716,7 +725,14 @@ func bufferCanonical(d Deps, w http.ResponseWriter, r *http.Request, body io.Rea
 
 	w.Header().Del("Content-Length") // body length changed by translation
 	w.WriteHeader(status)
-	return writeFailure(writeResponse(w, out))
+	gone := ctx.Err() != nil
+	if err := writeResponse(w, out); err != nil {
+		return writeFailure(err)
+	}
+	if !gone {
+		lifecycle.FromContext(ctx).SetClientResponseID(canResp.ID)
+	}
+	return nil
 }
 
 // usageEchoRequested reports whether the caller opted into the inline

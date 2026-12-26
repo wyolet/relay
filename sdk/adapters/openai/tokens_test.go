@@ -35,6 +35,28 @@ func TestExtractTokens(t *testing.T) {
 			want: usage.Tokens{},
 		},
 		{name: "all cached", body: `{"usage":{"prompt_tokens":9,"completion_tokens":1,"prompt_tokens_details":{"cached_tokens":9}}}`, want: usage.Tokens{"output": 1, "cache_read": 9}},
+		{
+			name: "cache writes leave input, their 12-hour part named",
+			body: `{"usage":{"prompt_tokens":12000,"completion_tokens":100,"prompt_tokens_details":{"cached_tokens":4000,"cache_write_tokens":7000,
+				"cache_write_tokens_details":{"ttl_30m_tokens":3000,"ttl_12h_tokens":4000}}}}`,
+			want: usage.Tokens{"input": 1000, "cache_read": 4000, "cache_creation": 7000, "cache_creation_12h": 4000, "output": 100},
+		},
+		{
+			// Counts OpenAI returned for gpt-5.6: https://community.openai.com/t/1386256
+			name: "writes overlapping the reads stay within the prompt total",
+			body: `{"usage":{"prompt_tokens":4583,"completion_tokens":15,"total_tokens":4598,"prompt_tokens_details":{"cached_tokens":3945,"cache_write_tokens":4580}}}`,
+			want: usage.Tokens{"cache_read": 3945, "cache_creation": 638, "output": 15},
+		},
+		{
+			name: "12-hour part larger than the writes",
+			body: `{"usage":{"prompt_tokens":10,"prompt_tokens_details":{"cache_write_tokens":4,"cache_write_tokens_details":{"ttl_12h_tokens":9}}}}`,
+			want: usage.Tokens{"input": 6, "cache_creation": 4, "cache_creation_12h": 4},
+		},
+		{
+			name: "negative writes are dropped",
+			body: `{"usage":{"prompt_tokens":10,"prompt_tokens_details":{"cache_write_tokens":-4,"cache_write_tokens_details":{"ttl_12h_tokens":-9}}}}`,
+			want: usage.Tokens{"input": 10},
+		},
 		{name: "zero usage", body: `{"usage":{"prompt_tokens":0,"completion_tokens":0,"total_tokens":0}}`},
 		{name: "no usage", body: `{"id":"c","choices":[{"delta":{"content":"hello"}}]}`},
 		{name: "malformed", body: `{bad json`},

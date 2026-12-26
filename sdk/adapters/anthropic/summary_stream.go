@@ -23,3 +23,8 @@ func anthropicAffectsSummary(frame []byte) bool {
 	}
 	return false
 }
+
+// StreamResponseID implements v1.StreamResponseID: message_start carries the message's id.
+func (AnthropicTranslator) StreamResponseID(chunk []byte) string {
+	return sse.FirstStringAt(chunk, "message", "id")
+}

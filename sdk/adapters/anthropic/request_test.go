@@ -553,7 +553,7 @@ var requestCases = []struct {
 	{
 		name: "history marks a trailing tool call",
 		dir:  serializeOnly,
-		wire: body(`"messages":[{"role":"user","content":"go"},{"role":"assistant","content":[{"type":"tool_use","id":"c1","name":"read","input":{},` + ccBlock + `}]}]`),
+		wire: body(`"messages":[{"role":"user","content":[{"type":"text","text":"go",` + ccBlock + `}]},{"role":"assistant","content":[{"type":"tool_use","id":"c1","name":"read","input":{},` + ccBlock + `}]}]`),
 		req: request(func(r *v1.Request, _ *v1.ModelOpts) {
 			r.CacheConfig = &v1.CacheConfig{History: true}
 			r.Input = []v1.Item{userText("go"), &v1.FunctionCall{CallID: "c1", Name: "read", Arguments: `{}`}}

@@ -222,3 +222,34 @@ func skipValue(b []byte) (int, bool) {
 		return i, i > 0
 	}
 }
+
+// StringAt returns the string at path, a member name per nesting level, in the object b; "" when there is none or it is not a string. It stops at the member, so text after it may be malformed or cut off.
+func StringAt(b []byte, path ...string) string {
+	for i, name := range path {
+		m := Object(b)
+		for b = nil; m.Next(); {
+			if KeyIs(m.Key(), name) {
+				b = m.Value()
+				break
+			}
+		}
+		if b == nil {
+			return ""
+		}
+		if i == len(path)-1 {
+			s, _ := String(b)
+			return s
+		}
+	}
+	return ""
+}
+
+// LenientString decodes a JSON string and ignores any other value, so a mistyped member fails nothing.
+type LenientString string
+
+func (s *LenientString) UnmarshalJSON(b []byte) error {
+	if v, ok := String(b); ok {
+		*s = LenientString(v)
+	}
+	return nil
+}

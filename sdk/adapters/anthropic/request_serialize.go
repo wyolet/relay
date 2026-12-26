@@ -225,11 +225,15 @@ func (AnthropicTranslator) SerializeRequestWithRules(req *v1.Request, rules v1.W
 		}
 	}
 
-	// cache_config.history → breakpoint on the last input block.
-	if req.CacheConfig != nil && req.CacheConfig.History {
+	// cache_config.history → breakpoint on the last input block, and one at the
+	// end of the previous request's input when the other breakpoints leave a place.
+	history := req.CacheConfig != nil && req.CacheConfig.History
+	if history {
 		markHistoryBreakpoint(out.Messages, cacheTTL)
 	}
-	trimMessageBreakpoints(out.Messages, fixedBreakpoints)
+	if free := trimMessageBreakpoints(out.Messages, fixedBreakpoints); history && free > 0 {
+		markPreviousInputBreakpoint(out.Messages, cacheTTL)
+	}
 
 	return json.Marshal(out)
 }
