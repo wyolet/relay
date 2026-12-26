@@ -46,6 +46,8 @@ type WireRules struct {
 	SystemInPlace bool
 	// CacheLifetime is the form CacheConfig.TTL is sent in, for an upstream model that does not take the one the shape's translator uses by itself. Empty keeps that one.
 	CacheLifetime CacheLifetimeForm
+	// InstructionsAsMessage sends Request.Instructions, with the text of the hoisted messages after them, as a developer message at the start of the input instead of in the shape's top-level field, for an upstream model that does not cache that field. Only a shape that has both forms takes it: OpenAI Responses.
+	InstructionsAsMessage bool
 }
 
 // CacheLifetimeForm is a value of WireRules.CacheLifetime.

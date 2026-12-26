@@ -42,6 +42,12 @@ func TestShippedLists(t *testing.T) {
 			"openai/gpt-5@openai":    "retention",
 			"openai/gpt-4*@openai":   "retention",
 		}},
+		{SystemPrompt, "system_prompt", "instructions", map[string]Version{
+			"@openai":                  "first_message",
+			"openai/gpt-6-1-*@openai":  "instructions",
+			"openai/gpt-6-sol*@openai": "instructions",
+			"openai/gpt-5*@openai":     "instructions",
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got := map[string]Version{}
@@ -62,10 +68,10 @@ func TestShippedLists(t *testing.T) {
 
 // What one list answers never depends on another: with the entries of any one gone, the others answer as before.
 func TestShippedLists_Independent(t *testing.T) {
-	shipped := []*Polyfill{SystemMessage, ReasoningField, UserTurn, CacheLifetime}
+	shipped := []*Polyfill{SystemMessage, ReasoningField, UserTurn, CacheLifetime, SystemPrompt}
 	for model, want := range map[string][]Version{
-		"qwen3.6:27b": {SystemAsUser, Reasoning, UserTurnAdded, CacheRetention},
-		"gemma4:31b":  {SystemAsDefined, Reasoning, UserTurnAdded, CacheRetention},
+		"qwen3.6:27b": {SystemAsUser, Reasoning, UserTurnAdded, CacheRetention, SystemPromptInstructions},
+		"gemma4:31b":  {SystemAsDefined, Reasoning, UserTurnAdded, CacheRetention, SystemPromptInstructions},
 	} {
 		target := Target{Host: "ollama-self", UpstreamModel: model}
 		for i, p := range shipped {
