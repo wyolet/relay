@@ -66,6 +66,18 @@ for {
 
 A non-`2xx` answer is returned as `*client.APIError`, with `StatusCode`, `Code`, `Message` and the raw body. Missing or invalid configuration does not fail construction: it is returned by the first `Generate` or `GenerateStream`.
 
+### Warnings
+
+`resp.Warnings()` lists what was changed in a request that was sent all the same. A stream has the same method, complete before the first `Recv`, and an `*client.APIError` has the field `Warnings`:
+
+```go
+for _, w := range resp.Warnings() {
+	log.Printf("%s: %s (%s)", w.Name, w.Value, w.Reason) // async_tools: fallback (unsupported_by_shape)
+}
+```
+
+Through Relay, over HTTP or WebSocket, these are its [`X-WR-Warnings`](/reference/headers). A client that calls a provider directly reports the fallback for [native async tool calls](/reference/inference-api#native-async-tool-calls) itself, in the same words.
+
 ### Relay client environment
 
 Empty arguments to `client.Relay` fall back to the environment:

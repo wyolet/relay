@@ -34,7 +34,7 @@ func (c *Client) Generate(ctx context.Context, req *v1.Request) (*Response, erro
 	}
 	if resp.status/100 != 2 {
 		rep.failed(resp.status, nil)
-		return nil, parseAPIError(c.host(), resp.status, body)
+		return nil, c.refusal(resp, body)
 	}
 	wire, err := v1.TranslatorFor(c.translator, req).ParseResponse(body)
 	if err != nil {
@@ -42,7 +42,9 @@ func (c *Client) Generate(ctx context.Context, req *v1.Request) (*Response, erro
 		return nil, err
 	}
 	rep.succeeded(resp.status, wire)
-	return c.wrapResponse(wire), nil
+	out := c.wrapResponse(wire)
+	out.warnings = parseWarnings(resp.warnings)
+	return out, nil
 }
 
 // GenerateStream runs a streaming generation. The returned *Stream yields
@@ -60,19 +62,27 @@ func (c *Client) GenerateStream(ctx context.Context, req *v1.Request) (*Stream, 
 		body, _ := io.ReadAll(resp.body)
 		_ = resp.body.Close()
 		rep.failed(resp.status, nil)
-		return nil, parseAPIError(c.host(), resp.status, body)
+		return nil, c.refusal(resp, body)
 	}
 	rep.streamStarted(resp.status)
 	sc := bufio.NewScanner(resp.body)
 	sc.Buffer(make([]byte, 64*1024), 4*1024*1024)
 	sc.Split(v1.SplitSSEFrames)
 	return c.wrapStream(&Stream{
-		body:    resp.body,
-		sc:      sc,
-		toCanon: v1.TranslatorFor(c.translator, req).NewToCanonicalStream(),
-		start:   start,
-		report:  rep,
+		body:     resp.body,
+		sc:       sc,
+		toCanon:  v1.TranslatorFor(c.translator, req).NewToCanonicalStream(),
+		start:    start,
+		report:   rep,
+		warnings: parseWarnings(resp.warnings),
 	}), nil
+}
+
+// refusal is the error for resp, a non-2xx answer with the given body.
+func (c *Client) refusal(resp *rtResponse, body []byte) *APIError {
+	e := parseAPIError(c.host(), resp.status, body)
+	e.Warnings = parseWarnings(resp.warnings)
+	return e
 }
 
 func (c *Client) wrapResponse(r *v1.Response) *Response {
@@ -113,7 +123,7 @@ func (c *Client) roundTrip(ctx context.Context, req *v1.Request, mode string, re
 			r.Model[0] = c.target.upstream
 		}
 	}
-	body, err := c.serializeRequest(&r)
+	body, warnings, err := c.serializeRequest(&r)
 	if err != nil {
 		return nil, fmt.Errorf("relay client: serialize request: %w", err)
 	}
@@ -128,7 +138,12 @@ func (c *Client) roundTrip(ctx context.Context, req *v1.Request, mode string, re
 		path = c.pathFn(model, mode == v1.OutputModeStream)
 	}
 	rep.requestSent(req, r.Model)
-	return c.transport.roundTrip(ctx, c, path, body)
+	resp, err := c.transport.roundTrip(ctx, c, path, body)
+	if err != nil {
+		return nil, err
+	}
+	resp.warnings = append(resp.warnings, warnings...)
+	return resp, nil
 }
 
 // host returns the authority of the client's base URL, used to attribute

@@ -8,8 +8,17 @@ import (
 // Response is a non-streaming generation result with optional catalog pricing.
 type Response struct {
 	*v1.Response
-	binding catalog.Binding
-	priced  bool
+	binding  catalog.Binding
+	priced   bool
+	warnings []Warning
+}
+
+// Warnings returns the changes made to the request on its way to the model; nil when it was sent as asked.
+func (r *Response) Warnings() []Warning {
+	if r == nil {
+		return nil
+	}
+	return r.warnings
 }
 
 // Cost returns total cost from the target's pricing rate sheet. ok is false

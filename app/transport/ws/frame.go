@@ -41,11 +41,13 @@ const (
 // (an SSE event for streaming, the whole JSON body for buffered
 // responses); clients concatenate Data across chunk frames for a given
 // id and parse the result themselves. Framing is a byte stream, not an
-// event boundary.
+// event boundary. Warnings, on the start frame only, are the values of
+// the response's X-WR-Warnings headers.
 type serverFrame struct {
-	ID      string            `json:"id"`
-	Event   string            `json:"event"`
-	Status  int               `json:"status,omitempty"`
-	Headers map[string]string `json:"headers,omitempty"`
-	Data    string            `json:"data,omitempty"`
+	ID       string            `json:"id"`
+	Event    string            `json:"event"`
+	Status   int               `json:"status,omitempty"`
+	Headers  map[string]string `json:"headers,omitempty"`
+	Data     string            `json:"data,omitempty"`
+	Warnings []string          `json:"warnings,omitempty"`
 }

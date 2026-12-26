@@ -129,6 +129,21 @@ func TestServe_ResponseFrames(t *testing.T) {
 			want: []serverFrame{start("a", 400, "application/json"), chunk("a", `{"error":"bad"}`), end("a", 400)},
 		},
 		{
+			name: "each warning is on the start, before the first chunk",
+			handler: func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Add("X-WR-Warnings", "dropped_params=temperature,top_p; reason=unsupported_by_model")
+				w.Header().Add("X-WR-Warnings", "async_tools=fallback; reason=unsupported_by_shape")
+				_, _ = w.Write([]byte("{}"))
+			},
+			want: []serverFrame{
+				{ID: "a", Event: eventStart, Status: 200, Headers: map[string]string{"content-type": ""}, Warnings: []string{
+					"dropped_params=temperature,top_p; reason=unsupported_by_model",
+					"async_tools=fallback; reason=unsupported_by_shape",
+				}},
+				chunk("a", "{}"), end("a", 200),
+			},
+		},
+		{
 			name:    "a handler that writes nothing still starts and ends",
 			handler: func(http.ResponseWriter, *http.Request) {},
 			want:    []serverFrame{start("a", 200, ""), end("a", 200)},
@@ -150,6 +165,21 @@ func TestServe_ResponseFrames(t *testing.T) {
 				t.Errorf("frames (-want +got):\n%s", diff)
 			}
 		})
+	}
+}
+
+// A client that predates the warnings sees the frames it knows, byte for byte.
+func TestServe_NoWarningAddsNothingToAFrame(t *testing.T) {
+	conn := serveTest(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }, Options{})
+	sendFrame(t, conn, "a", `{}`)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	_, data, err := conn.Read(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `{"id":"a","event":"start","status":200,"headers":{"content-type":""}}`; string(data) != want {
+		t.Errorf("start frame %s, want %s", data, want)
 	}
 }
 
