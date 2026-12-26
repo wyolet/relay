@@ -36,6 +36,7 @@ func Run(t *testing.T, open Open) {
 	t.Run("events within one second", func(t *testing.T) { runEventsWithinOneSecond(t, open) })
 	t.Run("session turns", func(t *testing.T) { runSessionTurns(t, open) })
 	t.Run("session list", func(t *testing.T) { runSessionList(t, open) })
+	t.Run("session stats", func(t *testing.T) { runSessionStats(t, open) })
 }
 
 func flat(ms int64) usage.DurationStats {

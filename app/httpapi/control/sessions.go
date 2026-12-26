@@ -1,6 +1,7 @@
 // Sessions read-side endpoints: the usage records that share an account and a session id, with the title, metadata and parent their requests sent. A caller reads the sessions of the records /usage/events shows them.
 //
 //	GET /sessions                             sessions with a matching request, newest activity first
+//	GET /sessions/stats                       figures across those sessions
 //	GET /sessions/{account_id}/{session_id}   one session and a page of its turns, oldest first
 
 package control
@@ -54,6 +55,14 @@ func decodeSessionCursor(s string) (*usagelog.SessionCursor, error) {
 		return nil, huma.Error400BadRequest("invalid cursor")
 	}
 	return &usagelog.SessionCursor{LastSeen: time.Unix(0, c.At).UTC(), AccountID: c.AccountID, ID: c.ID}, nil
+}
+
+type sessionStatsInput struct {
+	UsageFilterInput
+}
+
+type sessionStatsOutput struct {
+	Body usagelog.SessionStats
 }
 
 type sessionGetInput struct {
@@ -129,6 +138,42 @@ func registerSessions(api huma.API, d Deps, protect huma.Middlewares) {
 			out.Body.NextCursor = encodeSessionCursor(found[len(found)-1].Cursor())
 		}
 		return out, nil
+	})
+
+	huma.Register(api, huma.Operation{
+		OperationID: "sessions_stats",
+		Method:      http.MethodGet,
+		Path:        "/sessions/stats",
+		Summary:     "Average, median, 95th percentile and maximum across sessions",
+		Description: "Returns the number of sessions /sessions lists for the same " +
+			"filters and time window, over all its pages, and figures across them for " +
+			"the cost, all tokens, the requests and the cache hit share of a session; " +
+			"without since or from the window is the last hour. A session's numbers are " +
+			"those of its row in the list, so they cover the matching requests only, and " +
+			"a session listed with 0 requests counts with zeros. unpriced_sessions is the " +
+			"number of sessions with a request that has no cost: they are in the cost " +
+			"figures with the cost of their other requests, 0 when there are none. " +
+			"Covers what the caller may read in /usage/events.",
+		Tags:        []string{"sessions"},
+		Middlewares: protect,
+		Errors:      []int{400, 401, 500},
+	}, func(ctx context.Context, in *sessionStatsInput) (*sessionStatsOutput, error) {
+		q, err := in.toEventQuery()
+		if err != nil {
+			return nil, err
+		}
+		sc, err := scopeOf(ctx, d.Authz, d.Catalog, "usage")
+		if err != nil {
+			return nil, err
+		}
+		if !scopeEventQuery(&q, sc) {
+			return &sessionStatsOutput{}, nil
+		}
+		stats, err := d.UsageReader.SessionStats(ctx, q)
+		if err != nil {
+			return nil, huma.Error500InternalServerError(err.Error())
+		}
+		return &sessionStatsOutput{Body: stats}, nil
 	})
 
 	huma.Register(api, huma.Operation{

@@ -193,12 +193,7 @@ func ReadTurns(ctx context.Context, r Reader, accountID, id string, q EventQuery
 
 // Sessions evaluates q over the events of a scan-style backend. events must be everything the store holds: a session's title may come from an event q itself leaves out.
 func Sessions(events []Event, q SessionQuery) ([]Session, error) {
-	matching := map[GroupKey][]Event{}
-	for _, ev := range FilterEvents(events, q.EventQuery) {
-		if key, ok := groupOf(ev, sessionDim); ok {
-			matching[key] = append(matching[key], ev)
-		}
-	}
+	matching := matchingSessions(events, q.EventQuery)
 	refusals := CountsRefused(q.EventQuery, sessionDim)
 	var out []Session
 	for _, e := range SessionEntries(events) {
@@ -217,6 +212,17 @@ func Sessions(events []Event, q SessionQuery) ([]Session, error) {
 	}
 	slices.SortFunc(out, func(a, b Session) int { return b.Cursor().compare(a.Cursor()) })
 	return out[:min(len(out), SessionLimit(q.Limit))], nil
+}
+
+// matchingSessions returns the events that match q by the session they are in.
+func matchingSessions(events []Event, q EventQuery) map[GroupKey][]Event {
+	matching := map[GroupKey][]Event{}
+	for _, ev := range FilterEvents(events, q) {
+		if key, ok := groupOf(ev, sessionDim); ok {
+			matching[key] = append(matching[key], ev)
+		}
+	}
+	return matching
 }
 
 // sessionOf works out the numbers of one session from its matching events, of which there is at least one.

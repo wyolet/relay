@@ -88,6 +88,15 @@ func (r *Reader) Sessions(_ context.Context, q usage.SessionQuery) ([]usage.Sess
 	return usage.Sessions(all, q)
 }
 
+// SessionStats streams the file and works out the figures across the matching sessions.
+func (r *Reader) SessionStats(_ context.Context, q usage.EventQuery) (usage.SessionStats, error) {
+	all, err := r.scan()
+	if err != nil {
+		return usage.SessionStats{}, err
+	}
+	return usage.SessionStatsOf(all, q), nil
+}
+
 // EraseSessions refuses when a reached session has a title or metadata: the file is only appended to.
 func (r *Reader) EraseSessions(_ context.Context, e usage.SessionErase) (int64, error) {
 	all, err := r.scan()

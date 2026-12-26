@@ -141,6 +141,15 @@ func (sk *Sink) Sessions(ctx context.Context, q usage.SessionQuery) ([]usage.Ses
 	return usage.Sessions(all, q)
 }
 
+// SessionStats works out the figures across the matching sessions from the events still in the store.
+func (sk *Sink) SessionStats(ctx context.Context, q usage.EventQuery) (usage.SessionStats, error) {
+	all, err := sk.scan(ctx)
+	if err != nil {
+		return usage.SessionStats{}, err
+	}
+	return usage.SessionStatsOf(all, q), nil
+}
+
 // EraseSessions refuses when a reached session has a title or metadata: they are on the events, which are not rewritten.
 func (sk *Sink) EraseSessions(ctx context.Context, e usage.SessionErase) (int64, error) {
 	all, err := sk.scan(ctx)

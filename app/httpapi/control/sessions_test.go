@@ -113,6 +113,9 @@ func TestSessions_NoScopeNeverReachesTheStore(t *testing.T) {
 	if ids, _ := listSessions(t, h, "nobody", ""); len(ids) != 0 {
 		t.Errorf("sessions = %v, want none", ids)
 	}
+	if n := sessionStats(t, h, "nobody", "").Sessions; n != 0 {
+		t.Errorf("figures across %d sessions, want none", n)
+	}
 	if reader.calls != 0 {
 		t.Errorf("the store was read %d times", reader.calls)
 	}
@@ -133,6 +136,16 @@ func listSessions(t *testing.T, h http.Handler, who, query string) (ids []string
 		ids = append(ids, s.AccountID+"/"+s.ID)
 	}
 	return ids, out.NextCursor
+}
+
+func sessionStats(t *testing.T, h http.Handler, who, query string) usagelog.SessionStats {
+	t.Helper()
+	w := scopeReq(t, h, who, http.MethodGet, "/sessions/stats?"+query, "")
+	var out usagelog.SessionStats
+	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil || w.Code != http.StatusOK {
+		t.Fatalf("%s: GET /sessions/stats?%s = %d (%v): %s", who, query, w.Code, err, w.Body)
+	}
+	return out
 }
 
 // The sessions of a policy in a month: a row counts the matching requests alone.
@@ -204,6 +217,47 @@ func TestSessionList_PagesReturnEachSessionOnce(t *testing.T) {
 		if n != 1 {
 			t.Errorf("%s returned %d times", id, n)
 		}
+	}
+}
+
+// What a session of a policy costs in a month, with more sessions than a page of the list holds.
+func TestSessionStats(t *testing.T) {
+	december := time.Date(2026, 12, 10, 9, 0, 0, 0, time.UTC)
+	reader := &fakeUsageReader{}
+	request := func(id, policy string, at time.Time, tokens map[string]int64, cost *int64) {
+		reader.events = append(reader.events, usagelog.Event{RequestID: fmt.Sprint(len(reader.events)), Timestamp: at, Status: 200, PolicyID: policy,
+			LaneAccountID: "acct", SessionID: id, Source: "pipeline", Tokens: tokens, CostNanos: cost})
+	}
+	for i := range 100 {
+		request(fmt.Sprintf("small-%d", i), "p", december, map[string]int64{"input": 6, "cache_read": 2, "output": 2}, new(int64(10)))
+	}
+	request("large", "p", december, map[string]int64{"input": 25, "cache_read": 75, "output": 920}, new(int64(1030)))
+	request("large", "p", december, nil, nil)
+	request("large", "q", december, map[string]int64{"input": 1000}, new(int64(5000)))
+	request("small-1", "p", december.AddDate(0, -1, 0), nil, new(int64(5000)))
+	h := sessionsHarness(t, testRBAC(), reader)
+
+	w := scopeReq(t, h, "root", http.MethodGet, "/sessions/stats?policy_id=p&from=2026-12-01T00:00:00Z&to=2026-12-31T23:59:59Z", "")
+	var got map[string]any
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || w.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", w.Code, w.Body)
+	}
+	delete(got, "$schema")
+	want := map[string]any{
+		"sessions": 101.0, "unpriced_sessions": 1.0,
+		"cost_nanos":      map[string]any{"avg": 2030.0 / 101, "p50": 10.0, "p95": 10.0, "max": 1030.0},
+		"tokens":          map[string]any{"avg": 20.0, "p50": 10.0, "p95": 10.0, "max": 1020.0},
+		"requests":        map[string]any{"avg": 102.0 / 101, "p50": 1.0, "p95": 1.0, "max": 2.0},
+		"cache_hit_share": map[string]any{"avg": 25.75 / 101, "p50": 0.25, "p95": 0.25, "max": 0.75},
+	}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("stats (-want +got):\n%s", diff)
+	}
+
+	reader.calls = 0
+	wantAPIError(t, scopeReq(t, h, "root", http.MethodGet, "/sessions/stats?since=soon", ""), http.StatusBadRequest, "", "invalid `since` value: soon")
+	if reader.calls != 0 {
+		t.Error("a filter that cannot be read reached the store")
 	}
 }
 
@@ -315,6 +369,9 @@ func TestSessions_ReadersOfTheUsageRecords(t *testing.T) {
 			slices.Sort(accounts)
 			if !slices.Equal(ofRecords, want) || !slices.Equal(accounts, want) {
 				t.Errorf("usage records of %v, sessions of %v, want %v for both", ofRecords, accounts, want)
+			}
+			if n := sessionStats(t, r, who, "").Sessions; n != int64(len(want)) {
+				t.Errorf("figures across %d sessions, want %d", n, len(want))
 			}
 			for _, account := range all {
 				code := http.StatusNotFound
