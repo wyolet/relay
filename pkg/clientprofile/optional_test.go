@@ -44,6 +44,10 @@ func TestSessionNamer(t *testing.T) {
 		{"opencode without headers", OpenCode(), nil, namedSession{}},
 		{"opencode", OpenCode(), map[string]string{"X-Session-Id": "ses_1", "X-Session-Affinity": "ses_1"}, namedSession{ID: "ses_1"}},
 		{"opencode subagent", OpenCode(), map[string]string{"X-Session-Id": "ses_2", "X-Session-Affinity": "ses_2", "X-Parent-Session-Id": "ses_1"}, namedSession{"ses_2", "ses_1"}},
+		{"opencode 2", OpenCode(), map[string]string{"X-Opencode-Session-Id": "ses_1", "X-Session-Id": "ses_1", "X-Session-Affinity": "ses_1", "X-Opencode-Session": "ses_1"}, namedSession{ID: "ses_1"}},
+		{"opencode 2 subagent", OpenCode(), map[string]string{"X-Opencode-Session-Id": "ses_2", "X-Opencode-Parent-Session-Id": "ses_1", "X-Session-Id": "ses_1", "X-Session-Affinity": "ses_1", "X-Parent-Session-Id": "ses_1", "X-Opencode-Session": "ses_1"}, namedSession{"ses_2", "ses_1"}},
+		{"opencode 2 fork", OpenCode(), map[string]string{"X-Opencode-Session-Id": "ses_3", "X-Session-Id": "ses_1", "X-Session-Affinity": "ses_1", "X-Opencode-Session": "ses_1"}, namedSession{ID: "ses_3"}},
+		{"opencode 2 call outside a conversation", OpenCode(), map[string]string{"X-Opencode-Session": "ses_9"}, namedSession{}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

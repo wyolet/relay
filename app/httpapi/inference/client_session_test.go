@@ -16,9 +16,10 @@ import (
 )
 
 const (
-	agentUA    = "claude-cli/2.1.278 (external, sdk-cli)"
-	threadUA   = "codex_exec/0.153.4 (Mac OS 27.0.0; arm64)"
-	terminalUA = "opencode/1.17.11 ai-sdk/provider-utils/4.0.23"
+	agentUA     = "claude-cli/2.1.278 (external, sdk-cli)"
+	threadUA    = "codex_exec/0.153.4 (Mac OS 27.0.0; arm64)"
+	terminalUA  = "opencode/1.17.11 ai-sdk/provider-utils/4.0.23"
+	terminal2UA = "opencode/latest/2.6.7/opencode"
 )
 
 // headerSession is what a usage record says about a session named by headers: extra is extras.session_id.
@@ -50,6 +51,9 @@ var clientRequests = []struct {
 	{"thread's subagent", headersOf("User-Agent", threadUA, "Session-Id", "c1", "Thread-Id", "c2", "X-Codex-Parent-Thread-Id", "c1"), headerSession{"c2", "c1", "c1"}},
 	{"terminal", headersOf("User-Agent", terminalUA, "X-Session-Id", "ses_1", "X-Session-Affinity", "ses_1"), headerSession{"ses_1", "", "ses_1"}},
 	{"terminal's subagent", headersOf("User-Agent", terminalUA, "X-Session-Id", "ses_2", "X-Session-Affinity", "ses_2", "X-Parent-Session-Id", "ses_1"), headerSession{"ses_2", "ses_1", "ses_2"}},
+	{"terminal 2", headersOf("User-Agent", terminal2UA, "X-Opencode-Session-Id", "ses_3", "X-Session-Id", "ses_3", "X-Session-Affinity", "ses_3", "X-Opencode-Session", "ses_3"), headerSession{"ses_3", "", "ses_3"}},
+	{"terminal 2's subagent", headersOf("User-Agent", terminal2UA, "X-Opencode-Session-Id", "ses_4", "X-Opencode-Parent-Session-Id", "ses_3", "X-Session-Id", "ses_3", "X-Session-Affinity", "ses_3", "X-Parent-Session-Id", "ses_3", "X-Opencode-Session", "ses_3"), headerSession{"ses_4", "ses_3", "ses_3"}},
+	{"terminal 2's fork", headersOf("User-Agent", terminal2UA, "X-Opencode-Session-Id", "ses_5", "X-Session-Id", "ses_3", "X-Session-Affinity", "ses_3", "X-Opencode-Session", "ses_3"), headerSession{"ses_5", "", "ses_3"}},
 }
 
 func productionProfiles() *clientprofile.Registry {
@@ -100,7 +104,7 @@ func TestClientSession_KnownFromHeadersOnEveryShape(t *testing.T) {
 				for _, row := range summary.Rows {
 					got[row.Group["extras.session_id"]] = row.Requests
 				}
-				if diff := cmp.Diff(map[string]int64{"s1": 3, "s2": 1, "c1": 2, "ses_1": 1, "ses_2": 1}, got); diff != "" {
+				if diff := cmp.Diff(map[string]int64{"s1": 3, "s2": 1, "c1": 2, "ses_1": 1, "ses_2": 1, "ses_3": 3}, got); diff != "" {
 					t.Errorf("requests by extras.session_id (-want +got):\n%s", diff)
 				}
 			})
