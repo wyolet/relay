@@ -144,11 +144,11 @@ jobs:
           ANTHROPIC_BASE_URL: ${{ vars.ANTHROPIC_BASE_URL != '' }}
           RELAY_API_KEY: ${{ secrets.RELAY_API_KEY != '' }}
           CLICKUP_TOKEN: ${{ secrets.CLICKUP_TOKEN != '' }}
-          RELAY_CI_APP_ID: ${{ vars.RELAY_CI_APP_ID != '' }}
-          RELAY_CI_APP_KEY: ${{ secrets.RELAY_CI_APP_KEY != '' }}
+          REVIEW_APP_ID: ${{ vars.REVIEW_APP_ID != '' }}
+          REVIEW_APP_KEY: ${{ secrets.REVIEW_APP_KEY != '' }}
         run: |
           missing=0
-          for name in CI_PLUGIN_REPOSITORY CI_PLUGIN_KEY ANTHROPIC_BASE_URL RELAY_API_KEY CLICKUP_TOKEN RELAY_CI_APP_ID RELAY_CI_APP_KEY; do
+          for name in CI_PLUGIN_REPOSITORY CI_PLUGIN_KEY ANTHROPIC_BASE_URL RELAY_API_KEY CLICKUP_TOKEN REVIEW_APP_ID REVIEW_APP_KEY; do
             [ "${!name}" = true ] || { echo "::error::$name is not set in this repository"; missing=1; }
           done
           exit "$missing"
@@ -177,8 +177,8 @@ jobs:
           anthropic-base-url: ${{ vars.ANTHROPIC_BASE_URL }}
           relay-api-key: ${{ secrets.RELAY_API_KEY }}
           clickup-token: ${{ secrets.CLICKUP_TOKEN }}
-          app-id: ${{ vars.RELAY_CI_APP_ID }}
-          app-private-key: ${{ secrets.RELAY_CI_APP_KEY }}
+          app-id: ${{ vars.REVIEW_APP_ID }}
+          app-private-key: ${{ secrets.REVIEW_APP_KEY }}
 
   audit:
     needs: [plan, check, spec]
