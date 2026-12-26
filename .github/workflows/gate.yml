@@ -160,7 +160,7 @@ jobs:
           [[ $EXPIRES =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] && end=$(date -u -d "$EXPIRES" +%s 2>/dev/null) || exit 0
           days=$(( (end - $(date -u -d "$(date -u +%F)" +%s)) / 86400 ))
           if [ "$days" -lt 30 ]; then
-            echo "::warning::The Claude Code token ends on $EXPIRES. Run claude setup-token, then update the secret CLAUDE_CODE_OAUTH_TOKEN and the variable CLAUDE_CODE_OAUTH_TOKEN_EXPIRES."
+            echo "::warning::The Claude Code token ends on $EXPIRES. Renew the secret CLAUDE_CODE_OAUTH_TOKEN and the variable CLAUDE_CODE_OAUTH_TOKEN_EXPIRES."
           fi
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7

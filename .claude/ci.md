@@ -91,13 +91,11 @@ Configuration, set by the repository's owner:
 | `CI_PLUGIN_KEY` | secret | a read-only deploy key of that repository |
 | `ANTHROPIC_BASE_URL` | variable | relay's Anthropic-shape base URL |
 | `RELAY_API_KEY` | secret | the relay key the reviewers use |
-| `CLAUDE_CODE_OAUTH_TOKEN` | secret, optional | a Claude subscription's token, from `claude setup-token` |
-| `CLAUDE_CODE_OAUTH_TOKEN_EXPIRES` | variable, optional | the day that token ends, as `YYYY-MM-DD`; with fewer than 30 days left the jobs warn |
+| `CLAUDE_CODE_OAUTH_TOKEN` | secret, optional | a Claude Code token for the review jobs |
+| `CLAUDE_CODE_OAUTH_TOKEN_EXPIRES` | variable, optional | the day it ends, as `YYYY-MM-DD`; with fewer than 30 days left the jobs warn |
 | `CLICKUP_TOKEN` | secret | a token that can read the spec's Doc; the spec check only |
 | `REVIEW_APP_ID` | variable | the review app's ID |
 | `REVIEW_APP_KEY` | secret | the review app's private key |
-
-With `CLAUDE_CODE_OAUTH_TOKEN` the subscription pays for the reviews and the spec check, and `RELAY_API_KEY` only names the caller, so relay still records the usage; without it they are paid with relay's own upstream key.
 
 A job that misses a setting that isn't optional fails and names it.
 
