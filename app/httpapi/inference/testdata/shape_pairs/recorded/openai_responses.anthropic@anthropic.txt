@@ -1,0 +1,483 @@
+=== request system_prompt, reply text, buffered: upstream body
+POST /v1/messages
+{"model":"claude-opus-5-5","system":"Be brief.","messages":[{"role":"user","content":"Hi"}],"max_tokens":4096}
+=== request system_prompt, reply text, buffered: client response
+200; Content-Type: application/json; X-Wr-Origin: upstream
+{"id":"msg_01XFDUDYJgAACzvnptvVoYEL","object":"response","created_at":{now},"model":"claude-sonnet-4-5-20250929","status":"completed","output":[{"type":"message","id":"msg_0","status":"completed","role":"assistant","content":[{"type":"output_text","text":"Hello.","annotations":[],"logprobs":[]}]}],"usage":{"input_tokens":12,"output_tokens":4,"total_tokens":16,"input_tokens_details":{"cached_tokens":0},"output_tokens_details":{"reasoning_tokens":0}},"service_tier":"standard","error":null,"incomplete_details":null,"instructions":"Be brief.","temperature":null,"top_p":null,"parallel_tool_calls":true,"tools":[],"metadata":{},"tool_choice":"auto"}
+=== request system_prompt, reply text, streamed: upstream body
+POST /v1/messages
+{"model":"claude-opus-5-5","system":"Be brief.","messages":[{"role":"user","content":"Hi"}],"max_tokens":4096,"stream":true}
+=== request system_prompt, reply text, streamed: client response
+200; Content-Type: text/event-stream; X-Wr-Origin: upstream
+event: response.created
+data: {"type":"response.created","sequence_number":0,"response":{"id":"msg_01XFDUDYJgAACzvnptvVoYEL","object":"response","created_at":{now},"model":"claude-sonnet-4-5-20250929","status":"in_progress","output":[],"error":null,"incomplete_details":null,"instructions":null,"temperature":null,"top_p":null,"parallel_tool_calls":false,"tools":[],"metadata":{},"tool_choice":"auto"}}
+
+event: response.in_progress
+data: {"type":"response.in_progress","sequence_number":1,"response":{"id":"msg_01XFDUDYJgAACzvnptvVoYEL","object":"response","created_at":{now},"model":"claude-sonnet-4-5-20250929","status":"in_progress","output":[],"error":null,"incomplete_details":null,"instructions":null,"temperature":null,"top_p":null,"parallel_tool_calls":false,"tools":[],"metadata":{},"tool_choice":"auto"}}
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","sequence_number":2,"output_index":0,"item":{"type":"message","id":"t_0","status":"in_progress","role":"assistant","content":null}}
+
+event: response.content_part.added
+data: {"type":"response.content_part.added","sequence_number":3,"item_id":"t_0","output_index":0,"content_index":0,"part":{"type":"output_text","text":"","annotations":[],"logprobs":[]}}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","sequence_number":4,"item_id":"t_0","output_index":0,"content_index":0,"delta":"Hel"}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","sequence_number":5,"item_id":"t_0","output_index":0,"content_index":0,"delta":"lo."}
+
+event: response.output_text.done
+data: {"type":"response.output_text.done","sequence_number":6,"item_id":"t_0","output_index":0,"content_index":0,"text":"Hello."}
+
+event: response.content_part.done
+data: {"type":"response.content_part.done","sequence_number":7,"item_id":"t_0","output_index":0,"content_index":0,"part":{"type":"output_text","text":"Hello.","annotations":[],"logprobs":[]}}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","sequence_number":8,"output_index":0,"item":{"type":"message","id":"t_0","status":"completed","role":"assistant","content":[{"type":"output_text","text":"Hello.","annotations":[],"logprobs":[]}]}}
+
+event: response.completed
+data: {"type":"response.completed","sequence_number":9,"response":{"id":"msg_01XFDUDYJgAACzvnptvVoYEL","object":"response","created_at":{now},"model":"claude-sonnet-4-5-20250929","status":"completed","output":[{"type":"message","id":"t_0","status":"completed","role":"assistant","content":[{"type":"output_text","text":"Hello.","annotations":[],"logprobs":[]}]}],"usage":{"input_tokens":12,"output_tokens":4,"total_tokens":16,"input_tokens_details":{"cached_tokens":0},"output_tokens_details":{"reasoning_tokens":0}},"service_tier":"standard","error":null,"incomplete_details":null,"instructions":null,"temperature":null,"top_p":null,"parallel_tool_calls":false,"tools":[],"metadata":{},"tool_choice":"auto"}}
+
+
+=== request later_system, reply text, buffered: upstream body
+POST /v1/messages
+{"model":"claude-opus-5-5","system":"Be brief.","messages":[{"role":"user","content":"Hi"},{"role":"assistant","content":"Hello."},{"role":"user","content":"Go on"},{"role":"system","content":"Now in French."}],"max_tokens":4096}
+=== request later_system, reply text, buffered: client response
+200; Content-Type: application/json; X-Wr-Origin: upstream
+{"id":"msg_01XFDUDYJgAACzvnptvVoYEL","object":"response","created_at":{now},"model":"claude-sonnet-4-5-20250929","status":"completed","output":[{"type":"message","id":"msg_0","status":"completed","role":"assistant","content":[{"type":"output_text","text":"Hello.","annotations":[],"logprobs":[]}]}],"usage":{"input_tokens":12,"output_tokens":4,"total_tokens":16,"input_tokens_details":{"cached_tokens":0},"output_tokens_details":{"reasoning_tokens":0}},"service_tier":"standard","error":null,"incomplete_details":null,"instructions":"Be brief.","temperature":null,"top_p":null,"parallel_tool_calls":true,"tools":[],"metadata":{},"tool_choice":"auto"}
+=== request later_system, reply text, streamed: upstream body
+POST /v1/messages
+{"model":"claude-opus-5-5","system":"Be brief.","messages":[{"role":"user","content":"Hi"},{"role":"assistant","content":"Hello."},{"role":"user","content":"Go on"},{"role":"system","content":"Now in French."}],"max_tokens":4096,"stream":true}
+=== request later_system, reply text, streamed: client response
+200; Content-Type: text/event-stream; X-Wr-Origin: upstream
+event: response.created
+data: {"type":"response.created","sequence_number":0,"response":{"id":"msg_01XFDUDYJgAACzvnptvVoYEL","object":"response","created_at":{now},"model":"claude-sonnet-4-5-20250929","status":"in_progress","output":[],"error":null,"incomplete_details":null,"instructions":null,"temperature":null,"top_p":null,"parallel_tool_calls":false,"tools":[],"metadata":{},"tool_choice":"auto"}}
+
+event: response.in_progress
+data: {"type":"response.in_progress","sequence_number":1,"response":{"id":"msg_01XFDUDYJgAACzvnptvVoYEL","object":"response","created_at":{now},"model":"claude-sonnet-4-5-20250929","status":"in_progress","output":[],"error":null,"incomplete_details":null,"instructions":null,"temperature":null,"top_p":null,"parallel_tool_calls":false,"tools":[],"metadata":{},"tool_choice":"auto"}}
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","sequence_number":2,"output_index":0,"item":{"type":"message","id":"t_0","status":"in_progress","role":"assistant","content":null}}
+
+event: response.content_part.added
+data: {"type":"response.content_part.added","sequence_number":3,"item_id":"t_0","output_index":0,"content_index":0,"part":{"type":"output_text","text":"","annotations":[],"logprobs":[]}}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","sequence_number":4,"item_id":"t_0","output_index":0,"content_index":0,"delta":"Hel"}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","sequence_number":5,"item_id":"t_0","output_index":0,"content_index":0,"delta":"lo."}
+
+event: response.output_text.done
+data: {"type":"response.output_text.done","sequence_number":6,"item_id":"t_0","output_index":0,"content_index":0,"text":"Hello."}
+
+event: response.content_part.done
+data: {"type":"response.content_part.done","sequence_number":7,"item_id":"t_0","output_index":0,"content_index":0,"part":{"type":"output_text","text":"Hello.","annotations":[],"logprobs":[]}}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","sequence_number":8,"output_index":0,"item":{"type":"message","id":"t_0","status":"completed","role":"assistant","content":[{"type":"output_text","text":"Hello.","annotations":[],"logprobs":[]}]}}
+
+event: response.completed
+data: {"type":"response.completed","sequence_number":9,"response":{"id":"msg_01XFDUDYJgAACzvnptvVoYEL","object":"response","created_at":{now},"model":"claude-sonnet-4-5-20250929","status":"completed","output":[{"type":"message","id":"t_0","status":"completed","role":"assistant","content":[{"type":"output_text","text":"Hello.","annotations":[],"logprobs":[]}]}],"usage":{"input_tokens":12,"output_tokens":4,"total_tokens":16,"input_tokens_details":{"cached_tokens":0},"output_tokens_details":{"reasoning_tokens":0}},"service_tier":"standard","error":null,"incomplete_details":null,"instructions":null,"temperature":null,"top_p":null,"parallel_tool_calls":false,"tools":[],"metadata":{},"tool_choice":"auto"}}
+
+
+=== request tool_call, reply text, buffered: upstream body
+POST /v1/messages
+{"model":"claude-opus-5-5","system":"Be brief.","messages":[{"role":"user","content":"Weather in Oslo?"},{"role":"assistant","content":[{"id":"call_oslo","input":{"city":"Oslo"},"name":"get_weather","type":"tool_use"}]},{"role":"user","content":[{"content":"4 C","tool_use_id":"call_oslo","type":"tool_result"}]}],"tools":[{"name":"get_weather","description":"Current weather for a city.","input_schema":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}}],"max_tokens":4096}
+=== request tool_call, reply text, buffered: client response
+200; Content-Type: application/json; X-Wr-Origin: upstream
+{"id":"msg_01XFDUDYJgAACzvnptvVoYEL","object":"response","created_at":{now},"model":"claude-sonnet-4-5-20250929","status":"completed","output":[{"type":"message","id":"msg_0","status":"completed","role":"assistant","content":[{"type":"output_text","text":"Hello.","annotations":[],"logprobs":[]}]}],"usage":{"input_tokens":12,"output_tokens":4,"total_tokens":16,"input_tokens_details":{"cached_tokens":0},"output_tokens_details":{"reasoning_tokens":0}},"service_tier":"standard","error":null,"incomplete_details":null,"instructions":"Be brief.","temperature":null,"top_p":null,"parallel_tool_calls":true,"tools":[{"type":"function","name":"get_weather","description":"Current weather for a city.","parameters":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]},"strict":false}],"metadata":{},"tool_choice":"auto"}
+=== request tool_call, reply text, streamed: upstream body
+POST /v1/messages
+{"model":"claude-opus-5-5","system":"Be brief.","messages":[{"role":"user","content":"Weather in Oslo?"},{"role":"assistant","content":[{"id":"call_oslo","input":{"city":"Oslo"},"name":"get_weather","type":"tool_use"}]},{"role":"user","content":[{"content":"4 C","tool_use_id":"call_oslo","type":"tool_result"}]}],"tools":[{"name":"get_weather","description":"Current weather for a city.","input_schema":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]},"eager_input_streaming":true}],"max_tokens":4096,"stream":true}
+=== request tool_call, reply text, streamed: client response
+200; Content-Type: text/event-stream; X-Wr-Origin: upstream
+event: response.created
+data: {"type":"response.created","sequence_number":0,"response":{"id":"msg_01XFDUDYJgAACzvnptvVoYEL","object":"response","created_at":{now},"model":"claude-sonnet-4-5-20250929","status":"in_progress","output":[],"error":null,"incomplete_details":null,"instructions":null,"temperature":null,"top_p":null,"parallel_tool_calls":false,"tools":[],"metadata":{},"tool_choice":"auto"}}
+
+event: response.in_progress
+data: {"type":"response.in_progress","sequence_number":1,"response":{"id":"msg_01XFDUDYJgAACzvnptvVoYEL","object":"response","created_at":{now},"model":"claude-sonnet-4-5-20250929","status":"in_progress","output":[],"error":null,"incomplete_details":null,"instructions":null,"temperature":null,"top_p":null,"parallel_tool_calls":false,"tools":[],"metadata":{},"tool_choice":"auto"}}
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","sequence_number":2,"output_index":0,"item":{"type":"message","id":"t_0","status":"in_progress","role":"assistant","content":null}}
+
+event: response.content_part.added
+data: {"type":"response.content_part.added","sequence_number":3,"item_id":"t_0","output_index":0,"content_index":0,"part":{"type":"output_text","text":"","annotations":[],"logprobs":[]}}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","sequence_number":4,"item_id":"t_0","output_index":0,"content_index":0,"delta":"Hel"}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","sequence_number":5,"item_id":"t_0","output_index":0,"content_index":0,"delta":"lo."}
+
+event: response.output_text.done
+data: {"type":"response.output_text.done","sequence_number":6,"item_id":"t_0","output_index":0,"content_index":0,"text":"Hello."}
+
+event: response.content_part.done
+data: {"type":"response.content_part.done","sequence_number":7,"item_id":"t_0","output_index":0,"content_index":0,"part":{"type":"output_text","text":"Hello.","annotations":[],"logprobs":[]}}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","sequence_number":8,"output_index":0,"item":{"type":"message","id":"t_0","status":"completed","role":"assistant","content":[{"type":"output_text","text":"Hello.","annotations":[],"logprobs":[]}]}}
+
+event: response.completed
+data: {"type":"response.completed","sequence_number":9,"response":{"id":"msg_01XFDUDYJgAACzvnptvVoYEL","object":"response","created_at":{now},"model":"claude-sonnet-4-5-20250929","status":"completed","output":[{"type":"message","id":"t_0","status":"completed","role":"assistant","content":[{"type":"output_text","text":"Hello.","annotations":[],"logprobs":[]}]}],"usage":{"input_tokens":12,"output_tokens":4,"total_tokens":16,"input_tokens_details":{"cached_tokens":0},"output_tokens_details":{"reasoning_tokens":0}},"service_tier":"standard","error":null,"incomplete_details":null,"instructions":null,"temperature":null,"top_p":null,"parallel_tool_calls":false,"tools":[],"metadata":{},"tool_choice":"auto"}}
+
+
+=== request tool_call, reply tool_calls, buffered: upstream body
+POST /v1/messages
+{"model":"claude-opus-5-5","system":"Be brief.","messages":[{"role":"user","content":"Weather in Oslo?"},{"role":"assistant","content":[{"id":"call_oslo","input":{"city":"Oslo"},"name":"get_weather","type":"tool_use"}]},{"role":"user","content":[{"content":"4 C","tool_use_id":"call_oslo","type":"tool_result"}]}],"tools":[{"name":"get_weather","description":"Current weather for a city.","input_schema":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}}],"max_tokens":4096}
+=== request tool_call, reply tool_calls, buffered: client response
+200; Content-Type: application/json; X-Wr-Origin: upstream
+{"id":"msg_tool1","object":"response","created_at":{now},"model":"claude-sonnet-4-5-20250929","status":"completed","output":[{"type":"message","id":"msg_0","status":"completed","role":"assistant","content":[{"type":"output_text","text":"Checking Lima.","annotations":[],"logprobs":[]}]},{"type":"function_call","id":"fc_1","call_id":"toolu_lima","name":"get_weather","arguments":"{\"city\":\"Lima\"}","status":"completed"}],"usage":{"input_tokens":420,"output_tokens":60,"total_tokens":480,"input_tokens_details":{"cached_tokens":0},"output_tokens_details":{"reasoning_tokens":0}},"error":null,"incomplete_details":null,"instructions":"Be brief.","temperature":null,"top_p":null,"parallel_tool_calls":true,"tools":[{"type":"function","name":"get_weather","description":"Current weather for a city.","parameters":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]},"strict":false}],"metadata":{},"tool_choice":"auto"}
+=== request tool_call, reply tool_calls, streamed: upstream body
+POST /v1/messages
+{"model":"claude-opus-5-5","system":"Be brief.","messages":[{"role":"user","content":"Weather in Oslo?"},{"role":"assistant","content":[{"id":"call_oslo","input":{"city":"Oslo"},"name":"get_weather","type":"tool_use"}]},{"role":"user","content":[{"content":"4 C","tool_use_id":"call_oslo","type":"tool_result"}]}],"tools":[{"name":"get_weather","description":"Current weather for a city.","input_schema":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]},"eager_input_streaming":true}],"max_tokens":4096,"stream":true}
+=== request tool_call, reply tool_calls, streamed: client response
+200; Content-Type: text/event-stream; X-Wr-Origin: upstream
+event: response.created
+data: {"type":"response.created","sequence_number":0,"response":{"id":"msg_tool1","object":"response","created_at":{now},"model":"claude-sonnet-4-5-20250929","status":"in_progress","output":[],"error":null,"incomplete_details":null,"instructions":null,"temperature":null,"top_p":null,"parallel_tool_calls":false,"tools":[],"metadata":{},"tool_choice":"auto"}}
+
+event: response.in_progress
+data: {"type":"response.in_progress","sequence_number":1,"response":{"id":"msg_tool1","object":"response","created_at":{now},"model":"claude-sonnet-4-5-20250929","status":"in_progress","output":[],"error":null,"incomplete_details":null,"instructions":null,"temperature":null,"top_p":null,"parallel_tool_calls":false,"tools":[],"metadata":{},"tool_choice":"auto"}}
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","sequence_number":2,"output_index":0,"item":{"type":"message","id":"t_0","status":"in_progress","role":"assistant","content":null}}
+
+event: response.content_part.added
+data: {"type":"response.content_part.added","sequence_number":3,"item_id":"t_0","output_index":0,"content_index":0,"part":{"type":"output_text","text":"","annotations":[],"logprobs":[]}}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","sequence_number":4,"item_id":"t_0","output_index":0,"content_index":0,"delta":"Checking Lima."}
+
+event: response.output_text.done
+data: {"type":"response.output_text.done","sequence_number":5,"item_id":"t_0","output_index":0,"content_index":0,"text":"Checking Lima."}
+
+event: response.content_part.done
+data: {"type":"response.content_part.done","sequence_number":6,"item_id":"t_0","output_index":0,"content_index":0,"part":{"type":"output_text","text":"Checking Lima.","annotations":[],"logprobs":[]}}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","sequence_number":7,"output_index":0,"item":{"type":"message","id":"t_0","status":"completed","role":"assistant","content":[{"type":"output_text","text":"Checking Lima.","annotations":[],"logprobs":[]}]}}
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","sequence_number":8,"output_index":1,"item":{"type":"function_call","id":"t_1","call_id":"toolu_lima","name":"get_weather","arguments":"","status":"in_progress"}}
+
+event: response.function_call_arguments.delta
+data: {"type":"response.function_call_arguments.delta","sequence_number":9,"item_id":"t_1","output_index":1,"call_id":"toolu_lima","delta":""}
+
+event: response.function_call_arguments.delta
+data: {"type":"response.function_call_arguments.delta","sequence_number":10,"item_id":"t_1","output_index":1,"call_id":"toolu_lima","delta":"{\"city\":"}
+
+event: response.function_call_arguments.delta
+data: {"type":"response.function_call_arguments.delta","sequence_number":11,"item_id":"t_1","output_index":1,"call_id":"toolu_lima","delta":"\"Lima\"}"}
+
+event: response.function_call_arguments.done
+data: {"type":"response.function_call_arguments.done","sequence_number":12,"item_id":"t_1","output_index":1,"call_id":"toolu_lima","arguments":"{\"city\":\"Lima\"}"}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","sequence_number":13,"output_index":1,"item":{"type":"function_call","id":"t_1","call_id":"toolu_lima","name":"get_weather","arguments":"{\"city\":\"Lima\"}","status":"completed"}}
+
+event: response.completed
+data: {"type":"response.completed","sequence_number":14,"response":{"id":"msg_tool1","object":"response","created_at":{now},"model":"claude-sonnet-4-5-20250929","status":"completed","output":[{"type":"message","id":"t_0","status":"completed","role":"assistant","content":[{"type":"output_text","text":"Checking Lima.","annotations":[],"logprobs":[]}]},{"type":"function_call","id":"t_1","call_id":"toolu_lima","name":"get_weather","arguments":"{\"city\":\"Lima\"}","status":"completed"}],"usage":{"input_tokens":420,"output_tokens":60,"total_tokens":480,"input_tokens_details":{"cached_tokens":0},"output_tokens_details":{"reasoning_tokens":0}},"error":null,"incomplete_details":null,"instructions":null,"temperature":null,"top_p":null,"parallel_tool_calls":false,"tools":[],"metadata":{},"tool_choice":"auto"}}
+
+
+=== request tool_call, reply cut_off, buffered: upstream body
+POST /v1/messages
+{"model":"claude-opus-5-5","system":"Be brief.","messages":[{"role":"user","content":"Weather in Oslo?"},{"role":"assistant","content":[{"id":"call_oslo","input":{"city":"Oslo"},"name":"get_weather","type":"tool_use"}]},{"role":"user","content":[{"content":"4 C","tool_use_id":"call_oslo","type":"tool_result"}]}],"tools":[{"name":"get_weather","description":"Current weather for a city.","input_schema":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}}],"max_tokens":4096}
+=== request tool_call, reply cut_off, buffered: client response
+200; Content-Type: application/json; X-Wr-Origin: upstream
+{"id":"msg_cut","object":"response","created_at":{now},"model":"claude-sonnet-4-5-20250929","status":"incomplete","output":[{"type":"message","id":"msg_0","status":"completed","role":"assistant","content":[{"type":"output_text","text":"The first three reasons are","annotations":[],"logprobs":[]}]}],"usage":{"input_tokens":20,"output_tokens":16,"total_tokens":36,"input_tokens_details":{"cached_tokens":0},"output_tokens_details":{"reasoning_tokens":0}},"error":null,"incomplete_details":{"reason":"max_output_tokens"},"instructions":"Be brief.","temperature":null,"top_p":null,"parallel_tool_calls":true,"tools":[{"type":"function","name":"get_weather","description":"Current weather for a city.","parameters":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]},"strict":false}],"metadata":{},"tool_choice":"auto"}
+=== request tool_call, reply cut_off, streamed: upstream body
+POST /v1/messages
+{"model":"claude-opus-5-5","system":"Be brief.","messages":[{"role":"user","content":"Weather in Oslo?"},{"role":"assistant","content":[{"id":"call_oslo","input":{"city":"Oslo"},"name":"get_weather","type":"tool_use"}]},{"role":"user","content":[{"content":"4 C","tool_use_id":"call_oslo","type":"tool_result"}]}],"tools":[{"name":"get_weather","description":"Current weather for a city.","input_schema":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]},"eager_input_streaming":true}],"max_tokens":4096,"stream":true}
+=== request tool_call, reply cut_off, streamed: client response
+200; Content-Type: text/event-stream; X-Wr-Origin: upstream
+event: response.created
+data: {"type":"response.created","sequence_number":0,"response":{"id":"msg_cut","object":"response","created_at":{now},"model":"claude-sonnet-4-5-20250929","status":"in_progress","output":[],"error":null,"incomplete_details":null,"instructions":null,"temperature":null,"top_p":null,"parallel_tool_calls":false,"tools":[],"metadata":{},"tool_choice":"auto"}}
+
+event: response.in_progress
+data: {"type":"response.in_progress","sequence_number":1,"response":{"id":"msg_cut","object":"response","created_at":{now},"model":"claude-sonnet-4-5-20250929","status":"in_progress","output":[],"error":null,"incomplete_details":null,"instructions":null,"temperature":null,"top_p":null,"parallel_tool_calls":false,"tools":[],"metadata":{},"tool_choice":"auto"}}
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","sequence_number":2,"output_index":0,"item":{"type":"message","id":"t_0","status":"in_progress","role":"assistant","content":null}}
+
+event: response.content_part.added
+data: {"type":"response.content_part.added","sequence_number":3,"item_id":"t_0","output_index":0,"content_index":0,"part":{"type":"output_text","text":"","annotations":[],"logprobs":[]}}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","sequence_number":4,"item_id":"t_0","output_index":0,"content_index":0,"delta":"The first three reasons are"}
+
+event: response.output_text.done
+data: {"type":"response.output_text.done","sequence_number":5,"item_id":"t_0","output_index":0,"content_index":0,"text":"The first three reasons are"}
+
+event: response.content_part.done
+data: {"type":"response.content_part.done","sequence_number":6,"item_id":"t_0","output_index":0,"content_index":0,"part":{"type":"output_text","text":"The first three reasons are","annotations":[],"logprobs":[]}}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","sequence_number":7,"output_index":0,"item":{"type":"message","id":"t_0","status":"completed","role":"assistant","content":[{"type":"output_text","text":"The first three reasons are","annotations":[],"logprobs":[]}]}}
+
+event: response.incomplete
+data: {"type":"response.incomplete","sequence_number":8,"response":{"id":"msg_cut","object":"response","created_at":{now},"model":"claude-sonnet-4-5-20250929","status":"incomplete","output":[{"type":"message","id":"t_0","status":"completed","role":"assistant","content":[{"type":"output_text","text":"The first three reasons are","annotations":[],"logprobs":[]}]}],"usage":{"input_tokens":20,"output_tokens":16,"total_tokens":36,"input_tokens_details":{"cached_tokens":0},"output_tokens_details":{"reasoning_tokens":0}},"error":null,"incomplete_details":{"reason":"max_output_tokens"},"instructions":null,"temperature":null,"top_p":null,"parallel_tool_calls":false,"tools":[],"metadata":{},"tool_choice":"auto"}}
+
+
+=== request tool_call, reply refusal, buffered: upstream body
+POST /v1/messages
+{"model":"claude-opus-5-5","system":"Be brief.","messages":[{"role":"user","content":"Weather in Oslo?"},{"role":"assistant","content":[{"id":"call_oslo","input":{"city":"Oslo"},"name":"get_weather","type":"tool_use"}]},{"role":"user","content":[{"content":"4 C","tool_use_id":"call_oslo","type":"tool_result"}]}],"tools":[{"name":"get_weather","description":"Current weather for a city.","input_schema":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}}],"max_tokens":4096}
+=== request tool_call, reply refusal, buffered: client response
+200; Content-Type: application/json; X-Wr-Origin: upstream
+{"id":"msg_refuse","object":"response","created_at":{now},"model":"claude-sonnet-4-5-20250929","status":"completed","output":[{"type":"message","id":"msg_0","status":"completed","role":"assistant","content":[{"type":"refusal","refusal":"I can't help with that."}]}],"usage":{"input_tokens":30,"output_tokens":7,"total_tokens":37,"input_tokens_details":{"cached_tokens":0},"output_tokens_details":{"reasoning_tokens":0}},"error":null,"incomplete_details":null,"instructions":"Be brief.","temperature":null,"top_p":null,"parallel_tool_calls":true,"tools":[{"type":"function","name":"get_weather","description":"Current weather for a city.","parameters":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]},"strict":false}],"metadata":{},"tool_choice":"auto"}
+=== request tool_call, reply refusal, streamed: upstream body
+POST /v1/messages
+{"model":"claude-opus-5-5","system":"Be brief.","messages":[{"role":"user","content":"Weather in Oslo?"},{"role":"assistant","content":[{"id":"call_oslo","input":{"city":"Oslo"},"name":"get_weather","type":"tool_use"}]},{"role":"user","content":[{"content":"4 C","tool_use_id":"call_oslo","type":"tool_result"}]}],"tools":[{"name":"get_weather","description":"Current weather for a city.","input_schema":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]},"eager_input_streaming":true}],"max_tokens":4096,"stream":true}
+=== request tool_call, reply refusal, streamed: client response
+200; Content-Type: text/event-stream; X-Wr-Origin: upstream
+event: response.created
+data: {"type":"response.created","sequence_number":0,"response":{"id":"msg_refuse","object":"response","created_at":{now},"model":"claude-sonnet-4-5-20250929","status":"in_progress","output":[],"error":null,"incomplete_details":null,"instructions":null,"temperature":null,"top_p":null,"parallel_tool_calls":false,"tools":[],"metadata":{},"tool_choice":"auto"}}
+
+event: response.in_progress
+data: {"type":"response.in_progress","sequence_number":1,"response":{"id":"msg_refuse","object":"response","created_at":{now},"model":"claude-sonnet-4-5-20250929","status":"in_progress","output":[],"error":null,"incomplete_details":null,"instructions":null,"temperature":null,"top_p":null,"parallel_tool_calls":false,"tools":[],"metadata":{},"tool_choice":"auto"}}
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","sequence_number":2,"output_index":0,"item":{"type":"message","id":"t_0","status":"in_progress","role":"assistant","content":null}}
+
+event: response.content_part.added
+data: {"type":"response.content_part.added","sequence_number":3,"item_id":"t_0","output_index":0,"content_index":0,"part":{"type":"output_text","text":"","annotations":[],"logprobs":[]}}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","sequence_number":4,"item_id":"t_0","output_index":0,"content_index":0,"delta":"I can't help with that."}
+
+event: response.output_text.done
+data: {"type":"response.output_text.done","sequence_number":5,"item_id":"t_0","output_index":0,"content_index":0,"text":"I can't help with that."}
+
+event: response.content_part.done
+data: {"type":"response.content_part.done","sequence_number":6,"item_id":"t_0","output_index":0,"content_index":0,"part":{"type":"output_text","text":"I can't help with that.","annotations":[],"logprobs":[]}}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","sequence_number":7,"output_index":0,"item":{"type":"message","id":"t_0","status":"completed","role":"assistant","content":[{"type":"output_text","text":"I can't help with that.","annotations":[],"logprobs":[]}]}}
+
+event: response.completed
+data: {"type":"response.completed","sequence_number":8,"response":{"id":"msg_refuse","object":"response","created_at":{now},"model":"claude-sonnet-4-5-20250929","status":"completed","output":[{"type":"message","id":"t_0","status":"completed","role":"assistant","content":[{"type":"refusal","refusal":"I can't help with that."}]}],"usage":{"input_tokens":30,"output_tokens":7,"total_tokens":37,"input_tokens_details":{"cached_tokens":0},"output_tokens_details":{"reasoning_tokens":0}},"error":null,"incomplete_details":null,"instructions":null,"temperature":null,"top_p":null,"parallel_tool_calls":false,"tools":[],"metadata":{},"tool_choice":"auto"}}
+
+
+=== request tool_call, reply reasoning, buffered: upstream body
+POST /v1/messages
+{"model":"claude-opus-5-5","system":"Be brief.","messages":[{"role":"user","content":"Weather in Oslo?"},{"role":"assistant","content":[{"id":"call_oslo","input":{"city":"Oslo"},"name":"get_weather","type":"tool_use"}]},{"role":"user","content":[{"content":"4 C","tool_use_id":"call_oslo","type":"tool_result"}]}],"tools":[{"name":"get_weather","description":"Current weather for a city.","input_schema":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}}],"max_tokens":4096}
+=== request tool_call, reply reasoning, buffered: client response
+200; Content-Type: application/json; X-Wr-Origin: upstream
+{"id":"msg_think1","object":"response","created_at":{now},"model":"claude-sonnet-4-5-20250929","status":"completed","output":[{"type":"reasoning","id":"rs_0","summary":[{"type":"summary_text","text":"The tool says 13 × 17, so 221 is composite."}],"content":[{"type":"reasoning_text","text":"The tool says 13 × 17, so 221 is composite."}],"status":"completed"},{"type":"message","id":"msg_1","status":"completed","role":"assistant","content":[{"type":"output_text","text":"No. 221 = 13 × 17.","annotations":[],"logprobs":[]}]}],"usage":{"input_tokens":512,"output_tokens":96,"total_tokens":608,"input_tokens_details":{"cached_tokens":0},"output_tokens_details":{"reasoning_tokens":0}},"error":null,"incomplete_details":null,"instructions":"Be brief.","temperature":null,"top_p":null,"parallel_tool_calls":true,"tools":[{"type":"function","name":"get_weather","description":"Current weather for a city.","parameters":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]},"strict":false}],"metadata":{},"tool_choice":"auto"}
+=== request tool_call, reply reasoning, streamed: upstream body
+POST /v1/messages
+{"model":"claude-opus-5-5","system":"Be brief.","messages":[{"role":"user","content":"Weather in Oslo?"},{"role":"assistant","content":[{"id":"call_oslo","input":{"city":"Oslo"},"name":"get_weather","type":"tool_use"}]},{"role":"user","content":[{"content":"4 C","tool_use_id":"call_oslo","type":"tool_result"}]}],"tools":[{"name":"get_weather","description":"Current weather for a city.","input_schema":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]},"eager_input_streaming":true}],"max_tokens":4096,"stream":true}
+=== request tool_call, reply reasoning, streamed: client response
+200; Content-Type: text/event-stream; X-Wr-Origin: upstream
+event: response.created
+data: {"type":"response.created","sequence_number":0,"response":{"id":"msg_think1","object":"response","created_at":{now},"model":"claude-sonnet-4-5-20250929","status":"in_progress","output":[],"error":null,"incomplete_details":null,"instructions":null,"temperature":null,"top_p":null,"parallel_tool_calls":false,"tools":[],"metadata":{},"tool_choice":"auto"}}
+
+event: response.in_progress
+data: {"type":"response.in_progress","sequence_number":1,"response":{"id":"msg_think1","object":"response","created_at":{now},"model":"claude-sonnet-4-5-20250929","status":"in_progress","output":[],"error":null,"incomplete_details":null,"instructions":null,"temperature":null,"top_p":null,"parallel_tool_calls":false,"tools":[],"metadata":{},"tool_choice":"auto"}}
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","sequence_number":2,"output_index":0,"item":{"type":"reasoning","id":"t_0","summary":[],"status":"in_progress"}}
+
+event: response.reasoning_text.delta
+data: {"type":"response.reasoning_text.delta","sequence_number":3,"item_id":"t_0","output_index":0,"content_index":0,"delta":"The tool says 13 × 17, "}
+
+event: response.reasoning_text.delta
+data: {"type":"response.reasoning_text.delta","sequence_number":4,"item_id":"t_0","output_index":0,"content_index":0,"delta":"so 221 is composite."}
+
+event: response.reasoning_text.done
+data: {"type":"response.reasoning_text.done","sequence_number":5,"item_id":"t_0","output_index":0,"content_index":0,"text":"The tool says 13 × 17, so 221 is composite."}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","sequence_number":6,"output_index":0,"item":{"type":"reasoning","id":"t_0","summary":[{"type":"summary_text","text":"The tool says 13 × 17, so 221 is composite."}],"content":[{"type":"reasoning_text","text":"The tool says 13 × 17, so 221 is composite."}],"status":"completed"}}
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","sequence_number":7,"output_index":1,"item":{"type":"message","id":"t_1","status":"in_progress","role":"assistant","content":null}}
+
+event: response.content_part.added
+data: {"type":"response.content_part.added","sequence_number":8,"item_id":"t_1","output_index":1,"content_index":0,"part":{"type":"output_text","text":"","annotations":[],"logprobs":[]}}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","sequence_number":9,"item_id":"t_1","output_index":1,"content_index":0,"delta":"No. 221 = 13 × 17."}
+
+event: response.output_text.done
+data: {"type":"response.output_text.done","sequence_number":10,"item_id":"t_1","output_index":1,"content_index":0,"text":"No. 221 = 13 × 17."}
+
+event: response.content_part.done
+data: {"type":"response.content_part.done","sequence_number":11,"item_id":"t_1","output_index":1,"content_index":0,"part":{"type":"output_text","text":"No. 221 = 13 × 17.","annotations":[],"logprobs":[]}}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","sequence_number":12,"output_index":1,"item":{"type":"message","id":"t_1","status":"completed","role":"assistant","content":[{"type":"output_text","text":"No. 221 = 13 × 17.","annotations":[],"logprobs":[]}]}}
+
+event: response.completed
+data: {"type":"response.completed","sequence_number":13,"response":{"id":"msg_think1","object":"response","created_at":{now},"model":"claude-sonnet-4-5-20250929","status":"completed","output":[{"type":"reasoning","id":"t_0","summary":[{"type":"summary_text","text":"The tool says 13 × 17, so 221 is composite."}],"content":[{"type":"reasoning_text","text":"The tool says 13 × 17, so 221 is composite."}],"status":"completed"},{"type":"message","id":"t_1","status":"completed","role":"assistant","content":[{"type":"output_text","text":"No. 221 = 13 × 17.","annotations":[],"logprobs":[]}]}],"usage":{"input_tokens":512,"output_tokens":96,"total_tokens":608,"input_tokens_details":{"cached_tokens":0},"output_tokens_details":{"reasoning_tokens":0}},"error":null,"incomplete_details":null,"instructions":null,"temperature":null,"top_p":null,"parallel_tool_calls":false,"tools":[],"metadata":{},"tool_choice":"auto"}}
+
+
+=== request parallel_tool_calls, reply text, buffered: upstream body
+POST /v1/messages
+{"model":"claude-opus-5-5","messages":[{"role":"user","content":"Weather in Oslo and Rome?"},{"role":"assistant","content":[{"id":"call_oslo","input":{"city":"Oslo"},"name":"get_weather","type":"tool_use"},{"id":"call_rome","input":{"city":"Rome"},"name":"get_weather","type":"tool_use"}]},{"role":"user","content":[{"content":"4 C","tool_use_id":"call_oslo","type":"tool_result"},{"content":"19 C","tool_use_id":"call_rome","type":"tool_result"}]},{"role":"user","content":"And tomorrow?"}],"tools":[{"name":"get_weather","description":"Current weather for a city.","input_schema":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}}],"max_tokens":4096}
+=== request parallel_tool_calls, reply text, buffered: client response
+200; Content-Type: application/json; X-Wr-Origin: upstream
+{"id":"msg_01XFDUDYJgAACzvnptvVoYEL","object":"response","created_at":{now},"model":"claude-sonnet-4-5-20250929","status":"completed","output":[{"type":"message","id":"msg_0","status":"completed","role":"assistant","content":[{"type":"output_text","text":"Hello.","annotations":[],"logprobs":[]}]}],"usage":{"input_tokens":12,"output_tokens":4,"total_tokens":16,"input_tokens_details":{"cached_tokens":0},"output_tokens_details":{"reasoning_tokens":0}},"service_tier":"standard","error":null,"incomplete_details":null,"instructions":null,"temperature":null,"top_p":null,"parallel_tool_calls":true,"tools":[{"type":"function","name":"get_weather","description":"Current weather for a city.","parameters":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]},"strict":false}],"metadata":{},"tool_choice":"auto"}
+=== request parallel_tool_calls, reply text, streamed: upstream body
+POST /v1/messages
+{"model":"claude-opus-5-5","messages":[{"role":"user","content":"Weather in Oslo and Rome?"},{"role":"assistant","content":[{"id":"call_oslo","input":{"city":"Oslo"},"name":"get_weather","type":"tool_use"},{"id":"call_rome","input":{"city":"Rome"},"name":"get_weather","type":"tool_use"}]},{"role":"user","content":[{"content":"4 C","tool_use_id":"call_oslo","type":"tool_result"},{"content":"19 C","tool_use_id":"call_rome","type":"tool_result"}]},{"role":"user","content":"And tomorrow?"}],"tools":[{"name":"get_weather","description":"Current weather for a city.","input_schema":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]},"eager_input_streaming":true}],"max_tokens":4096,"stream":true}
+=== request parallel_tool_calls, reply text, streamed: client response
+200; Content-Type: text/event-stream; X-Wr-Origin: upstream
+event: response.created
+data: {"type":"response.created","sequence_number":0,"response":{"id":"msg_01XFDUDYJgAACzvnptvVoYEL","object":"response","created_at":{now},"model":"claude-sonnet-4-5-20250929","status":"in_progress","output":[],"error":null,"incomplete_details":null,"instructions":null,"temperature":null,"top_p":null,"parallel_tool_calls":false,"tools":[],"metadata":{},"tool_choice":"auto"}}
+
+event: response.in_progress
+data: {"type":"response.in_progress","sequence_number":1,"response":{"id":"msg_01XFDUDYJgAACzvnptvVoYEL","object":"response","created_at":{now},"model":"claude-sonnet-4-5-20250929","status":"in_progress","output":[],"error":null,"incomplete_details":null,"instructions":null,"temperature":null,"top_p":null,"parallel_tool_calls":false,"tools":[],"metadata":{},"tool_choice":"auto"}}
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","sequence_number":2,"output_index":0,"item":{"type":"message","id":"t_0","status":"in_progress","role":"assistant","content":null}}
+
+event: response.content_part.added
+data: {"type":"response.content_part.added","sequence_number":3,"item_id":"t_0","output_index":0,"content_index":0,"part":{"type":"output_text","text":"","annotations":[],"logprobs":[]}}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","sequence_number":4,"item_id":"t_0","output_index":0,"content_index":0,"delta":"Hel"}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","sequence_number":5,"item_id":"t_0","output_index":0,"content_index":0,"delta":"lo."}
+
+event: response.output_text.done
+data: {"type":"response.output_text.done","sequence_number":6,"item_id":"t_0","output_index":0,"content_index":0,"text":"Hello."}
+
+event: response.content_part.done
+data: {"type":"response.content_part.done","sequence_number":7,"item_id":"t_0","output_index":0,"content_index":0,"part":{"type":"output_text","text":"Hello.","annotations":[],"logprobs":[]}}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","sequence_number":8,"output_index":0,"item":{"type":"message","id":"t_0","status":"completed","role":"assistant","content":[{"type":"output_text","text":"Hello.","annotations":[],"logprobs":[]}]}}
+
+event: response.completed
+data: {"type":"response.completed","sequence_number":9,"response":{"id":"msg_01XFDUDYJgAACzvnptvVoYEL","object":"response","created_at":{now},"model":"claude-sonnet-4-5-20250929","status":"completed","output":[{"type":"message","id":"t_0","status":"completed","role":"assistant","content":[{"type":"output_text","text":"Hello.","annotations":[],"logprobs":[]}]}],"usage":{"input_tokens":12,"output_tokens":4,"total_tokens":16,"input_tokens_details":{"cached_tokens":0},"output_tokens_details":{"reasoning_tokens":0}},"service_tier":"standard","error":null,"incomplete_details":null,"instructions":null,"temperature":null,"top_p":null,"parallel_tool_calls":false,"tools":[],"metadata":{},"tool_choice":"auto"}}
+
+
+=== request tool_result_with_image, reply text, buffered: upstream body
+POST /v1/messages
+{"model":"claude-opus-5-5","messages":[{"role":"user","content":"Show Oslo."},{"role":"assistant","content":[{"id":"call_oslo","input":{"city":"Oslo"},"name":"get_weather","type":"tool_use"}]},{"role":"user","content":[{"content":[{"text":"The webcam:","type":"text"},{"source":{"data":"iVBORw0KGgo=","media_type":"image/png","type":"base64"},"type":"image"}],"tool_use_id":"call_oslo","type":"tool_result"}]}],"tools":[{"name":"get_weather","description":"Current weather for a city.","input_schema":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}}],"max_tokens":4096}
+=== request tool_result_with_image, reply text, buffered: client response
+200; Content-Type: application/json; X-Wr-Origin: upstream
+{"id":"msg_01XFDUDYJgAACzvnptvVoYEL","object":"response","created_at":{now},"model":"claude-sonnet-4-5-20250929","status":"completed","output":[{"type":"message","id":"msg_0","status":"completed","role":"assistant","content":[{"type":"output_text","text":"Hello.","annotations":[],"logprobs":[]}]}],"usage":{"input_tokens":12,"output_tokens":4,"total_tokens":16,"input_tokens_details":{"cached_tokens":0},"output_tokens_details":{"reasoning_tokens":0}},"service_tier":"standard","error":null,"incomplete_details":null,"instructions":null,"temperature":null,"top_p":null,"parallel_tool_calls":true,"tools":[{"type":"function","name":"get_weather","description":"Current weather for a city.","parameters":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]},"strict":false}],"metadata":{},"tool_choice":"auto"}
+=== request tool_result_with_image, reply text, streamed: upstream body
+POST /v1/messages
+{"model":"claude-opus-5-5","messages":[{"role":"user","content":"Show Oslo."},{"role":"assistant","content":[{"id":"call_oslo","input":{"city":"Oslo"},"name":"get_weather","type":"tool_use"}]},{"role":"user","content":[{"content":[{"text":"The webcam:","type":"text"},{"source":{"data":"iVBORw0KGgo=","media_type":"image/png","type":"base64"},"type":"image"}],"tool_use_id":"call_oslo","type":"tool_result"}]}],"tools":[{"name":"get_weather","description":"Current weather for a city.","input_schema":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]},"eager_input_streaming":true}],"max_tokens":4096,"stream":true}
+=== request tool_result_with_image, reply text, streamed: client response
+200; Content-Type: text/event-stream; X-Wr-Origin: upstream
+event: response.created
+data: {"type":"response.created","sequence_number":0,"response":{"id":"msg_01XFDUDYJgAACzvnptvVoYEL","object":"response","created_at":{now},"model":"claude-sonnet-4-5-20250929","status":"in_progress","output":[],"error":null,"incomplete_details":null,"instructions":null,"temperature":null,"top_p":null,"parallel_tool_calls":false,"tools":[],"metadata":{},"tool_choice":"auto"}}
+
+event: response.in_progress
+data: {"type":"response.in_progress","sequence_number":1,"response":{"id":"msg_01XFDUDYJgAACzvnptvVoYEL","object":"response","created_at":{now},"model":"claude-sonnet-4-5-20250929","status":"in_progress","output":[],"error":null,"incomplete_details":null,"instructions":null,"temperature":null,"top_p":null,"parallel_tool_calls":false,"tools":[],"metadata":{},"tool_choice":"auto"}}
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","sequence_number":2,"output_index":0,"item":{"type":"message","id":"t_0","status":"in_progress","role":"assistant","content":null}}
+
+event: response.content_part.added
+data: {"type":"response.content_part.added","sequence_number":3,"item_id":"t_0","output_index":0,"content_index":0,"part":{"type":"output_text","text":"","annotations":[],"logprobs":[]}}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","sequence_number":4,"item_id":"t_0","output_index":0,"content_index":0,"delta":"Hel"}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","sequence_number":5,"item_id":"t_0","output_index":0,"content_index":0,"delta":"lo."}
+
+event: response.output_text.done
+data: {"type":"response.output_text.done","sequence_number":6,"item_id":"t_0","output_index":0,"content_index":0,"text":"Hello."}
+
+event: response.content_part.done
+data: {"type":"response.content_part.done","sequence_number":7,"item_id":"t_0","output_index":0,"content_index":0,"part":{"type":"output_text","text":"Hello.","annotations":[],"logprobs":[]}}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","sequence_number":8,"output_index":0,"item":{"type":"message","id":"t_0","status":"completed","role":"assistant","content":[{"type":"output_text","text":"Hello.","annotations":[],"logprobs":[]}]}}
+
+event: response.completed
+data: {"type":"response.completed","sequence_number":9,"response":{"id":"msg_01XFDUDYJgAACzvnptvVoYEL","object":"response","created_at":{now},"model":"claude-sonnet-4-5-20250929","status":"completed","output":[{"type":"message","id":"t_0","status":"completed","role":"assistant","content":[{"type":"output_text","text":"Hello.","annotations":[],"logprobs":[]}]}],"usage":{"input_tokens":12,"output_tokens":4,"total_tokens":16,"input_tokens_details":{"cached_tokens":0},"output_tokens_details":{"reasoning_tokens":0}},"service_tier":"standard","error":null,"incomplete_details":null,"instructions":null,"temperature":null,"top_p":null,"parallel_tool_calls":false,"tools":[],"metadata":{},"tool_choice":"auto"}}
+
+
+=== request reasoning_before_call, reply text, buffered: upstream body
+POST /v1/messages
+{"model":"claude-opus-5-5","messages":[{"role":"user","content":"Weather in Oslo?"},{"role":"assistant","content":[{"id":"call_oslo","input":{"city":"Oslo"},"name":"get_weather","type":"tool_use"}]},{"role":"user","content":[{"content":"4 C","tool_use_id":"call_oslo","type":"tool_result"}]}],"tools":[{"name":"get_weather","description":"Current weather for a city.","input_schema":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}}],"max_tokens":4096}
+=== request reasoning_before_call, reply text, buffered: client response
+200; Content-Type: application/json; X-Wr-Origin: upstream
+{"id":"msg_01XFDUDYJgAACzvnptvVoYEL","object":"response","created_at":{now},"model":"claude-sonnet-4-5-20250929","status":"completed","output":[{"type":"message","id":"msg_0","status":"completed","role":"assistant","content":[{"type":"output_text","text":"Hello.","annotations":[],"logprobs":[]}]}],"usage":{"input_tokens":12,"output_tokens":4,"total_tokens":16,"input_tokens_details":{"cached_tokens":0},"output_tokens_details":{"reasoning_tokens":0}},"service_tier":"standard","error":null,"incomplete_details":null,"instructions":null,"temperature":null,"top_p":null,"parallel_tool_calls":true,"tools":[{"type":"function","name":"get_weather","description":"Current weather for a city.","parameters":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]},"strict":false}],"metadata":{},"tool_choice":"auto"}
+=== request reasoning_before_call, reply text, streamed: upstream body
+POST /v1/messages
+{"model":"claude-opus-5-5","messages":[{"role":"user","content":"Weather in Oslo?"},{"role":"assistant","content":[{"id":"call_oslo","input":{"city":"Oslo"},"name":"get_weather","type":"tool_use"}]},{"role":"user","content":[{"content":"4 C","tool_use_id":"call_oslo","type":"tool_result"}]}],"tools":[{"name":"get_weather","description":"Current weather for a city.","input_schema":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]},"eager_input_streaming":true}],"max_tokens":4096,"stream":true}
+=== request reasoning_before_call, reply text, streamed: client response
+200; Content-Type: text/event-stream; X-Wr-Origin: upstream
+event: response.created
+data: {"type":"response.created","sequence_number":0,"response":{"id":"msg_01XFDUDYJgAACzvnptvVoYEL","object":"response","created_at":{now},"model":"claude-sonnet-4-5-20250929","status":"in_progress","output":[],"error":null,"incomplete_details":null,"instructions":null,"temperature":null,"top_p":null,"parallel_tool_calls":false,"tools":[],"metadata":{},"tool_choice":"auto"}}
+
+event: response.in_progress
+data: {"type":"response.in_progress","sequence_number":1,"response":{"id":"msg_01XFDUDYJgAACzvnptvVoYEL","object":"response","created_at":{now},"model":"claude-sonnet-4-5-20250929","status":"in_progress","output":[],"error":null,"incomplete_details":null,"instructions":null,"temperature":null,"top_p":null,"parallel_tool_calls":false,"tools":[],"metadata":{},"tool_choice":"auto"}}
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","sequence_number":2,"output_index":0,"item":{"type":"message","id":"t_0","status":"in_progress","role":"assistant","content":null}}
+
+event: response.content_part.added
+data: {"type":"response.content_part.added","sequence_number":3,"item_id":"t_0","output_index":0,"content_index":0,"part":{"type":"output_text","text":"","annotations":[],"logprobs":[]}}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","sequence_number":4,"item_id":"t_0","output_index":0,"content_index":0,"delta":"Hel"}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","sequence_number":5,"item_id":"t_0","output_index":0,"content_index":0,"delta":"lo."}
+
+event: response.output_text.done
+data: {"type":"response.output_text.done","sequence_number":6,"item_id":"t_0","output_index":0,"content_index":0,"text":"Hello."}
+
+event: response.content_part.done
+data: {"type":"response.content_part.done","sequence_number":7,"item_id":"t_0","output_index":0,"content_index":0,"part":{"type":"output_text","text":"Hello.","annotations":[],"logprobs":[]}}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","sequence_number":8,"output_index":0,"item":{"type":"message","id":"t_0","status":"completed","role":"assistant","content":[{"type":"output_text","text":"Hello.","annotations":[],"logprobs":[]}]}}
+
+event: response.completed
+data: {"type":"response.completed","sequence_number":9,"response":{"id":"msg_01XFDUDYJgAACzvnptvVoYEL","object":"response","created_at":{now},"model":"claude-sonnet-4-5-20250929","status":"completed","output":[{"type":"message","id":"t_0","status":"completed","role":"assistant","content":[{"type":"output_text","text":"Hello.","annotations":[],"logprobs":[]}]}],"usage":{"input_tokens":12,"output_tokens":4,"total_tokens":16,"input_tokens_details":{"cached_tokens":0},"output_tokens_details":{"reasoning_tokens":0}},"service_tier":"standard","error":null,"incomplete_details":null,"instructions":null,"temperature":null,"top_p":null,"parallel_tool_calls":false,"tools":[],"metadata":{},"tool_choice":"auto"}}
+
+
+=== request call_ids_made_by_relay, reply text, buffered: upstream body
+POST /v1/messages
+{"model":"claude-opus-5-5","messages":[{"role":"user","content":"Weather in Oslo and Rome?"},{"role":"assistant","content":[{"id":"get_weather__relay_call_0","input":{"city":"Oslo"},"name":"get_weather","type":"tool_use"},{"id":"get_weather__relay_call_1","input":{"city":"Rome"},"name":"get_weather","type":"tool_use"}]},{"role":"user","content":[{"content":"4 C","tool_use_id":"get_weather__relay_call_0","type":"tool_result"},{"content":"19 C","tool_use_id":"get_weather__relay_call_1","type":"tool_result"}]}],"tools":[{"name":"get_weather","description":"Current weather for a city.","input_schema":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}}],"max_tokens":4096}
+=== request call_ids_made_by_relay, reply text, buffered: client response
+200; Content-Type: application/json; X-Wr-Origin: upstream
+{"id":"msg_01XFDUDYJgAACzvnptvVoYEL","object":"response","created_at":{now},"model":"claude-sonnet-4-5-20250929","status":"completed","output":[{"type":"message","id":"msg_0","status":"completed","role":"assistant","content":[{"type":"output_text","text":"Hello.","annotations":[],"logprobs":[]}]}],"usage":{"input_tokens":12,"output_tokens":4,"total_tokens":16,"input_tokens_details":{"cached_tokens":0},"output_tokens_details":{"reasoning_tokens":0}},"service_tier":"standard","error":null,"incomplete_details":null,"instructions":null,"temperature":null,"top_p":null,"parallel_tool_calls":true,"tools":[{"type":"function","name":"get_weather","description":"Current weather for a city.","parameters":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]},"strict":false}],"metadata":{},"tool_choice":"auto"}
+=== request call_ids_made_by_relay, reply text, streamed: upstream body
+POST /v1/messages
+{"model":"claude-opus-5-5","messages":[{"role":"user","content":"Weather in Oslo and Rome?"},{"role":"assistant","content":[{"id":"get_weather__relay_call_0","input":{"city":"Oslo"},"name":"get_weather","type":"tool_use"},{"id":"get_weather__relay_call_1","input":{"city":"Rome"},"name":"get_weather","type":"tool_use"}]},{"role":"user","content":[{"content":"4 C","tool_use_id":"get_weather__relay_call_0","type":"tool_result"},{"content":"19 C","tool_use_id":"get_weather__relay_call_1","type":"tool_result"}]}],"tools":[{"name":"get_weather","description":"Current weather for a city.","input_schema":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]},"eager_input_streaming":true}],"max_tokens":4096,"stream":true}
+=== request call_ids_made_by_relay, reply text, streamed: client response
+200; Content-Type: text/event-stream; X-Wr-Origin: upstream
+event: response.created
+data: {"type":"response.created","sequence_number":0,"response":{"id":"msg_01XFDUDYJgAACzvnptvVoYEL","object":"response","created_at":{now},"model":"claude-sonnet-4-5-20250929","status":"in_progress","output":[],"error":null,"incomplete_details":null,"instructions":null,"temperature":null,"top_p":null,"parallel_tool_calls":false,"tools":[],"metadata":{},"tool_choice":"auto"}}
+
+event: response.in_progress
+data: {"type":"response.in_progress","sequence_number":1,"response":{"id":"msg_01XFDUDYJgAACzvnptvVoYEL","object":"response","created_at":{now},"model":"claude-sonnet-4-5-20250929","status":"in_progress","output":[],"error":null,"incomplete_details":null,"instructions":null,"temperature":null,"top_p":null,"parallel_tool_calls":false,"tools":[],"metadata":{},"tool_choice":"auto"}}
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","sequence_number":2,"output_index":0,"item":{"type":"message","id":"t_0","status":"in_progress","role":"assistant","content":null}}
+
+event: response.content_part.added
+data: {"type":"response.content_part.added","sequence_number":3,"item_id":"t_0","output_index":0,"content_index":0,"part":{"type":"output_text","text":"","annotations":[],"logprobs":[]}}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","sequence_number":4,"item_id":"t_0","output_index":0,"content_index":0,"delta":"Hel"}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","sequence_number":5,"item_id":"t_0","output_index":0,"content_index":0,"delta":"lo."}
+
+event: response.output_text.done
+data: {"type":"response.output_text.done","sequence_number":6,"item_id":"t_0","output_index":0,"content_index":0,"text":"Hello."}
+
+event: response.content_part.done
+data: {"type":"response.content_part.done","sequence_number":7,"item_id":"t_0","output_index":0,"content_index":0,"part":{"type":"output_text","text":"Hello.","annotations":[],"logprobs":[]}}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","sequence_number":8,"output_index":0,"item":{"type":"message","id":"t_0","status":"completed","role":"assistant","content":[{"type":"output_text","text":"Hello.","annotations":[],"logprobs":[]}]}}
+
+event: response.completed
+data: {"type":"response.completed","sequence_number":9,"response":{"id":"msg_01XFDUDYJgAACzvnptvVoYEL","object":"response","created_at":{now},"model":"claude-sonnet-4-5-20250929","status":"completed","output":[{"type":"message","id":"t_0","status":"completed","role":"assistant","content":[{"type":"output_text","text":"Hello.","annotations":[],"logprobs":[]}]}],"usage":{"input_tokens":12,"output_tokens":4,"total_tokens":16,"input_tokens_details":{"cached_tokens":0},"output_tokens_details":{"reasoning_tokens":0}},"service_tier":"standard","error":null,"incomplete_details":null,"instructions":null,"temperature":null,"top_p":null,"parallel_tool_calls":false,"tools":[],"metadata":{},"tool_choice":"auto"}}
+
+
