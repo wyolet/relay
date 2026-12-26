@@ -119,11 +119,11 @@ ORDER BY (ts, model_id, policy_id)`
 
 	var indexes uint64
 	if err := conn.QueryRow(ctx,
-		"SELECT count() FROM system.data_skipping_indices WHERE database = ? AND table = ? AND name = 'idx_lane_account_id' AND type = 'bloom_filter'", db, chTable).Scan(&indexes); err != nil {
+		"SELECT count() FROM system.data_skipping_indices WHERE database = ? AND table = ? AND name IN ('idx_lane_account_id', 'idx_response_id') AND type = 'bloom_filter'", db, chTable).Scan(&indexes); err != nil {
 		t.Fatalf("describe indexes: %v", err)
 	}
-	if indexes != 1 {
-		t.Fatal("idx_lane_account_id missing after ensureSchema")
+	if indexes != 2 {
+		t.Fatal("idx_lane_account_id or idx_response_id missing after ensureSchema")
 	}
 }
 

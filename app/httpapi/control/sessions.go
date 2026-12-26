@@ -190,7 +190,7 @@ func registerSessions(api huma.API, d Deps, protect huma.Middlewares) {
 			"worked out from the records. Requests " +
 			"that only count tokens and requests that never reached an upstream are " +
 			"not in the numbers. turns holds a page of the session's requests, the " +
-			"oldest first by start time, each with the messages the client sent and " +
+			"oldest first by start time, each with the messages that are new in it and " +
 			"the answer when request capture stored them and the caller may read " +
 			"them in /logs/{request_id}, or with the reason why not; the numbers " +
 			"cover every page. 404 when no record of the session is left or the " +
@@ -234,7 +234,7 @@ func registerSessions(api huma.API, d Deps, protect huma.Middlewares) {
 			return nil, err
 		}
 		out := &sessionGetOutput{Body: sessionWithTurns{SessionFields: SessionFields(*s)}}
-		if out.Body.Turns, err = readTurns(ctx, d, logs, events); err != nil {
+		if out.Body.Turns, err = readTurns(ctx, d, logs, turnPage{accountID: in.AccountID, sessionID: in.SessionID, query: page, events: events}); err != nil {
 			return nil, huma.Error500InternalServerError(err.Error())
 		}
 		if more {

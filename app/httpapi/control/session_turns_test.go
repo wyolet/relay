@@ -136,6 +136,7 @@ const (
 	canonicalAnswer  = `{"id":"g1","model":"m","status":"completed","output":[{"type":"message","id":"m1","status":"completed","role":"assistant","content":[{"type":"output_text","text":"hello"}]}]}`
 	hiMessages       = `[{"type":"message","role":"user","content":"hi"}]`
 	chatMessages     = `[{"role":"system","content":"be brief"},{"role":"user","content":"hi"}]`
+	chatUserMessages = `[{"role":"user","content":"hi"}]`
 	chatStream       = "data: {\"id\":\"c1\",\"object\":\"chat.completion.chunk\",\"model\":\"m\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"hel\"},\"finish_reason\":null}]}\n\n" +
 		"data: {\"id\":\"c1\",\"object\":\"chat.completion.chunk\",\"model\":\"m\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"lo\"},\"finish_reason\":\"stop\"}]}\n\n" +
 		"data: [DONE]\n\n"
@@ -158,10 +159,10 @@ func TestSessionTurns_Content(t *testing.T) {
 			content: "available", messages: `["hi"]`, text: "hello"},
 		{name: "chat, streamed", edit: func(ev *usagelog.Event) { ev.RequestShape = "openai" },
 			stored:  &payload.BatchResult{Record: payload.Record{RequestBody: []byte(`{"messages":` + chatMessages + `,"stream":true}`), ResponseBody: []byte(chatStream)}},
-			content: "available", messages: chatMessages, text: "hello"},
+			content: "available", messages: chatUserMessages, text: "hello"},
 		{name: "chat, streamed and compressed", edit: func(ev *usagelog.Event) { ev.RequestShape = "openai" },
 			stored:  &payload.BatchResult{Record: payload.Record{RequestBody: []byte(`{"messages":` + chatMessages + `}`), ResponseBody: gzipBytes(t, chatStream)}},
-			content: "available", messages: chatMessages, text: "hello"},
+			content: "available", messages: chatUserMessages, text: "hello"},
 		{name: "responses", edit: func(ev *usagelog.Event) { ev.RequestShape = "openai_responses" },
 			stored: &payload.BatchResult{Record: payload.Record{RequestBody: []byte(`{"input":[{"role":"user","content":"hi"}]}`),
 				ResponseBody: []byte(`{"id":"r1","object":"response","status":"completed","model":"m","output":[{"type":"message","id":"m1","role":"assistant","status":"completed","content":[{"type":"output_text","text":"hello","annotations":[]}]}]}`)}},
@@ -169,7 +170,7 @@ func TestSessionTurns_Content(t *testing.T) {
 		{name: "answered in another shape", edit: func(ev *usagelog.Event) {
 			ev.RequestShape, ev.Extras = "openai", map[string]string{"response_shape": "anthropic"}
 		}, stored: &payload.BatchResult{Record: payload.Record{RequestBody: []byte(`{"messages":` + chatMessages + `}`), ResponseBody: []byte(anthropicAnswer)}},
-			content: "available", messages: chatMessages, text: "hello"},
+			content: "available", messages: chatUserMessages, text: "hello"},
 		{name: "failed", edit: func(ev *usagelog.Event) { ev.Status, ev.ErrorKind = 502, "upstream_error" },
 			stored:  &payload.BatchResult{Record: payload.Record{RequestBody: []byte(canonicalRequest), ResponseBody: []byte(`{"error":{"message":"overloaded"}}`)}},
 			content: "available", messages: hiMessages},
@@ -177,7 +178,7 @@ func TestSessionTurns_Content(t *testing.T) {
 			content: "available", messages: hiMessages, incomplete: true},
 		{name: "a stream that broke off", edit: func(ev *usagelog.Event) { ev.RequestShape = "openai" },
 			stored:  &payload.BatchResult{Record: payload.Record{RequestBody: []byte(`{"messages":` + chatMessages + `}`), ResponseBody: []byte(chatStream[:bytes.Index([]byte(chatStream), []byte("\n\n"))+2])}},
-			content: "available", messages: chatMessages, text: "hel", incomplete: true},
+			content: "available", messages: chatUserMessages, text: "hel", incomplete: true},
 		{name: "a request without messages", stored: &payload.BatchResult{Record: payload.Record{RequestBody: []byte(`{"model":"m"}`), ResponseBody: []byte(canonicalAnswer)}},
 			content: "available", messages: `[]`, text: "hello"},
 
@@ -266,7 +267,7 @@ func TestSessionTurns_OrderedByStartAlone(t *testing.T) {
 		}),
 	}}
 	store := storedBatch(
-		payload.Record{RequestID: "z-first", RequestBody: []byte(`{"input":["a","b","c"]}`)},
+		payload.Record{RequestID: "z-first", RequestBody: []byte(`{"input":["a","b","c"]}`), ResponseBody: []byte(canonicalAnswer)},
 		payload.Record{RequestID: "a-third", RequestBody: []byte(`{"input":["a"]}`)},
 	)
 	h := turnsAPI(t, Deps{Authz: testRBAC(), UsageReader: reader, PayloadReader: store}, scopeActors)
@@ -274,8 +275,8 @@ func TestSessionTurns_OrderedByStartAlone(t *testing.T) {
 	if diff := cmp.Diff([]string{"z-first", "m-second", "a-third", "failed", "refused"}, got.ids()); diff != "" {
 		t.Fatalf("turns (-want +got):\n%s", diff)
 	}
-	if third := got.turns[2]; *third.Seq != 3 || third.LastMessageID != "msg_unknown" || len(third.Messages) != 1 {
-		t.Errorf("third turn = %+v, want seq 3, the last_message_id as sent and its shorter history", third)
+	if third := got.turns[2]; *third.Seq != 3 || third.LastMessageID != "msg_unknown" || third.Content != "available" || third.BaseRequestID != "z-first" || len(third.Messages) != 0 {
+		t.Errorf("third turn = %+v, want seq 3, the last_message_id as sent and nothing new in its shorter history", third)
 	}
 }
 
@@ -300,8 +301,9 @@ func TestSessionTurns_Pages(t *testing.T) {
 			for cursor := ""; ; {
 				store.asked = nil
 				page := readSessionTurns(t, h, "root", query+cursor)
-				if !slices.Equal(store.asked, page.ids()) {
-					t.Errorf("bodies read: %v, want those of the page %v", store.asked, page.ids())
+				read := want[max(0, len(got)-20) : len(got)+len(page.turns)]
+				if !slices.Equal(store.asked, read) {
+					t.Errorf("bodies read: %v, want those of the page and of the 20 turns before it %v", store.asked, read)
 				}
 				if page.Requests != 130 {
 					t.Errorf("requests = %d, want all 130 on every page", page.Requests)
@@ -351,8 +353,13 @@ func TestSessionTurns_StoreFailure(t *testing.T) {
 	}
 }
 
-// One session with requests in two projects: each reader gets the turns, the numbers and the messages of the records they may read, and nothing of another one.
-func TestSessionTurns_ReaderOfSomeRecords(t *testing.T) {
+func catalogRBAC(cat *appcatalog.Catalog) authz.RBAC {
+	return authz.RBAC{Snap: func() authz.Snapshot { return cat.Current() }}
+}
+
+// projectReaders is a catalog with projects p-1 and p-2 and the actors that read them: "one" the usage and logs of p-1, "numbers" the usage of p-1, "mixed" the usage of both and the logs of p-1, "member" neither.
+func projectReaders(t *testing.T) (*appcatalog.Catalog, map[string]*actor.Actor) {
+	t.Helper()
 	readable := func(name string, kinds ...string) *role.Role {
 		return &role.Role{Meta: meta.Metadata{ID: name, Name: name, Owner: meta.Global}, Spec: role.Spec{Enabled: new(true), Rules: []role.Rule{{Kinds: kinds, Verbs: []string{"read", "list", "get"}}}}}
 	}
@@ -382,7 +389,12 @@ func TestSessionTurns_ReaderOfSomeRecords(t *testing.T) {
 	for _, who := range []string{"one", "numbers", "mixed", "member"} {
 		actors[who] = &actor.Actor{UserID: "u-" + who, Subjects: appcatalog.UserSubjects("u-"+who, nil, nil)}
 	}
+	return cat, actors
+}
 
+// One session with requests in two projects: each reader gets the turns, the numbers and the messages of the records they may read, and nothing of another one.
+func TestSessionTurns_ReaderOfSomeRecords(t *testing.T) {
+	cat, actors := projectReaders(t)
 	of := func(projectID, principalID string) func(*usagelog.Event) {
 		return func(ev *usagelog.Event) { ev.ProjectID, ev.PrincipalID = projectID, principalID }
 	}
@@ -399,7 +411,7 @@ func TestSessionTurns_ReaderOfSomeRecords(t *testing.T) {
 	for _, ev := range reader.events {
 		store.stored[ev.RequestID] = payload.BatchResult{Record: payload.Record{RequestID: ev.RequestID, ProjectID: ev.ProjectID, PrincipalID: ev.PrincipalID, RequestBody: []byte(`{"input":"asked by ` + ev.RequestID + `"}`)}}
 	}
-	h := turnsAPI(t, Deps{Authz: authz.RBAC{Snap: func() authz.Snapshot { return cat.Current() }}, Catalog: cat, UsageReader: reader, PayloadReader: store}, actors)
+	h := turnsAPI(t, Deps{Authz: catalogRBAC(cat), Catalog: cat, UsageReader: reader, PayloadReader: store}, actors)
 
 	for who, want := range map[string]map[string]string{
 		"root":    {"first-of-1": "available", "first-of-2": "available", "second-of-1": "available", "second-of-2": "available"},

@@ -6,13 +6,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"time"
 
 	"github.com/wyolet/relay/app/adapter"
 	"github.com/wyolet/relay/app/payloadlog"
 	"github.com/wyolet/relay/app/usagelog"
-	"github.com/wyolet/relay/pkg/adapters"
-	v1 "github.com/wyolet/relay/sdk/v1"
+	"github.com/wyolet/relay/pkg/usage"
 )
 
 // Values of sessionTurn.Content.
@@ -34,9 +35,10 @@ type sessionTurn struct {
 	ResponseID      string            `json:"response_id,omitempty"      doc:"Id of the response the caller received."`
 	LastMessageID   string            `json:"last_message_id,omitempty"  doc:"Id of the response the caller said this request continues from. It need not be in the session."`
 	Seq             *int64            `json:"seq,omitempty"              doc:"The caller's own number for the request. It does not order the turns."`
-	Content         string            `json:"content"                    enum:"available,not_captured,truncated,unreadable,no_access,unsupported" doc:"Whether messages holds the request's messages, or why it does not: not_captured (no body is stored: capture was off, or the body was dropped, erased or has expired), truncated (the stored request is incomplete), unreadable (a body is stored but cannot be read back or understood), no_access (the caller may read the session's usage but not its logs), unsupported (the payload-logging backend cannot return messages; ClickHouse can)."`
+	BaseRequestID   string            `json:"base_request_id,omitempty"  doc:"Request id of the earlier turn messages leaves out the common beginning with: the one that received the response last_message_id names, in any session of the account, when the caller may read it and its messages were captured, else the one of the 20 turns before it with the longest common beginning. Absent when there is none and messages holds the whole list."`
+	Content         string            `json:"content"                    enum:"available,not_captured,truncated,unreadable,no_access,unsupported" doc:"Whether the request's messages could be read, or why not: not_captured (no body is stored: capture was off, or the body was dropped, erased or has expired), truncated (the stored request is incomplete), unreadable (a body is stored but cannot be read back or understood), no_access (the caller may read the session's usage but not its logs), unsupported (the payload-logging backend cannot return messages; ClickHouse can)."`
 	Shape           string            `json:"shape,omitempty"            doc:"Wire shape of messages: the one the client sent, such as canonical, openai, openai_responses or anthropic."`
-	Messages        []json.RawMessage `json:"messages,omitzero"          doc:"The request's message list as the client sent it; an input sent as one string is one entry. Present when content is available."`
+	Messages        []json.RawMessage `json:"messages,omitzero"          doc:"The messages that are new in this turn, as the client sent them: those after the beginning the request's list has in common with that of base_request_id, without the reply of that turn the client sent back. The system prompt is left out, also where it is a system or developer message at the head of the list. An input sent as one string is one entry. Present when content is available."`
 	Reply           []json.RawMessage `json:"reply,omitzero"             doc:"The answer as canonical items, also when it was streamed; empty when the request got none. Present when content is available, and beside another content when the stored answer could be read."`
 	ReplyIncomplete bool              `json:"reply_incomplete,omitempty" doc:"The stored answer is not whole: it was cut at the capture size cap, broke off, or a part of it cannot be read. reply holds what could be read."`
 }
@@ -55,37 +57,107 @@ func turnOf(ev usagelog.Event) sessionTurn {
 	}
 }
 
-// readTurns returns the turns of events with the messages logs lets the caller read. It reads the bodies of these events alone.
-func readTurns(ctx context.Context, d Deps, logs readScope, events []usagelog.Event) ([]sessionTurn, error) {
-	turns := make([]sessionTurn, len(events))
-	var readable []string
-	for i, ev := range events {
-		turns[i] = turnOf(ev)
-		if logs.allows(ev) {
-			readable = append(readable, ev.RequestID)
-		} else {
-			turns[i].Content = contentNoAccess
+// baseWindow is how many turns before a turn are looked through for its base.
+const baseWindow = 20
+
+// turnPage is a page of one session's turns and the query that found it, which holds the reader's usage scope.
+type turnPage struct {
+	accountID, sessionID string
+	query                usagelog.EventQuery
+	events               []usagelog.Event
+}
+
+// readTurns returns the turns of a page with the messages logs lets the caller read. It reads the bodies of the page, of the baseWindow turns before it and of one turn for each last_message_id on it.
+func readTurns(ctx context.Context, d Deps, logs readScope, page turnPage) ([]sessionTurn, error) {
+	turns := make([]sessionTurn, len(page.events))
+	if len(turns) == 0 {
+		return turns, nil
+	}
+	var earlier []usagelog.Event
+	if !page.query.CursorTS.IsZero() {
+		var err error
+		if earlier, err = usage.ReadTurnsBefore(ctx, d.UsageReader, page.accountID, page.sessionID, page.query, page.events[0], baseWindow); err != nil {
+			return nil, err
 		}
 	}
-	stored, err := storedBodies(ctx, d.PayloadReader, readable)
+	named, err := namedTurns(ctx, d.UsageReader, logs, page)
+	if err != nil {
+		return nil, err
+	}
+
+	inOrder := slices.Concat(earlier, page.events)
+	bodies := map[string]usagelog.Event{}
+	for _, ev := range slices.Concat(inOrder, slices.Collect(maps.Values(named))) {
+		if logs.allows(ev) {
+			bodies[ev.RequestID] = ev
+		}
+	}
+	stored, err := storedBodies(ctx, d.PayloadReader, slices.Sorted(maps.Keys(bodies)))
 	unsupported := errors.Is(err, payloadlog.ErrBatchUnsupported)
 	if err != nil && !unsupported {
 		return nil, err
 	}
-	for i, ev := range events {
+
+	// captured holds the turns a body is stored for that the caller may read.
+	captured := map[string]*capturedTurn{}
+	digests := messageDigests{}
+	for id, ev := range bodies {
+		if found, ok := stored[id]; ok && payloadBelongsTo(found.Record, ev, logs) {
+			captured[id] = readCapturedTurn(d.Adapters, digests, ev, found)
+		}
+	}
+	for i, ev := range page.events {
 		t := &turns[i]
-		if t.Content == contentNoAccess {
-			continue
-		}
-		if unsupported {
+		*t = turnOf(ev)
+		c := captured[ev.RequestID]
+		switch {
+		case !logs.allows(ev):
+			t.Content = contentNoAccess
+		case unsupported:
 			t.Content = contentUnsupported
-			continue
-		}
-		if found, ok := stored[ev.RequestID]; ok && payloadBelongsTo(found.Record, ev, logs) {
-			t.addContent(d.Adapters, ev, found)
+		case c != nil:
+			at := len(earlier) + i
+			var before []*capturedTurn
+			for _, prev := range inOrder[max(0, at-baseWindow):at] {
+				before = append(before, captured[prev.RequestID])
+			}
+			t.addContent(c, captured[named[ev.RequestID].RequestID], before)
 		}
 	}
 	return turns, nil
+}
+
+// namedTurns returns, by the request id of each turn of the page with a last_message_id, the turn that received that response: the newest one that started before it, when a provider repeated the id. A turn whose messages the caller may not read, or that never held any, is not returned.
+func namedTurns(ctx context.Context, r usagelog.Reader, logs readScope, page turnPage) (map[string]usagelog.Event, error) {
+	var ids []string
+	var last usagelog.Event
+	for _, ev := range page.events {
+		if ev.LastMessageID != "" && logs.allows(ev) {
+			ids, last = append(ids, ev.LastMessageID), ev
+		}
+	}
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	slices.Sort(ids)
+	answered, err := usage.ReadTurnsAnswered(ctx, r, page.accountID, page.query, last, slices.Compact(ids))
+	if err != nil {
+		return nil, err
+	}
+	named := map[string]usagelog.Event{}
+	for _, ev := range page.events {
+		if ev.LastMessageID == "" {
+			continue
+		}
+		at := slices.IndexFunc(answered, func(a usagelog.Event) bool {
+			startedBefore := cmp.Or(a.Timestamp.Compare(ev.Timestamp), cmp.Compare(a.RequestID, ev.RequestID)) < 0
+			return a.ResponseID == ev.LastMessageID && startedBefore && a.RequestShape != "" && logs.allows(a)
+		})
+		if at >= 0 {
+			named[ev.RequestID] = answered[at]
+		}
+	}
+	return named, nil
 }
 
 func storedBodies(ctx context.Context, r payloadlog.Reader, requestIDs []string) (map[string]payloadlog.BatchResult, error) {
@@ -99,36 +171,30 @@ func storedBodies(ctx context.Context, r payloadlog.Reader, requestIDs []string)
 	return batch.GetBatch(ctx, requestIDs)
 }
 
-func (t *sessionTurn) addContent(specs *adapter.Registry, ev usagelog.Event, stored payloadlog.BatchResult) {
-	t.addReply(specs, ev, stored.Record)
-	switch {
-	case stored.Err != nil:
-		t.Content = contentUnreadable
-	case stored.Record.RequestTruncated:
-		t.Content = contentTruncated
-	case len(stored.Record.RequestBody) == 0:
-		t.Content = contentNotCaptured
-	default:
-		messages, err := messagesOf(specs.Spec(adapters.Name(ev.RequestShape)), stored.Record.RequestBody)
-		if err != nil {
-			t.Content = contentUnreadable
-			return
-		}
-		t.Content, t.Messages = contentAvailable, messages
-		if t.Reply == nil {
-			t.Reply = []json.RawMessage{}
-		}
+// addContent fills in what c holds. named is the turn c's last_message_id names and before are the turns before it, the oldest first; nil stands for one that cannot be read.
+func (t *sessionTurn) addContent(c, named *capturedTurn, before []*capturedTurn) {
+	t.Content = c.content
+	t.addReply(c)
+	if c.content != contentAvailable {
+		return
+	}
+	var base *capturedTurn
+	base, t.Messages = c.newMessages(named, before)
+	if base != nil {
+		t.BaseRequestID = base.event.RequestID
+	}
+	if t.Reply == nil {
+		t.Reply = []json.RawMessage{}
 	}
 }
 
-func (t *sessionTurn) addReply(specs *adapter.Registry, ev usagelog.Event, rec payloadlog.Record) {
-	// The answer is stored as the upstream sent it.
-	spec := specs.Spec(adapters.Name(cmp.Or(ev.Extras[usagelog.ExtrasKeyResponseShape], ev.RequestShape)))
-	if spec == nil || spec.Translator == nil {
+func (t *sessionTurn) addReply(c *capturedTurn) {
+	reply := c.reply()
+	if !reply.decodable {
 		return
 	}
-	items, complete := v1.ExtractOutput(spec.Translator, rec.ResponseBody)
-	for _, item := range items {
+	complete := reply.complete
+	for _, item := range reply.items {
 		raw, err := json.Marshal(item)
 		if err != nil {
 			complete = false
@@ -136,8 +202,8 @@ func (t *sessionTurn) addReply(specs *adapter.Registry, ev usagelog.Event, rec p
 		}
 		t.Reply = append(t.Reply, raw)
 	}
-	answered := ev.Status > 0 && ev.Status < 400
-	t.ReplyIncomplete = (answered || len(items) > 0) && (!complete || rec.ResponseTruncated)
+	answered := c.event.Status > 0 && c.event.Status < 400
+	t.ReplyIncomplete = (answered || len(reply.items) > 0) && (!complete || c.record.ResponseTruncated)
 }
 
 // messagesOf returns the message list of a request body in spec's shape, each message as sent. A request without the member holds none.

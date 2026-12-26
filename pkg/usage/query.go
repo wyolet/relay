@@ -108,6 +108,7 @@ type EventQuery struct {
 	ErrorKind     []string
 	Refusal       []string
 	SessionID     []string
+	ResponseID    []string
 
 	// NotSource leaves out the events of the listed sources.
 	NotSource []string
