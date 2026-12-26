@@ -1,0 +1,63 @@
+=== POST /codex/v1/responses
+x-codex-exclude-stream-fields: delta.sequence_number,reasoning.added.encrypted_content
+x-codex-exclude: tools,usage.attribution
+x-codex-beta-features: remote_compaction_v2
+x-codex-window-id: 01a2b330-f6cf-7dd3-a40d-80c059697b91:0
+x-codex-turn-metadata: {"installation_id":"<redacted>","session_id":"01a2b330-f6cf-7dd3-a40d-80c059697b91","thread_id":"01a2b330-f6cf-7dd3-a40d-80c059697b91","agent_name":"/root","turn_id":"01a2b330-f6d4-7221-b798-b2bb7e8b7c04","window_id":"01a2b330-f6cf-7dd3-a40d-80c059697b91:0","window_number":0,"context_window_id":"01a2b330-f6d0-7383-80ec-ca65afd20051","request_kind":"turn","history_initialization":"new","root_turn_id":"01a2b330-f6d4-7221-b798-b2bb7e8b7c04","thread_source":"user","turn_trigger":"exec","sandbox":"<redacted>","sandbox_mode":"read-only","auto_review_enabled":false,"node_repl_auto_review_required":true,"node_repl_disabled":false,"turn_started_at_unix_ms":1798302660309,"analytics_enabled":true,"model":"gpt-6.2-sol","reasoning_effort":"low"}
+x-openai-internal-codex-responses-lite: true
+x-client-request-id: 01a2b330-f6cf-7dd3-a40d-80c059697b91
+session-id: 01a2b330-f6cf-7dd3-a40d-80c059697b91
+thread-id: 01a2b330-f6cf-7dd3-a40d-80c059697b91
+accept: text/event-stream
+content-type: application/json
+authorization: Bearer dummy
+originator: codex_exec
+user-agent: codex_exec/0.180.0 (<redacted>) unknown (codex_exec; 0.180.0)
+accept-encoding: zstd,gzip
+host: <redacted>
+content-length: 56786
+--- body (56786 bytes)  [omitted]
+
+=== POST /codex/v1/responses
+x-codex-exclude-stream-fields: delta.sequence_number,reasoning.added.encrypted_content
+x-codex-exclude: tools,usage.attribution
+x-codex-beta-features: remote_compaction_v2
+x-codex-window-id: 01a2b330-f6fd-7a92-9ef5-cd54c246052b:0
+x-codex-turn-metadata: {"installation_id":"<redacted>","session_id":"01a2b330-f6cf-7dd3-a40d-80c059697b91","thread_id":"01a2b330-f6fd-7a92-9ef5-cd54c246052b","agent_name":"/root/agent_one","turn_id":"01a2b330-f6ff-7e30-99aa-e0dab0671f04","window_id":"01a2b330-f6fd-7a92-9ef5-cd54c246052b:0","window_number":0,"context_window_id":"01a2b330-f6fe-73b2-b6af-7fa286f5be90","request_kind":"turn","history_initialization":"new","parent_thread_id":"01a2b330-f6cf-7dd3-a40d-80c059697b91","parent_turn_id":"01a2b330-f6d4-7221-b798-b2bb7e8b7c04","root_turn_id":"01a2b330-f6d4-7221-b798-b2bb7e8b7c04","subagent_kind":"thread_spawn","thread_source":"subagent","turn_trigger":"exec","sandbox":"<redacted>","sandbox_mode":"read-only","auto_review_enabled":false,"node_repl_auto_review_required":true,"node_repl_disabled":false,"turn_started_at_unix_ms":1798302660351,"analytics_enabled":true,"model":"gpt-6.2-sol","reasoning_effort":"low"}
+x-codex-parent-thread-id: 01a2b330-f6cf-7dd3-a40d-80c059697b91
+x-openai-subagent: collab_spawn
+x-openai-internal-codex-responses-lite: true
+x-client-request-id: 01a2b330-f6fd-7a92-9ef5-cd54c246052b
+session-id: 01a2b330-f6cf-7dd3-a40d-80c059697b91
+thread-id: 01a2b330-f6fd-7a92-9ef5-cd54c246052b
+accept: text/event-stream
+content-type: application/json
+authorization: Bearer dummy
+originator: codex_exec
+user-agent: codex_exec/0.180.0 (<redacted>) unknown (codex_exec; 0.180.0)
+accept-encoding: zstd,gzip
+host: <redacted>
+content-length: 54943
+--- body (54943 bytes)  [omitted]
+
+=== POST /codex/v1/responses
+x-codex-exclude-stream-fields: delta.sequence_number,reasoning.added.encrypted_content
+x-codex-exclude: tools,usage.attribution
+x-codex-beta-features: remote_compaction_v2
+x-codex-window-id: 01a2b330-f70f-7061-95dc-4a5bd47ef31f:0
+x-codex-turn-metadata: {"installation_id":"<redacted>","session_id":"01a2b330-f6cf-7dd3-a40d-80c059697b91","thread_id":"01a2b330-f70f-7061-95dc-4a5bd47ef31f","agent_name":"/root/agent_one/agent_one","turn_id":"01a2b330-f711-7332-b338-f80836e452ec","window_id":"01a2b330-f70f-7061-95dc-4a5bd47ef31f:0","window_number":0,"context_window_id":"01a2b330-f70f-7061-95dc-4a6800ccef11","request_kind":"turn","history_initialization":"new","parent_thread_id":"01a2b330-f6fd-7a92-9ef5-cd54c246052b","parent_turn_id":"01a2b330-f6ff-7e30-99aa-e0dab0671f04","root_turn_id":"01a2b330-f6d4-7221-b798-b2bb7e8b7c04","subagent_kind":"thread_spawn","thread_source":"subagent","turn_trigger":"exec","sandbox":"<redacted>","sandbox_mode":"read-only","auto_review_enabled":false,"node_repl_auto_review_required":true,"node_repl_disabled":false,"turn_started_at_unix_ms":1798302660369,"analytics_enabled":true,"model":"gpt-6.2-sol","reasoning_effort":"low"}
+x-codex-parent-thread-id: 01a2b330-f6fd-7a92-9ef5-cd54c246052b
+x-openai-subagent: collab_spawn
+x-openai-internal-codex-responses-lite: true
+x-client-request-id: 01a2b330-f70f-7061-95dc-4a5bd47ef31f
+session-id: 01a2b330-f6cf-7dd3-a40d-80c059697b91
+thread-id: 01a2b330-f70f-7061-95dc-4a5bd47ef31f
+accept: text/event-stream
+content-type: application/json
+authorization: Bearer dummy
+originator: codex_exec
+user-agent: codex_exec/0.180.0 (<redacted>) unknown (codex_exec; 0.180.0)
+accept-encoding: zstd,gzip
+host: <redacted>
+content-length: 54984
+--- body (54984 bytes)  [omitted]
