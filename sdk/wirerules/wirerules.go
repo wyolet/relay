@@ -1,17 +1,12 @@
-// Package wirerules returns the v1.WireRules of upstreams that read the Chat Completions or Anthropic Messages shape differently from the shape's definition. The form of a later system message comes from polyfill.SystemMessage, the field that carries prior reasoning back from polyfill.ReasoningField, and the added user turn from a list of catalog host names. Relay's server and the SDK client both read them here, so a call made through relay and one made straight to the upstream send the same bytes.
+// Package wirerules returns the v1.WireRules of upstreams that read the Chat Completions or Anthropic Messages shape differently from the shape's definition. Each rule comes from a polyfill with its own list: the form of a later system message from polyfill.SystemMessage, the field that carries prior reasoning back from polyfill.ReasoningField, and the added user turn from polyfill.UserTurn. Relay's server and the SDK client both read them here, so a call made through relay and one made straight to the upstream send the same bytes.
 //
 // An upstream not listed gets zero rules. On Chat Completions a system message past the start of the conversation then goes out as a system message where it stands, as OpenAI defines it. On Messages such a system message goes out as a wrapped user turn, which every model accepts, while Anthropic takes a system message in place only on the models it lists. Out of scope: other wire shapes and applying the rules (v1.ApplyCanonicalRules and a v1.WireRulesSerializer do that).
 package wirerules
 
 import (
-	"slices"
-
 	"github.com/wyolet/relay/sdk/polyfill"
 	v1 "github.com/wyolet/relay/sdk/v1"
 )
-
-// userTurnHosts answer a request of system messages only with no text and finish_reason "load".
-var userTurnHosts = []string{"ollama-cloud", "ollama-self"}
 
 // For returns the wire rules for a request in shape to t; zero for a shape without rules. A host that is not a known upstream itself takes the rules of the one its base URL points to, see polyfill.ListedHost.
 func For(shape polyfill.Shape, t polyfill.Target) v1.WireRules {
@@ -31,7 +26,7 @@ func For(shape polyfill.Shape, t polyfill.Target) v1.WireRules {
 	case polyfill.Reasoning:
 		rules.ReasoningField = "reasoning"
 	}
-	rules.UserTurnRequired = shape == polyfill.ChatCompletions && slices.Contains(userTurnHosts, polyfill.ListedHost(t.Host, t.BaseURL))
+	rules.UserTurnRequired = polyfill.UserTurn.Version(shape, t) == polyfill.UserTurnAdded
 	return rules
 }
 

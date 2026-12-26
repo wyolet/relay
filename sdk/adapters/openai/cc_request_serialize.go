@@ -233,27 +233,7 @@ func canonicalItemsToCC(instructions string, items []v1.Item, rules v1.WireRules
 		}
 	}
 
-	if rules.UserTurnRequired && ccOnlySystem(msgs) {
-		msgs = append(msgs, ccWrappedSystem(ccContentToText(msgs[len(msgs)-1].Content)))
-	}
-
 	return msgs, nil
-}
-
-// ccWrappedSystem is the user turn carrying system text in the WrapSystemMarker form.
-func ccWrappedSystem(text string) ChatMessage {
-	content, _ := json.Marshal(v1.WrapSystemMarker(text))
-	return ChatMessage{Role: "user", Content: content}
-}
-
-// ccOnlySystem reports whether msgs holds messages and every one is a system message.
-func ccOnlySystem(msgs []ChatMessage) bool {
-	for _, m := range msgs {
-		if m.Role != "system" {
-			return false
-		}
-	}
-	return len(msgs) > 0
 }
 
 // ccAttachReasoning adds the reasoning texts to msg under field, after any it already carries, joined in order by newlines. A text-less reasoning item still sets the field, to "". No-op when field is empty or there is no reasoning.
