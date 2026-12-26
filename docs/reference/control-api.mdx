@@ -728,6 +728,137 @@ POST /api/logs/erase            delete captured bodies and clear session titles 
 
 Filters, grouping and comparison are on [Usage tracking](/concepts/usage); captured bodies and erasure on [Payload logging](/concepts/payload-logging).
 
+## Sessions
+
+```
+GET /api/sessions                             sessions with a matching request, newest activity first
+GET /api/sessions/stats                       average, median, 95th percentile and maximum across them
+GET /api/sessions/{account_id}/{session_id}   one session and a page of its turns, oldest first
+```
+
+A session is the requests with the same account and the same session id. A canonical request names it in [`session_config`](/reference/inference-api#sessions); Claude Code, Codex and OpenCode name it in their headers. The same id in two accounts is two sessions. A request without an account or without a session id is in none.
+
+Who may read a request in `/api/usage/events` may read its session. A caller who may see only some of a session's requests gets the numbers and turns of those alone, but the title, metadata and parent as they are: everyone who can see a part of a session can read them. A session outside the caller's view answers `404`.
+
+### Listing sessions
+
+`GET /api/sessions` takes the [filters and time window](/concepts/usage#filters) of the usage endpoints; without `since` or `from` the window is the last hour. `limit` (default 100, max 1,000) and `cursor` (the previous page's `next_cursor`) page through the rows.
+
+```bash
+curl -H "Authorization: Bearer $RELAY_ADMIN_TOKEN" \
+  "http://localhost:8081/api/sessions?since=7d&model=gpt-4o"
+```
+
+```json
+{
+  "sessions": [
+    {
+      "account_id": "01a1f3c2-7b1e-7d44-8a90-52c6b1f0e911",
+      "id": "01a2b073-3cd3-7aaa-b43f-7bed65f0006b",
+      "title": "Fix the login redirect",
+      "metadata": {"project": "website"},
+      "first_seen": "2026-12-26T09:00:00Z",
+      "last_seen": "2026-12-26T09:42:10Z",
+      "requests": 14,
+      "error_count": 1,
+      "tokens": {"input": 9120, "cache_read": 412800, "cache_creation": 38100, "output": 15230},
+      "cache_hit_share": 0.897,
+      "cost_nanos": 512300000,
+      "unpriced": 0,
+      "models": ["claude-sonnet-4-6", "gpt-4o"]
+    }
+  ]
+}
+```
+
+- The numbers, `first_seen` and `last_seen` cover the matching requests only. The title, metadata and `parent_id` are the session's own.
+- `cache_hit_share` is `cache_read` divided by all prompt tokens (`input`, `cache_read` and `cache_creation`), and absent when there are none.
+- `unpriced` counts requests without a cost, so `cost_nanos` next to a non-zero `unpriced` is a lower bound.
+- Requests Relay refused, requests that only counted tokens and requests that ended without an answer from the provider are not in the numbers. A session with no other request is listed with 0 `requests`.
+- The requests of a subagent or a fork are in its own session and not added to its parent's. `parent_id=<session id>` finds the sessions started from one.
+
+### Figures across sessions
+
+`GET /api/sessions/stats` takes the same filters and window and answers over all pages:
+
+```json
+{
+  "sessions": 101,
+  "unpriced_sessions": 2,
+  "cost_nanos": {"avg": 48210000, "p50": 21400000, "p95": 190300000, "max": 512300000},
+  "tokens": {"avg": 61200, "p50": 30100, "p95": 240800, "max": 475250},
+  "requests": {"avg": 6.4, "p50": 4, "p95": 19, "max": 42},
+  "cache_hit_share": {"avg": 0.71, "p50": 0.78, "p95": 0.94, "max": 0.97}
+}
+```
+
+`tokens` is every token of a session, input, cache reads, cache writes and output. A percentile is always the value of a session. `unpriced_sessions` counts the sessions with a request that has no cost: they are in `cost_nanos` with the cost of their other requests. `cache_hit_share` covers the sessions with prompt tokens and is absent when none has any.
+
+Sessions with 0 `requests` in the list, because every request was refused or only counted tokens, are not in the figures. `sessions` can therefore be lower than the number of rows in the list. For "how many sessions", read it here: the [distinct count](/concepts/usage#distinct-counts) of the usage endpoints includes sessions that only counted tokens.
+
+### Reading one session
+
+```bash
+curl -H "Authorization: Bearer $RELAY_ADMIN_TOKEN" \
+  http://localhost:8081/api/sessions/01a1f3c2-7b1e-7d44-8a90-52c6b1f0e911/01a2b073-3cd3-7aaa-b43f-7bed65f0006b
+```
+
+The answer is the row above over everything still kept, whatever the time, and a page of `turns`. A turn is one request and its reply. Turns are in the order the requests started; `seq` does not change it. Failed and refused requests are turns, requests that only count tokens are not. `limit` (default 20, max 100) and `cursor` page through them, the oldest first. Percent-encode both ids: the `/` in the id of a Claude Code subagent is `%2F`.
+
+```json
+{
+  "account_id": "01a1f3c2-7b1e-7d44-8a90-52c6b1f0e911",
+  "id": "01a2b073-3cd3-7aaa-b43f-7bed65f0006b",
+  "requests": 14,
+  "...": "...",
+  "turns": [
+    {
+      "request_id": "01MARZKZ39NPRGMMJDDHZEP468",
+      "ts": "2026-12-26T09:42:01Z",
+      "status": 200,
+      "model": "claude-sonnet-4-6",
+      "response_id": "msg_01Kq8ZrTn5vWcY2hLb7dXe3F",
+      "last_message_id": "msg_01XFDUDYJgAACzvnptvVoYEL",
+      "seq": 21,
+      "base_request_id": "01MARZKZ37D78RPW8B3JQQFQHR",
+      "content": "available",
+      "shape": "canonical",
+      "messages": [{"type": "message", "role": "user", "content": "Now add a test."}],
+      "reply": [{"type": "message", "id": "msg_0", "status": "completed", "role": "assistant", "content": [{"type": "output_text", "text": "Done."}]}]
+    }
+  ]
+}
+```
+
+`messages` holds what is new in the turn, in the wire shape `shape` names, as the client sent it. It is compared with the turn `base_request_id` names: the one that got the response `last_message_id` names, else, of the 20 turns before it, the one with the longest common beginning. Without a base, the turn returns every message it was sent with. The system prompt, the tools and the reply the client sent back are left out. `reply` is the answer as canonical items; a call of a tool the provider runs itself is not in it. `GET /api/logs/{request_id}` returns both bodies whole.
+
+`content` says whether the messages could be read:
+
+| `content` | Meaning |
+| --- | --- |
+| `available` | `messages` and `reply` are there. |
+| `not_captured` | No body is stored: capture was off, or the body was dropped, erased or has expired. |
+| `truncated` | The stored request is incomplete, so there are no messages. |
+| `unreadable` | A body is stored but cannot be read back or understood. |
+| `no_access` | The caller may read the usage but not the logs. |
+| `unsupported` | The payload backend cannot return messages. |
+
+When a turn is not `available`, its messages appear in the next turn that holds them.
+
+`reply_incomplete: true` means that the stored answer is not whole: it was cut at the capture size cap, broke off, or cannot be read in full. `reply` then holds what could be read. For translated requests recorded by v0.32 or earlier, the reply can be missing or incomplete.
+
+### What each backend can do
+
+| Backend | Sessions |
+| --- | --- |
+| Usage: `clickhouse`, `postgres` | Everything. The title, metadata and parent stay as long as the session has a usage record, also when the one that brought them has expired. |
+| Usage: `file` | Each pod lists only the requests it served itself. Titles and metadata cannot be erased. |
+| Usage: `valkey` | The last 24 hours. A title, metadata or parent goes with the record that brought it, also while the session is in use. Titles and metadata cannot be erased. |
+| Payloads: `clickhouse` | Messages and replies of captured requests. |
+| Payloads: `file`, `s3` | No messages: every turn says `unsupported`. The numbers are there. |
+
+Every usage backend has the list, the figures and the turns. The stores are described on [Usage tracking](/concepts/usage#where-usage-is-stored) and [Payload logging](/concepts/payload-logging#backends).
+
 ## Operations
 
 ```

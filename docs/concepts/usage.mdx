@@ -27,9 +27,10 @@ Events wait in a bounded in-memory queue for the store (`RELAY_USAGE_QUEUE_SIZE`
 | `lane_account_id` | The account the request ran in and was charged to: its credential's default, or the one it switched into with `X-WR-Account`, a `/a/<account>/` base URL or the account's own host. |
 | `project`, `team`, `principal` and their `_id` fields, `principal_kind` | Who made the request. `principal` is empty for a user; the read API labels users by username. |
 | `credential_kind`, `credential_id`, `relay_key`, `relay_key_hash` | The credential that authenticated: a relay key (its slug and the SHA-256 of its value) or an inference token. |
+| `session_id`, `response_id`, `last_message_id`, `seq` | The [session](/reference/inference-api#sessions) the request belongs to, the id of the response the caller received, and what the caller sent about its place in the session. Each is absent when there is none. |
 | `tokens` | Token counts the provider reported. See [Token counts and cost](#token-counts-and-cost). |
 | `cost_nanos`, `cost_breakdown`, `pricing` | Cost in nano-USD (1 USD = 10⁹), the charge per meter, and the rate sheet used. |
-| `extras` | Values Relay adds: `instance` (`RELAY_INSTANCE_ID`), `client_ip`, `client_request_id`, `client` (the client profile, such as `claude-code` or `codex`), `session_id`, `resolved_via` (`alias:<name>` when a model alias matched), `service_tier`, and the attribution headers a client profile records. |
+| `extras` | Values Relay adds: `instance` (`RELAY_INSTANCE_ID`), `client_ip`, `client_request_id`, `client` (the client profile, such as `claude-code` or `codex`), `session_id` (the conversation header as a known client sent it, which its subagents can share), `resolved_via` (`alias:<name>` when a model alias matched), `service_tier`, and the attribution headers a client profile records. |
 | `tags` | The caller's own tags from the `X-WR-Request-Tags` header. |
 
 Slugs (`model`, `host`, `policy`, `project`, `relay_key`, …) are copied as of the request, so an event stays readable after the entity is renamed or deleted; the `_id` fields are the stable keys.
@@ -59,6 +60,7 @@ The control API serves the events and aggregates over them. All paths are on the
 | `GET /api/usage/timeseries` | The same aggregates per time bucket. `interval` (`5m`, `1h`, `1d`, …) is required; buckets are epoch-aligned, empty buckets are omitted, and a query that would produce more than 5,000 buckets is rejected with `400`. |
 | `GET /api/usage/facets` | The values a filter can take, for dropdowns. See [Filter values](#filter-values). |
 | `GET /api/logs` | The request log: full events, newest first, with the same filters and paging. `count=true` adds `total` (capped at 10,000) and `total_capped`. |
+| `GET /api/sessions` and below | Sessions with their numbers, figures across them, and the turns of one. See [Sessions](/reference/control-api#sessions). |
 | `GET /api/logs/{request_id}` | One event, with its captured bodies when [payload logging](/concepts/payload-logging#reading-captured-payloads) recorded them. |
 
 A caller whose role grants `usage.read` (or `logs.read`) at the global scope reads every event. Under `RELAY_AUTHZ=rbac`, anyone else reads only the events of projects they can see, of service accounts owned directly by teams they can see, and of service accounts they own (disabled ones included; a deleted one's events leave the scope), plus their own requests. A request id outside that set answers `404`.
@@ -132,7 +134,7 @@ curl -H "Authorization: Bearer $RELAY_ADMIN_TOKEN" \
 
 ### Distinct counts
 
-`summary` and `timeseries` take `distinct`, one of `relay_key_hash`, `relay_key`, `principal_id`, `credential_id`, `pool_id`, `account_id`, `lane_account_id`, `via_account_id`, `project_id`, `team_id`, `model_id`, `host_id` or `session_id`. Each row or point then carries `distinct`: the number of different non-empty values of that field among its events, so traffic without a relay key is not counted as a key. A session id counts once in each account it is used in. A value seen in two buckets counts in both, so per-bucket values do not add up to a window total; read that from `summary`, with `group_by=none` for a single number. When comparing, `previous` carries its own `distinct`.
+`summary` and `timeseries` take `distinct`, one of `relay_key_hash`, `relay_key`, `principal_id`, `credential_id`, `pool_id`, `account_id`, `lane_account_id`, `via_account_id`, `project_id`, `team_id`, `model_id`, `host_id` or `session_id`. Each row or point then carries `distinct`: the number of different non-empty values of that field among its events, so traffic without a relay key is not counted as a key. A session id counts once in each account it is used in, and sessions that only counted tokens are included; for "how many sessions", read `sessions` of [`GET /api/sessions/stats`](/reference/control-api#figures-across-sessions), which leaves them out. A value seen in two buckets counts in both, so per-bucket values do not add up to a window total; read that from `summary`, with `group_by=none` for a single number. When comparing, `previous` carries its own `distinct`.
 
 ```bash
 curl -H "Authorization: Bearer $RELAY_ADMIN_TOKEN" \

@@ -19,13 +19,17 @@ const (
 	maxLastMessageIDBytes        = 1024
 )
 
-// SessionConfig names the session of the caller's that a request belongs to. Relay records it and never sends it to a provider; it changes nothing about how the request is routed, cached or answered. It is recorded with request capture off too, so nothing sensitive belongs in it.
+// SessionConfig names the session of the caller's that a request belongs to. Relay records it and never sends it to a provider; it changes nothing about how the request is routed, cached or answered.
+//
+// It is stored with request capture off too, and whoever may read one request of a session can read its title and metadata, so nothing sensitive belongs in it. An admin can erase the title and metadata through relay's control API; the ids stay.
 type SessionConfig struct {
-	// ID identifies the session within the account the request runs in: 1 to 256 bytes, required.
+	// ID identifies the session within the account the request runs in: 1 to 256 bytes, required. Make a unique one once per session, for example with client.NewSessionID, store it and send it with every request.
+	//
+	// An id used before continues the old session. The same id in another account is another session, and a relay key and an inference token of one user can run in different accounts.
 	ID string `json:"id"`
 	// ParentID is the session this one was started from, in the same account: 1 to 256 bytes, empty for none. It need not exist.
 	ParentID string `json:"parent_id,omitempty"`
-	// LastMessageID is the id of the response this request continues from. A value that is not a string of at most 1024 bytes is ignored.
+	// LastMessageID is the id of the response this request continues from, in any session of the account. Without it, relay looks for the turn the request continues from among the 20 turns before it, and returns the whole history as new when that turn lies further back. A value that is not a string of at most 1024 bytes is ignored.
 	LastMessageID string `json:"last_message_id,omitempty"`
 	// Seq is the caller's own number for the request, an integer of 0 or more; nil leaves it out. Any other value is ignored.
 	Seq *int64 `json:"seq,omitempty"`

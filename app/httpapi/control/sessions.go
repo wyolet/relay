@@ -103,7 +103,8 @@ func registerSessions(api huma.API, d Deps, protect huma.Middlewares) {
 			"/usage/summary for the same filters grouped by session_id, without the " +
 			"requests that only count tokens; a session whose every matching request " +
 			"is left out of them is listed with 0 requests. The title, metadata and " +
-			"parent are the session's own. A request without an account or a session " +
+			"parent are the session's own, stored with request capture off too, and " +
+			"returned to every caller who may read one of its requests. A request without an account or a session " +
 			"id is in no session. Lists what the caller may read in /usage/events.",
 		Tags:        []string{"sessions"},
 		Middlewares: protect,

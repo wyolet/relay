@@ -174,6 +174,7 @@ curl http://localhost:8080/v1/generate \
 | `model_config` | Per-model options keyed by model reference: `sampling` (`temperature`, `top_p`, `top_k`, `max_tokens`, `stop`, `seed`, ...), `reasoning`, `output` |
 | `tools` | Tool definitions, tool choice and parallel calls |
 | `cache_config` | Prompt-cache intent. See [Prompt caching](#prompt-caching). |
+| `session_config` | The session the request belongs to. See [Sessions](#sessions). |
 | `output_mode` | `sync` (default) or `stream` |
 | `metadata`, `user`, `extensions` | Caller metadata, end-user id, and vendor-specific fields that have no canonical form |
 
@@ -182,6 +183,71 @@ The response carries `id`, `model`, `status`, `finish_reason`, `output` (items i
 With `output_mode: "stream"` the response is an SSE stream of six event types: `generation.created`, `item.started`, `item.delta`, `item.completed`, `generation.completed` and `error`.
 
 Send `X-WR-Usage: full` to get a `relay_usage` block on the response (on the final event when streaming) with the request id, token counts, upstream attempts and timing. It is added to canonical responses only.
+
+## Sessions
+
+`session_config` on a canonical request names the session, or conversation, the request belongs to. Relay records it, so the [control API](/reference/control-api#sessions) can tell what a session cost, which models served it, how much came from the cache and, with [payload logging](/concepts/payload-logging) on, what was said in it. It is optional and works the same over HTTP and in a [WebSocket](#websocket) `payload`. It changes nothing about how the request is routed, cached or answered, and it is never sent to a provider.
+
+```bash
+curl http://localhost:8080/v1/generate \
+  -H "Authorization: Bearer <relay-key>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "gpt-4o",
+    "input": "Why does the login redirect loop?",
+    "session_config": {
+      "id": "01a2b073-3cd3-7aaa-b43f-7bed65f0006b",
+      "title": "Fix the login redirect",
+      "metadata": {"project": "website"}
+    }
+  }'
+```
+
+| Field | Meaning | Values | Any other value |
+| --- | --- | --- | --- |
+| `id` | The session. Required. | A string of 1 to 256 bytes | `400` |
+| `parent_id` | The session this one was started from, such as the one that spawned a subagent or that a fork was taken from. It belongs to the same account and need not exist. | A string of 1 to 256 bytes | `400` |
+| `title` | A display title. An empty string clears it. | A string of up to 512 bytes | `400` |
+| `metadata` | Your own keys. A sent object replaces the stored one whole; `{}` clears it. | Up to 16 keys of up to 64 bytes, with string values of up to 256 bytes | `400` |
+| `last_message_id` | The `id` of the response this request continues from | A string of up to 1,024 bytes | Ignored |
+| `seq` | Your own number for the request. It does not order the turns. | An integer of 0 or more | Ignored |
+
+A field that is `null` counts as left out, and no string may hold a NUL character. `title`, `metadata` and `parent_id` belong to the session: send them once, and again only to change them. The value of the request that started last wins.
+
+- **Make the id once per session, store it, and send it with every request of the session.** Use a unique one, such as a UUID; the Go SDK has [`client.NewSessionID`](/go-sdk#sessions). Relay takes any id and does not judge it, so an id used before, such as `"1"` in every run of a program, continues the old session.
+- **A session belongs to the [account](/concepts/accounts) its requests run in.** The same id in another account is another session. A relay key and an inference token of one user can run in different accounts: a key runs in the user's personal account unless it names another, a token in the user's member account of its project. A program that moves from one to the other gets two sessions. Replacing a key by another of the same account continues the session.
+- **Relay never makes an id up.** A request without one is in no session, and neither is an anonymous [proxy-mode](/concepts/proxy-mode) request, which has no account. In proxy mode a canonical body is forwarded unread, its `session_config` included, and not recorded.
+- **Send `last_message_id`.** When the session is read back, each turn returns only the messages that are new in it, compared with the turn that got that response, in any session of the account. Without it, Relay compares a turn with the 20 turns before it. A turn whose real predecessor lies further back returns its whole history again: nothing is lost, but it is repeated. On the first request of a fork, send the id of the response it was taken from.
+
+```json
+{
+  "model": "gpt-4o",
+  "input": [
+    {"type": "message", "role": "user", "content": "Why does the login redirect loop?"},
+    {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "The cookie is never set."}]},
+    {"type": "message", "role": "user", "content": "Try another fix."}
+  ],
+  "session_config": {
+    "id": "01a2b0c4-8f1e-7b52-9c3d-5e6f70819a2b",
+    "parent_id": "01a2b073-3cd3-7aaa-b43f-7bed65f0006b",
+    "last_message_id": "<id of the response the fork continues from>"
+  }
+}
+```
+
+<Warning>
+`session_config` is stored with payload logging off too, as part of the usage record, and everyone who may read one request of a session can read its title and metadata. Put nothing sensitive in it. See [What is stored with capture off](/concepts/payload-logging#what-is-stored-with-capture-off) and [how to erase it](/concepts/payload-logging#erasing-captured-bodies).
+</Warning>
+
+The vendor shapes have no such field. For three clients Relay reads the session from the headers they send, in every shape and in proxy mode:
+
+| Client | Session id | Parent |
+| --- | --- | --- |
+| [Claude Code](/claude-code#sessions) | `x-claude-code-session-id`; for a subagent `<session id>/<x-claude-code-agent-id>` | For a subagent, the session or subagent that started it |
+| [Codex CLI](/codex#sessions) | `thread-id`, else `session-id` | `x-codex-parent-thread-id` |
+| [OpenCode](/opencode#sessions) | `x-opencode-session-id`, else `x-session-id` | `x-opencode-parent-session-id`, else `x-parent-session-id` |
+
+A `session_config` in the body replaces what the headers say, the parent included. A header id over 256 bytes makes no session and does not fail the request. Calls that go to a provider directly are in a session when their [telemetry](/concepts/otlp-receiver#what-is-recorded) names a conversation.
 
 ## WebSocket
 
@@ -228,6 +294,10 @@ When a request crosses shapes, Relay carries cache intent through the canonical 
 | `cache_config.key` | Stable id for requests that share a prefix, such as a conversation id |
 | `cache_config.ttl` | How long the prefix should stay reusable, as a duration (`5m`, `1h`) |
 | `cache_config: {"anchor": true}` on a `message`, `function_call` or `function_call_output` item | Cache the prefix up to and including this item |
+
+A cached prefix holds only as far as the prompt stays the same. The system prompt comes before the conversation, so one that changes on every turn, for example because it holds the time, costs the cache of everything that follows it. Put what changes into the newest message.
+
+A session turns no caching on, and its id is never sent as a cache key: set `cache_config` for that.
 
 Each upstream applies what it can express:
 
