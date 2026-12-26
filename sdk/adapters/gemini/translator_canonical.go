@@ -15,17 +15,22 @@ type GeminiTranslator struct {
 	Vertex bool
 }
 
-// Gemini's functionCall.id is optional: without it, results match calls by function name. Canonical needs a CallID that is unique within the conversation, so relay makes one up, name + callIDSep + a random suffix, and never sends it to Gemini. Histories also hold ids whose suffix is the call's index in its response. callIDSep is chosen to never collide with a real function name.
+// Gemini's functionCall.id is optional: without it, results match calls by function name. Canonical needs a CallID that is unique within the conversation, so relay makes one up, the start of the name + callIDSep + a random suffix, and never sends it to Gemini. Histories also hold ids whose suffix is the call's index in its response. callIDSep is chosen to never collide with a real function name.
 const (
 	callIDSep          = "__relay_call_"
-	callIDSuffixLength = 8 // 40 random bits; short, since some APIs cap a call id at 64 characters
+	callIDSuffixLength = 8 // 40 random bits
+	// maxCallIDLength is what OpenAI's Chat Completions accepts, the shortest limit of the APIs the history can be sent to later.
+	maxCallIDLength = 40
 )
 
 func newGeminiCallID(name string) string {
+	if longest := maxCallIDLength - len(callIDSep) - callIDSuffixLength; len(name) > longest {
+		name = strings.ToValidUTF8(name[:longest], "")
+	}
 	return name + callIDSep + rand.Text()[:callIDSuffixLength]
 }
 
-// geminiFuncNameFromCallID recovers the bare Gemini function name from a
+// geminiFuncNameFromCallID recovers the bare Gemini function name, or the start of a long one, from a
 // CallID we synthesized (or returns the input unchanged if it carries no
 // suffix — e.g. a CallID minted by a different inbound adapter).
 func geminiFuncNameFromCallID(callID string) string {

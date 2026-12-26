@@ -66,11 +66,13 @@ func (ResponsesTranslator) SerializeRequestWithRules(req *v1.Request, rules v1.W
 	}
 	inputRaws := make([]json.RawMessage, 0, len(input))
 	custom := newResponsesCustomLowering(req)
+	sentIDs := map[string]bool{}
 	for _, item := range input {
 		ritem := responsesInputItemFromCanonical(item, custom)
 		if ritem == nil {
 			continue
 		}
+		responsesDropRepeatedID(ritem, sentIDs)
 		if async {
 			responsesMarkCallAsync(ritem)
 		}

@@ -276,3 +276,78 @@ func TestDirectClient_ToolOfARunningCallStaysDefined(t *testing.T) {
 		t.Errorf("%d requests with fallback, want 1", len(sent.bodies))
 	}
 }
+
+// The client's async_tools goes on every request that names none, through relay in the request and directly in the form of the body. The caller's request stays as it was.
+func TestWithAsyncTools(t *testing.T) {
+	inTranslation := func(form v1.AsyncTools) func() *v1.RequestConfig {
+		return func() *v1.RequestConfig {
+			return &v1.RequestConfig{Translation: &v1.TranslationConfig{AsyncTools: form}}
+		}
+	}
+	none := func() *v1.RequestConfig { return nil }
+	for _, tc := range []struct {
+		name       string
+		configured v1.AsyncTools
+		asked      func() *v1.RequestConfig
+		want       v1.AsyncTools
+	}{
+		{"request without a config", v1.AsyncToolsNative, none, v1.AsyncToolsNative},
+		{"request with an empty config", v1.AsyncToolsNative, func() *v1.RequestConfig { return &v1.RequestConfig{} }, v1.AsyncToolsNative},
+		{"request that names no form", v1.AsyncToolsNative, inTranslation(""), v1.AsyncToolsNative},
+		{"request that asks for the fallback", v1.AsyncToolsNative, inTranslation(v1.AsyncToolsFallback), v1.AsyncToolsFallback},
+		{"request that asks for auto", v1.AsyncToolsNative, inTranslation(v1.AsyncToolsAuto), v1.AsyncToolsAuto},
+		{"request that asks for native", v1.AsyncToolsFallback, inTranslation(v1.AsyncToolsNative), v1.AsyncToolsNative},
+		{"neither", "", none, ""},
+	} {
+		request := func() *v1.Request {
+			req := runningCallRequest()
+			req.Model, req.RequestConfig = v1.ModelRefs{"gpt-6-astra"}, tc.asked()
+			return req
+		}
+		t.Run(tc.name+", relay", func(t *testing.T) {
+			rec := newRecorder(t, http.StatusOK, canonicalReply)
+			req := request()
+			if _, err := Relay(rec.srv.URL, "rk", WithAsyncTools(tc.configured)).Generate(context.Background(), req); err != nil {
+				t.Fatal(err)
+			}
+			sent, err := v1.Parse([]byte(rec.reqs[0].Body))
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := inTranslation(tc.want)()
+			if tc.want == "" {
+				want = nil
+			}
+			if diff := cmp.Diff(want, sent.RequestConfig); diff != "" {
+				t.Errorf("request_config sent (-want +got):\n%s", diff)
+			}
+			if diff := cmp.Diff(request(), req); diff != "" {
+				t.Errorf("the caller's request changed (-want +got):\n%s", diff)
+			}
+		})
+		t.Run(tc.name+", direct", func(t *testing.T) {
+			sent := &bodyCapture{}
+			req := request()
+			c, err := For("gpt-6-astra@openai", "sk", WithAdapterName("openai_responses"), WithClient(WithAsyncTools(tc.configured), WithHTTPClient(&http.Client{Transport: sent})))
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, _ = c.Generate(context.Background(), req)
+			if got, want := strings.Contains(sent.only(t), `"async":true`), tc.want == v1.AsyncToolsNative; got != want {
+				t.Errorf("native form sent %t, want %t: %s", got, want, sent.bodies[0])
+			}
+			if diff := cmp.Diff(request(), req); diff != "" {
+				t.Errorf("the caller's request changed (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+func TestWithAsyncTools_UnknownFormIsRefused(t *testing.T) {
+	sent := &bodyCapture{}
+	c := OpenAI("https://api.openai.com", "sk", WithAsyncTools("fast"), WithHTTPClient(&http.Client{Transport: sent}))
+	_, err := c.Generate(context.Background(), &v1.Request{Model: v1.ModelRefs{"m"}})
+	if err == nil || !strings.Contains(err.Error(), `"fast"`) || len(sent.bodies) != 0 {
+		t.Errorf("err = %v after %d requests, want one that quotes the form and no request", err, len(sent.bodies))
+	}
+}

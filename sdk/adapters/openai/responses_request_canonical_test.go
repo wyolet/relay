@@ -441,6 +441,22 @@ func TestResponsesResponseOutputReplaysAsInput(t *testing.T) {
 		{"type":"message","id":"msg_1","role":"assistant","content":[{"type":"output_text","text":"hi","annotations":[],"logprobs":[]}]}]`)
 }
 
+// Other vendors' items are numbered from 0 in every response, so a session that comes from one holds the same ids again: only the first item of an id keeps it, also when more follow.
+func TestResponsesSerializeRequest_RepeatedItemIDs(t *testing.T) {
+	said := func(text string) v1.Item {
+		return &v1.Message{ID: "msg_0", Role: v1.RoleAssistant, Content: []v1.Part{&v1.OutputTextPart{Text: text}}}
+	}
+	called := func(callID string) v1.Item {
+		return &v1.FunctionCall{ID: "fc_0", CallID: callID, Name: "f", Arguments: "{}"}
+	}
+	got := respSerializeRequest(t, &v1.Request{Model: v1.ModelRefs{"m"}, Input: []v1.Item{said("one"), called("c1"), said("two"), called("c2")}})
+	respJSONEq(t, respMember(t, got, "input"), `[
+		{"type":"message","id":"msg_0","role":"assistant","content":[{"type":"output_text","text":"one","annotations":[],"logprobs":[]}]},
+		{"type":"function_call","id":"fc_0","call_id":"c1","name":"f","arguments":"{}"},
+		{"type":"message","role":"assistant","content":[{"type":"output_text","text":"two","annotations":[],"logprobs":[]}]},
+		{"type":"function_call","call_id":"c2","name":"f","arguments":"{}"}]`)
+}
+
 func TestResponsesParseRequest_OneSamplingParamAlone(t *testing.T) {
 	for param, want := range map[string]string{
 		`"temperature":0.5`:        `{"temperature":0.5}`,
