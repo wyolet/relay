@@ -139,6 +139,8 @@ type Event struct {
 	SessionParentID string            `json:"session_parent_id,omitempty" hidden:"true"`
 	SessionTitle    *string           `json:"session_title,omitempty"     hidden:"true"`
 	SessionMetadata map[string]string `json:"session_metadata,omitzero"   hidden:"true"`
+	// RunningCalls are the calls a canonical request with a session reported as running. Like the fields above, they are not on a listed event: Reader.RunningCalls returns them. Nil when the request does not tell, empty when no call runs.
+	RunningCalls []RunningCall `json:"running_calls,omitzero" hidden:"true"`
 }
 
 // SourceCount is the Source of a request that only counted tokens.

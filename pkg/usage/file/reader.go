@@ -88,6 +88,15 @@ func (r *Reader) Sessions(_ context.Context, q usage.SessionQuery) ([]usage.Sess
 	return usage.Sessions(all, q)
 }
 
+// RunningCalls streams the file and returns the calls its newest matching event reports as running.
+func (r *Reader) RunningCalls(_ context.Context, q usage.EventQuery) ([]usage.RunningCall, error) {
+	all, err := r.scan()
+	if err != nil {
+		return nil, err
+	}
+	return usage.NewestRunningCalls(all, q), nil
+}
+
 // SessionStats streams the file and works out the figures across the matching sessions.
 func (r *Reader) SessionStats(_ context.Context, q usage.EventQuery) (usage.SessionStats, error) {
 	all, err := r.scan()

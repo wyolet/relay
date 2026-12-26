@@ -74,6 +74,7 @@ func fullContext() *lifecycle.Context {
 	lc.PricingID, lc.PricingName = "pr-1", "opus-sheet"
 	lc.RequestShape = "canonical"
 	lc.Session = &v1.SessionConfig{ID: "sess-1", ParentID: "sess-0", LastMessageID: "resp-1", Seq: new(int64(21)), Title: new("title"), Metadata: map[string]string{"k": "v"}}
+	lc.RunningCalls = func() []RunningCall { return []RunningCall{{CallID: "c1", Status: "in_progress"}} }
 	lc.Metadata["client_ip"] = "10.0.0.1"
 	lc.Metadata["attempt_count"] = 3 // not a string: never an extra
 	lc.Metadata[MetadataKeyRequestTags] = `{"session_id":"s1"}`
@@ -103,6 +104,7 @@ func fullEvent() Event {
 		Pricing:   "opus-sheet",
 		SessionID: "sess-1", ResponseID: "resp-2", LastMessageID: "resp-1", Seq: new(int64(21)), RequestShape: "canonical",
 		SessionParentID: "sess-0", SessionTitle: new("title"), SessionMetadata: map[string]string{"k": "v"},
+		RunningCalls: []RunningCall{{CallID: "c1", Status: "in_progress"}},
 	}
 }
 

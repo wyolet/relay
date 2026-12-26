@@ -25,6 +25,7 @@ type (
 	FacetQuery       = usage.FacetQuery
 	FacetValue       = usage.FacetValue
 	Session          = usage.Session
+	RunningCall      = usage.RunningCall
 	SessionQuery     = usage.SessionQuery
 	SessionCursor    = usage.SessionCursor
 	SessionStats     = usage.SessionStats

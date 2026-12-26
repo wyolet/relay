@@ -78,8 +78,9 @@ type SessionFields usagelog.Session
 // sessionWithTurns is a session and one page of its turns.
 type sessionWithTurns struct {
 	SessionFields
-	Turns      []sessionTurn `json:"turns" doc:"The session's requests by start time, the oldest first. Failed and refused requests are turns, requests that only count tokens are not."`
-	NextCursor string        `json:"next_cursor,omitempty" doc:"Pass back as ?cursor= for the next page of turns; absent on the last page."`
+	RunningCalls []usagelog.RunningCall `json:"running_calls" doc:"The calls that were running in the session's newest canonical request, in the order they were made, at most the latest 100. Empty when none was, or no request told. Stored with request capture off too."`
+	Turns        []sessionTurn          `json:"turns" doc:"The session's requests by start time, the oldest first. Failed and refused requests are turns, requests that only count tokens are not."`
+	NextCursor   string                 `json:"next_cursor,omitempty" doc:"Pass back as ?cursor= for the next page of turns; absent on the last page."`
 }
 
 type sessionGetOutput struct {
@@ -191,7 +192,8 @@ func registerSessions(api huma.API, d Deps, protect huma.Middlewares) {
 			"title, metadata and parent, and the requests, errors, tokens and cost " +
 			"worked out from the records. Requests " +
 			"that only count tokens and requests that never reached an upstream are " +
-			"not in the numbers. turns holds a page of the session's requests, the " +
+			"not in the numbers. running_calls holds the calls its newest canonical " +
+			"request reported as running. turns holds a page of the session's requests, the " +
 			"oldest first by start time, each with the messages that are new in it and " +
 			"the answer when request capture stored them and the caller may read " +
 			"them in /logs/{request_id}, or with the reason why not; the numbers " +
@@ -226,6 +228,10 @@ func registerSessions(api huma.API, d Deps, protect huma.Middlewares) {
 		if s == nil {
 			return nil, notFound
 		}
+		running, err := usage.ReadRunningCalls(ctx, d.UsageReader, in.AccountID, in.SessionID, q)
+		if err != nil {
+			return nil, huma.Error500InternalServerError(err.Error())
+		}
 		scopeEventQuery(&page, sc)
 		events, more, err := usage.ReadTurns(ctx, d.UsageReader, in.AccountID, in.SessionID, page)
 		if err != nil {
@@ -235,7 +241,7 @@ func registerSessions(api huma.API, d Deps, protect huma.Middlewares) {
 		if err != nil {
 			return nil, err
 		}
-		out := &sessionGetOutput{Body: sessionWithTurns{SessionFields: SessionFields(*s)}}
+		out := &sessionGetOutput{Body: sessionWithTurns{SessionFields: SessionFields(*s), RunningCalls: running}}
 		if out.Body.Turns, err = readTurns(ctx, d, logs, turnPage{accountID: in.AccountID, sessionID: in.SessionID, query: page, events: events}); err != nil {
 			return nil, huma.Error500InternalServerError(err.Error())
 		}
