@@ -211,8 +211,9 @@ func bounded[T any](ctx context.Context, c *Check, h *hold, build func() (T, err
 	h.building = true
 	h.mu.Unlock()
 	go func() {
-		defer h.built()
 		v, err := build()
+		// Ended before the result is sent: once the caller has the result, no late built may clear the building flag of a later build under the same hold.
+		h.built()
 		done <- result{v, err}
 	}()
 	bound := time.NewTimer(c.timeout)
