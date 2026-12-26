@@ -106,9 +106,9 @@ func TestOpenAI_WireRulesByBaseURL(t *testing.T) {
 		{name: "deepseek sends an empty field without reasoning", baseURL: "https://api.deepseek.com", req: thinkingHistory(), field: "reasoning_content", value: ""},
 		{name: "deepseek sends the reasoning back", baseURL: "https://api.deepseek.com/", req: thinkingHistory(thought), field: "reasoning_content", value: "pondered"},
 		{name: "ollama cloud names the field reasoning", baseURL: "https://ollama.com", req: thinkingHistory(thought), field: "reasoning", value: "pondered"},
-		{name: "WithWireRules for an address the table cannot know", baseURL: "http://gpu-box.lan:11434", req: thinkingHistory(thought),
+		{name: "WithWireRules for an address the lists cannot know", baseURL: "http://gpu-box.lan:11434", req: thinkingHistory(thought),
 			opts: []Option{WithWireRules(v1.WireRules{ReasoningField: "reasoning"})}, field: "reasoning", value: "pondered"},
-		{name: "WithWireRules replaces the table's row", baseURL: "https://api.deepseek.com", req: thinkingHistory(thought),
+		{name: "WithWireRules replaces the lists' answer", baseURL: "https://api.deepseek.com", req: thinkingHistory(thought),
 			opts: []Option{WithWireRules(v1.WireRules{ReasoningField: "reasoning"})}, field: "reasoning", value: "pondered"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -127,7 +127,7 @@ func TestOpenAI_WireRulesByBaseURL(t *testing.T) {
 	}
 }
 
-// A base URL the table does not list, and an explicit zero override of one it does, send the bytes the translator renders without rules.
+// A base URL the lists do not know, and an explicit zero override of one they do, send the bytes the translator renders without rules.
 func TestOpenAI_NoWireRules(t *testing.T) {
 	req := thinkingHistory(&v1.Reasoning{Content: "pondered"})
 	for name, c := range map[string]func(http.RoundTripper) *Client{
@@ -191,7 +191,7 @@ func lastSentMessage(t *testing.T, c *Client, sent *bodyCapture, req *v1.Request
 	return wire.Messages[len(wire.Messages)-1]
 }
 
-// An Anthropic client picks the Messages row per request by its model: a model Anthropic lists takes a later system message in place, another takes it as a wrapped user turn.
+// An Anthropic client looks its Messages rules up per request by its model: a model Anthropic lists takes a later system message in place, another takes it as a wrapped user turn.
 func TestAnthropic_WireRulesByModel(t *testing.T) {
 	inPlace := map[string]any{"role": "system", "content": "now in French"}
 	wrapped := map[string]any{"role": "user", "content": v1.WrapSystemMarker("now in French")}
@@ -203,7 +203,7 @@ func TestAnthropic_WireRulesByModel(t *testing.T) {
 		{name: "listed model", baseURL: "https://api.anthropic.com", model: "claude-opus-5", want: inPlace},
 		{name: "unlisted model", baseURL: "https://api.anthropic.com", model: "claude-opus-4-7", want: wrapped},
 		{name: "another Messages upstream", baseURL: "https://api.minimax.io/anthropic", model: "claude-opus-5", want: wrapped},
-		{name: "WithWireRules for a gateway the table cannot know", baseURL: "https://gateway.example", model: "claude-opus-5",
+		{name: "WithWireRules for a gateway the lists cannot know", baseURL: "https://gateway.example", model: "claude-opus-5",
 			opts: []Option{WithWireRules(v1.WireRules{SystemInPlace: true})}, want: inPlace},
 		{name: "zero WithWireRules on a listed model", baseURL: "https://api.anthropic.com", model: "claude-opus-5",
 			opts: []Option{WithWireRules(v1.WireRules{})}, want: wrapped},
@@ -218,7 +218,7 @@ func TestAnthropic_WireRulesByModel(t *testing.T) {
 	}
 }
 
-// A client built by For takes the Messages row of its catalog host, whatever base URL it is sent to.
+// A client built by For takes the Messages rules of its catalog host, whatever base URL it is sent to.
 func TestForFrom_MessagesWireRules(t *testing.T) {
 	cat, err := catalog.Index(&catalog.Catalog{Hosts: []catalog.Host{
 		{Name: "anthropic", BaseURL: "https://api.anthropic.com", Models: []catalog.Binding{
@@ -265,8 +265,8 @@ func TestForFrom_WireRules(t *testing.T) {
 		opts []TargetOption
 		want any
 	}{
-		{name: "the catalog host's row", ref: "deepseek-reasoner@deepseek", want: ""},
-		{name: "the catalog host's row behind WithBaseURL", ref: "deepseek-reasoner@deepseek", opts: []TargetOption{WithBaseURL("https://proxy.example")}, want: ""},
+		{name: "the catalog host's rules", ref: "deepseek-reasoner@deepseek", want: ""},
+		{name: "the catalog host's rules behind WithBaseURL", ref: "deepseek-reasoner@deepseek", opts: []TargetOption{WithBaseURL("https://proxy.example")}, want: ""},
 		{name: "an unlisted host at a listed address", ref: "gateway-reasoner", want: ""},
 		{name: "an unlisted host and address", ref: "other-reasoner", want: nil},
 		{name: "WithWireRules through WithClient", ref: "deepseek-reasoner@deepseek", opts: []TargetOption{WithClient(WithWireRules(v1.WireRules{}))}, want: nil},
@@ -302,7 +302,7 @@ func assertSentWithoutRules(t *testing.T, c *Client, sent *bodyCapture) {
 	}
 }
 
-// The table row is picked per request by its model: at the same address a Qwen model takes a later system message as a wrapped user turn, another model as a system message.
+// The rules are looked up per request by its model: at the same address a Qwen model takes a later system message as a wrapped user turn, another model as a system message.
 func TestOpenAI_WireRulesByModel(t *testing.T) {
 	for model, want := range map[string]map[string]any{
 		"qwen3.6:27b": {"role": "user", "content": v1.WrapSystemMarker("the build finished")},
