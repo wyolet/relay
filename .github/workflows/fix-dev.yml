@@ -161,7 +161,7 @@ jobs:
           ref: ${{ inputs.sha }}
           fetch-depth: 0
 
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         if: runner.environment == 'github-hosted'
         with:
           go-version: '1.27'
@@ -175,11 +175,11 @@ jobs:
       # For a failing lint or chart check; same pinned version as ci.yml.
       - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9
         with:
-          version: v2.15.0
+          version: v2.16.0
           install-only: true
           skip-cache: ${{ runner.environment == 'self-hosted' }}
 
-      - uses: azure/setup-helm@9bc31f4ebc9c6b171d7bfbaa5d006ae7abdb4310 # v5
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5
         if: runner.environment == 'github-hosted'
 
       # The cluster runner image has neither Node (for Claude Code) nor gh.
@@ -215,7 +215,7 @@ jobs:
       # actions write, so Claude still cannot start runs.
       - id: app
         if: env.HAS_APP == 'true'
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         env:
           # Runners set a proxy; the action refuses to start unless Node is told to use it.
           NODE_USE_ENV_PROXY: "1"
