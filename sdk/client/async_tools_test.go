@@ -3,6 +3,7 @@ package client
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"testing"
@@ -48,5 +49,30 @@ func TestDirectClient_RefusesValuesOutsideTheAsyncToolsContract(t *testing.T) {
 	}
 	if len(sent.bodies) != 0 {
 		t.Errorf("sent %v", sent.bodies)
+	}
+}
+
+func TestDirectClient_RefusesABrokenHistoryThatUsesStatuses(t *testing.T) {
+	sent := &bodyCapture{}
+	c := OpenAI("https://api.openai.com", "sk", WithHTTPClient(&http.Client{Transport: sent}))
+	req := runningCallRequest()
+	req.Input = append(req.Input, &v1.FunctionCallOutput{CallID: "c1", Status: v1.StatusCompleted, Output: "again"})
+
+	_, err := c.Generate(context.Background(), req)
+	want := v1.HistoryFinding{Rule: v1.OutputAfterFinal, CallID: "c1", Index: 3}
+	if got, ok := errors.AsType[v1.HistoryFinding](err); !ok || got != want {
+		t.Errorf("err = %v, want one that holds %v", err, want)
+	}
+	if len(sent.bodies) != 0 {
+		t.Errorf("sent %v", sent.bodies)
+	}
+
+	req.RequestConfig = nil
+	for _, it := range req.Input[1:] {
+		it.(*v1.FunctionCallOutput).Status = ""
+	}
+	_, _ = c.Generate(context.Background(), req)
+	if len(sent.bodies) != 1 {
+		t.Errorf("without a status %d requests were sent, want 1", len(sent.bodies))
 	}
 }

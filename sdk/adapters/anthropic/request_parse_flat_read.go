@@ -96,12 +96,12 @@ func unquote(lit []byte) string {
 // contentBlock holds every field any layered probe reads from a content block.
 type contentBlock struct {
 	typ, text, id, name, thinking, signature, toolUseID, data string
-	input, content                                            []byte // raw, nil when absent
+	input, content, isError                                   []byte // raw, nil when absent
 	source                                                    *blockSource
 	cacheControl                                              *wireCacheControl
 }
 
-var contentBlockFields = [...]string{"type", "text", "id", "name", "thinking", "signature", "tool_use_id", "data", "input", "content", "source", "cache_control"}
+var contentBlockFields = [...]string{"type", "text", "id", "name", "thinking", "signature", "tool_use_id", "data", "input", "content", "source", "cache_control", "is_error"}
 
 func readContentBlock(raw []byte) (contentBlock, bool) {
 	var v [len(contentBlockFields)][]byte
@@ -116,7 +116,7 @@ func readContentBlock(raw []byte) (contentBlock, bool) {
 		}
 		*dst = s
 	}
-	b.input, b.content = v[8], v[9]
+	b.input, b.content, b.isError = v[8], v[9], v[12]
 	return b, structField(v[10], &b.source) && structField(v[11], &b.cacheControl)
 }
 

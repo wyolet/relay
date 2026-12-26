@@ -201,7 +201,7 @@ func outputItem(out *v1.FunctionCallOutput, call *toolCall, late bool, calls *to
 	text := quoteImitation(printed)
 	switch {
 	case !late && !call.running:
-		// canonical: Status, RunningSeconds and SilentSeconds of a call's only output dropped — the translators write a tool result from its output alone.
+		// canonical: Status, RunningSeconds and SilentSeconds of a call's only output dropped — the translators write a tool result from its output and, when it failed, say so (v1.FailureAsText).
 		if text == printed {
 			return out
 		}

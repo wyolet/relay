@@ -163,6 +163,7 @@ func splitToolResults(parts []v1.Part, raw json.RawMessage, breakpoints *cacheBr
 			Type      string          `json:"type"`
 			ToolUseID string          `json:"tool_use_id"`
 			Content   json.RawMessage `json:"content"`
+			IsError   json.RawMessage `json:"is_error"`
 		}
 		if err := json.Unmarshal(b, &probe); err != nil {
 			continue
@@ -196,6 +197,7 @@ func splitToolResults(parts []v1.Part, raw json.RawMessage, breakpoints *cacheBr
 			}
 			toolResults = append(toolResults, &v1.FunctionCallOutput{
 				CallID:      probe.ToolUseID,
+				Status:      toolResultStatus(probe.IsError),
 				Output:      output,
 				Content:     mediaParts,
 				CacheConfig: breakpoints.blockAnchor(b),
@@ -205,6 +207,14 @@ func splitToolResults(parts []v1.Part, raw json.RawMessage, breakpoints *cacheBr
 		}
 	}
 	return toolResults, textParts
+}
+
+// toolResultStatus maps a tool_result's raw is_error. Anything but true means nothing was reported, so a history without failures stays one without statuses.
+func toolResultStatus(isError []byte) v1.Status {
+	if string(isError) == "true" {
+		return v1.StatusFailed
+	}
+	return ""
 }
 
 // anthropicAssistantContentToItems converts an assistant message content to canonical items in wire order.
