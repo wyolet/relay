@@ -10,8 +10,10 @@ name: Fix red dev
 #
 # full.yml dispatches this on dev, so it runs in dev's context. The model is
 # reached through relay: DEV_FIXER_BASE_URL (variable) and a dedicated key in
-# DEV_FIXER_RELAY_KEY (secret); DEV_FIXER_MODEL picks the model. Without the
-# key, the run reports that and stops. Notifications go to Telegram when
+# DEV_FIXER_RELAY_KEY (secret); DEV_FIXER_MODEL picks the model. With the
+# optional secret CLAUDE_CODE_OAUTH_TOKEN, Claude Code signs in with that token
+# through relay, as in review.yml. Without the key or the address, the run
+# reports that and stops. Notifications go to Telegram when
 # RELEASE_TELEGRAM_TOKEN (secret) and RELEASE_TELEGRAM_CHAT (variable) are set.
 
 on:
@@ -63,7 +65,8 @@ jobs:
       - id: g
         env:
           GH_TOKEN: ${{ github.token }}
-          HAS_KEY: ${{ secrets.DEV_FIXER_RELAY_KEY != '' }}
+          DEV_FIXER_RELAY_KEY: ${{ secrets.DEV_FIXER_RELAY_KEY != '' }}
+          DEV_FIXER_BASE_URL: ${{ vars.DEV_FIXER_BASE_URL != '' }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ inputs.run_id }}
         run: |
           R="$GITHUB_REPOSITORY"
@@ -91,7 +94,9 @@ jobs:
             skip "escalated: the failing commit came from a dev-fix PR; $url"
           fi
 
-          [ "$HAS_KEY" = true ] || skip "skipped: DEV_FIXER_RELAY_KEY is not set"
+          for name in DEV_FIXER_RELAY_KEY DEV_FIXER_BASE_URL; do
+            [ "${!name}" = true ] || skip "skipped: $name is not set, so the fixer cannot sign in"
+          done
           echo "run=true" >> "$GITHUB_OUTPUT"
 
   fix:
@@ -155,7 +160,18 @@ jobs:
       RELAY_TEST_REDIS_ADDR: 127.0.0.1:6379
       RELAY_TEST_CH_DSN: clickhouse://relay:relay@127.0.0.1:9000/default
       SHORT: ${{ needs.guard.outputs.short }}
+    outputs:
+      reason: ${{ steps.claude.outputs.reason }}
     steps:
+      # The failing commit may not have the script, or have another version of it.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: scripts
+          path: .fixer
+          persist-credentials: false
+
+      - run: mv .fixer/scripts/fixer-claude.sh "$RUNNER_TEMP/"
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ inputs.sha }}
@@ -230,16 +246,17 @@ jobs:
       - if: env.HAS_APP != 'true'
         run: echo "::warning::RELAY_CI_APP_ID or RELAY_CI_APP_KEY is not set; a fix pull request won't start CI on its own"
 
-      # Plain `claude -p` in bare mode: no MCP servers, hooks, plugins, CLAUDE.md
-      # auto-discovery or settings from the checked-out branch, one model for
-      # every call. Bash is unrestricted on this throwaway runner; the job
-      # token's scope is the boundary, and the denies only encode policy.
+      # No MCP servers, hooks, plugins, CLAUDE.md auto-discovery or settings from
+      # the checked-out branch, one model for every call. Bash is unrestricted on
+      # this throwaway runner; the job token's scope is the boundary, and the
+      # denies only encode policy.
       - name: Claude
         id: claude
         env:
           GH_TOKEN: ${{ steps.app.outputs.token || github.token }}
           ANTHROPIC_BASE_URL: ${{ vars.DEV_FIXER_BASE_URL }}
-          ANTHROPIC_API_KEY: ${{ secrets.DEV_FIXER_RELAY_KEY }}
+          RELAY_API_KEY: ${{ secrets.DEV_FIXER_RELAY_KEY }}
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           MODEL: ${{ vars.DEV_FIXER_MODEL || 'claude-sonnet-5-5' }}
           ANTHROPIC_DEFAULT_HAIKU_MODEL: ${{ vars.DEV_FIXER_MODEL || 'claude-sonnet-5-5' }}
           CLAUDE_CODE_MAX_OUTPUT_TOKENS: ${{ vars.DEV_FIXER_MAX_OUTPUT_TOKENS || '16000' }}
@@ -277,19 +294,7 @@ jobs:
 
           Change nothing under .github/ or .claude/ and never touch .env. Never merge anything.
           EOF
-          timeout --signal=TERM 30m claude -p "$(cat "$RUNNER_TEMP/prompt.md")" \
-            --bare --setting-sources user \
-            --settings "{\"availableModels\":[\"$MODEL\"],\"enforceAvailableModels\":true}" \
-            --model "$MODEL" \
-            --tools "Bash,Read,Edit" \
-            --allowedTools Bash Read Edit \
-            --disallowedTools Agent TaskStop WebFetch WebSearch "mcp__*" \
-              "Edit(.github/**)" "Edit(.claude/**)" \
-              "Bash(gh pr merge *)" "Bash(gh workflow *)" "Bash(git push *--force*)" "Bash(git push * -f*)" \
-            --strict-mcp-config --permission-mode dontAsk --permission-prompts none \
-            --max-turns 80 --max-budget-usd 5 \
-            --output-format stream-json --verbose --no-session-persistence > "$OUT"
-          jq -e -s 'map(select(.type == "result")) | last | .is_error == false' "$OUT" >/dev/null
+          "$RUNNER_TEMP/fixer-claude.sh" "$RUNNER_TEMP/prompt.md"
 
       - name: Report the run
         if: always() && steps.claude.outcome != 'skipped'
@@ -343,6 +348,7 @@ jobs:
           GUARD_OUTCOME: ${{ needs.guard.outputs.outcome }}
           SHORT: ${{ needs.guard.outputs.short }}
           FIX_RESULT: ${{ needs.fix.result }}
+          REASON: ${{ needs.fix.outputs.reason }}
           TELEGRAM_TOKEN: ${{ secrets.RELEASE_TELEGRAM_TOKEN }}
           TELEGRAM_CHAT: ${{ vars.RELEASE_TELEGRAM_CHAT }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
@@ -355,7 +361,10 @@ jobs:
           elif issue=$(gh issue list --repo "$R" --state open --label needs-decision --search "$SHORT in:title" --json url --jq '.[0].url // empty') && [ -n "$issue" ]; then
             outcome="needs-decision issue opened: $issue"
           else
-            outcome="no PR or issue (fixer $FIX_RESULT)"
+            outcome="no PR or issue"
+          fi
+          if [ -z "$GUARD_OUTCOME" ] && [ "$FIX_RESULT" != success ]; then
+            outcome+="; the fixer itself failed: ${REASON:-see the run}"
           fi
           echo "$outcome" | tee -a "$GITHUB_STEP_SUMMARY"
           [ -n "$TELEGRAM_TOKEN" ] && [ -n "$TELEGRAM_CHAT" ] || exit 0
