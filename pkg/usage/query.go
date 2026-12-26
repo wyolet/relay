@@ -101,6 +101,10 @@ type EventQuery struct {
 	FinishReason  []string
 	ErrorKind     []string
 	Refusal       []string
+	SessionID     []string
+
+	// ParentID matches every request of the sessions whose stored parent is listed, whichever of their requests named it. An empty value matches the sessions without a parent.
+	ParentID []string
 
 	// StatusMin / StatusMax restrict by HTTP status. Zero values mean
 	// unbounded on that side. StatusMin=400 picks errors only;
@@ -185,12 +189,13 @@ type SummaryQuery struct {
 	// "model", "host", "policy", "provider", "project", "team",
 	// "principal", "relay_key" (event-time slugs), "project_id", "team_id",
 	// "principal_id", "credential_id",
+	// "session_id" (one group per lane_account_id and session_id, without the events that lack either),
 	// or "tags.<key>" (dynamic, groups on a caller tag's value).
 	// GroupByNone → one row over the whole filtered slice, Group {}.
 	// Empty → "source".
 	GroupBy string
 
-	// Distinct, when set, is a ValidDistinct dimension whose distinct non-empty values each row counts in SummaryRow.Distinct.
+	// Distinct, when set, is a ValidDistinct dimension whose distinct non-empty values each row counts in SummaryRow.Distinct. "session_id" counts an id once per lane_account_id.
 	Distinct string
 }
 

@@ -10,7 +10,7 @@ import (
 	"golang.org/x/sync/errgroup"
 )
 
-// FacetQuery asks for the most frequent values of one dimension over the rows matching EventQuery. Dim must be a group dimension other than GroupByNone.
+// FacetQuery asks for the most frequent values of one dimension over the rows matching EventQuery. Dim must be a group dimension other than GroupByNone. A value is what the filter on Dim takes, so session_id lists an id once for all the accounts it is used in, although grouping by it does not.
 type FacetQuery struct {
 	EventQuery
 	Dim   string
