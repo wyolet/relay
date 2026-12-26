@@ -141,6 +141,15 @@ func (sk *Sink) Sessions(ctx context.Context, q usage.SessionQuery) ([]usage.Ses
 	return usage.Sessions(all, q)
 }
 
+// EraseSessions refuses when a reached session has a title or metadata: they are on the events, which are not rewritten.
+func (sk *Sink) EraseSessions(ctx context.Context, e usage.SessionErase) (int64, error) {
+	all, err := sk.scan(ctx)
+	if err != nil {
+		return 0, err
+	}
+	return 0, usage.RefuseSessionErase(all, e)
+}
+
 // scan fetches and decodes all events from the store, skipping malformed
 // values (so a single bad entry never breaks a query).
 func (sk *Sink) scan(ctx context.Context) ([]usage.Event, error) {

@@ -510,6 +510,13 @@ func (f *fakeUsageReader) Sessions(_ context.Context, q usagelog.SessionQuery) (
 	return usage.Sessions(f.events, q)
 }
 
+func (f *fakeUsageReader) EraseSessions(_ context.Context, e usagelog.SessionErase) (int64, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls++
+	return 0, usage.RefuseSessionErase(f.events, e)
+}
+
 // newUsageHarness mounts the usage + logs read endpoints behind the actor-
 // injecting middleware from scope_test.go. Stores is nil, so a scoped
 // caller resolves to zero owned keys (the fail-closed path).

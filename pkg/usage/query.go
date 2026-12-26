@@ -67,6 +67,9 @@ type Reader interface {
 
 	// Sessions returns the sessions with a request matching q, log-only requests included, the one with the newest matching request first. One session alone is the query for its account and its id.
 	Sessions(ctx context.Context, q SessionQuery) ([]Session, error)
+
+	// EraseSessions clears what e reaches and returns how many of those sessions had a title or metadata. A backend that cannot returns ErrSessionEraseUnsupported when there is something to clear.
+	EraseSessions(ctx context.Context, e SessionErase) (int64, error)
 }
 
 // EventQuery filters the raw event stream. All fields are optional;
