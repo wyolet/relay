@@ -1,10 +1,10 @@
 .PHONY: help dev dev-compose dev-redis dev-down down logs migrate seed seed-wipe seed-reset restart \
         image dev-push push-all local-image run-local image-assets-check \
         version release release-patch release-minor release-major _release _release-preflight \
-        check chart-lint sqlc-generate test test-race test-fuzz test-equivalence test-cover test-race-cover cover-check \
+        check test-changed chart-lint sqlc-generate test test-race test-fuzz test-equivalence test-cover test-race-cover cover-check \
         bench-gate bench-baseline test-integration test-integration-run smoke-mock breakers-reset \
         control-rebuild control-logs control-login control-whoami control-openapi \
-        ui-fetch ui-pin catalog-pin build clean schemas catalog-validate catalog-embed lint-rules lint vulncheck
+        ui-fetch ui-pin catalog-pin build clean schemas catalog-validate catalog-embed wire-bodies lint-rules lint vulncheck
 
 # Load .env if present.
 -include .env
@@ -103,6 +103,7 @@ help: ## Show this help
 	@echo '🧰 Go:'
 	@echo '  make sqlc-generate     regenerate sqlc code'
 	@echo '  make check             CI gate: gofmt, codebase rules, golangci-lint, tests, chart lint'
+	@echo '  make test-changed      build, lint and unit tests of what the branch changed (CHANGED_FROM=origin/dev)'
 	@echo '  make lint              golangci-lint every module'
 	@echo '  make chart-lint        helm lint chart/'
 	@echo '  make test              go test ./...'
@@ -119,6 +120,7 @@ help: ## Show this help
 	@echo '  make ui-fetch          fetch relay-ui $(UI_VERSION) into $(UI_DIST_DIR)'
 	@echo '  make ui-pin UI_VERSION=vX.Y.Z  pin a relay-ui release + its sha256 in versions.env'
 	@echo '  make catalog-pin CATALOG_VERSION=vX.Y.Z  pin a relay-catalog release + its data tarball sha256 in versions.env'
+	@echo '  make wire-bodies       record the request bodies of every catalog binding (sdk/wirerules/testdata)'
 	@echo '  make build             ui-fetch + go build → ./relay'
 	@echo '  make clean             drop UI dist + binary'
 	@echo ''
@@ -352,6 +354,7 @@ ui-pin: ## pin a relay-ui release in versions.env: make ui-pin UI_VERSION=vX.Y.Z
 
 catalog-pin: ## pin a relay-catalog release in versions.env: make catalog-pin CATALOG_VERSION=vX.Y.Z
 	scripts/pin-catalog.sh "$(CATALOG_VERSION)"
+	scripts/record-wire-bodies.sh
 
 SHA256_WRONG := 0000000000000000000000000000000000000000000000000000000000000000
 ASSETS_BUILD := docker buildx build --progress=plain --target assets --output type=cacheonly --no-cache-filter assets
@@ -395,10 +398,12 @@ test-race: ## unit tests under -race (all modules)
 
 # One target at a time: `go test -fuzz` fuzzes a single function per run. Only
 # the parsers of untrusted bearers, of request bodies' model and of stored
-# ciphertext, and the stream summary filters run on upstream bytes, are fuzzed;
+# ciphertext, the async tools search of request bodies, the model reference
+# grammar that grants are written in, and the stream summary filters run on
+# upstream bytes, are fuzzed;
 # every fuzz target's seeds and testdata/fuzz corpus also run as ordinary tests.
 FUZZ_TIME ?= 10s
-test-fuzz: ## fuzz the token parser, the bearer-to-principal resolver, the request model scanner, the sealed-value opener, the stream summary filters and the narrow summary decoders ($(FUZZ_TIME) each)
+test-fuzz: ## fuzz the token parser, the bearer-to-principal resolver, the request model scanner, the sealed-value opener, the stream summary filters, the narrow summary decoders, the async tools search and the model reference grammar ($(FUZZ_TIME) each)
 	cd auth && $(GO_TEST) -run '^$$' -fuzz '^FuzzParse$$' -fuzztime $(FUZZ_TIME) ./token
 	$(GO_TEST) -run '^$$' -fuzz '^FuzzTokenPrincipal$$' -fuzztime $(FUZZ_TIME) ./app/httpapi/inference
 	$(GO_TEST) -run '^$$' -fuzz '^FuzzModelScanner$$' -fuzztime $(FUZZ_TIME) ./app/httpapi/inference
@@ -406,6 +411,11 @@ test-fuzz: ## fuzz the token parser, the bearer-to-principal resolver, the reque
 	cd secret && $(GO_TEST) -run '^$$' -fuzz '^FuzzOpen$$' -fuzztime $(FUZZ_TIME) ./aead
 	cd sdk && $(GO_TEST) -run '^$$' -fuzz '^FuzzSummaryFilter$$' -fuzztime $(FUZZ_TIME) ./adapters
 	cd sdk && $(GO_TEST) -run '^$$' -fuzz '^FuzzSummaryDecode$$' -fuzztime $(FUZZ_TIME) ./adapters
+	cd sdk && $(GO_TEST) -run '^$$' -fuzz '^FuzzUsesAsyncTools$$' -fuzztime $(FUZZ_TIME) ./adapters/anthropic
+	cd sdk && $(GO_TEST) -run '^$$' -fuzz '^FuzzParse$$' -fuzztime $(FUZZ_TIME) ./modelref
+	cd sdk && $(GO_TEST) -run '^$$' -fuzz '^FuzzFormatRoundTrip$$' -fuzztime $(FUZZ_TIME) ./modelref
+	cd sdk && $(GO_TEST) -run '^$$' -fuzz '^FuzzStrictRefusesStar$$' -fuzztime $(FUZZ_TIME) ./modelref
+	cd sdk && $(GO_TEST) -run '^$$' -fuzz '^FuzzPrefixOptionKeepsStrictMeaning$$' -fuzztime $(FUZZ_TIME) ./modelref
 
 test-equivalence: ## exhaustive authz equivalence checks (skipped under -race)
 	$(GO_TEST) -count=1 -run 'TestEquivalence(WithLegacyEvaluator|OverGeneratedWorlds)$$' ./app/authz
@@ -457,7 +467,7 @@ bench-gate: ## fail on an allocs/op regression beyond $(BENCH_ALLOC_TOLERANCE)%
 bench-baseline: ## regenerate $(BENCH_BASELINE) from the current tree
 	@$(call RUN_BENCH,3,--baseline $(BENCH_BASELINE))
 
-lint-rules: ## enforce the canonical-protocol codebase rules (1/2/4/10) via grep
+lint-rules: ## enforce the codebase rules a script can check (CLAUDE.md)
 	./scripts/check-codebase-rules.sh
 
 GOLANGCI_LINT ?= golangci-lint
@@ -485,6 +495,9 @@ check: ## the light CI tier locally: gofmt, codebase rules, golangci-lint, unit 
 	$(MAKE) --no-print-directory test
 	$(MAKE) --no-print-directory chart-lint
 
+test-changed: ## build, lint and unit-test what changed since CHANGED_FROM (default origin/dev), dependents included
+	./scripts/test-changed.sh
+
 chart-lint: ## helm lint chart/
 	helm lint chart
 
@@ -497,6 +510,10 @@ catalog-validate: ## graph-lint and seed-check the public catalog ($$RELAY_CATAL
 
 catalog-embed: ## generate sdk/catalog/catalog.json.gz from the public catalog, checked out at CATALOG_VERSION
 	go run ./cmd/catalog-embed -o sdk/catalog/catalog.json.gz -version $(CATALOG_VERSION) $${RELAY_CATALOG_DIR:-../relay-catalog/data}
+	scripts/record-wire-bodies.sh
+
+wire-bodies: ## record the wire rules and request bodies of every catalog binding in sdk/wirerules/testdata
+	scripts/record-wire-bodies.sh
 
 COMPOSE_TEST    := deploy/compose/docker-compose.test.yml
 TEST_PG_DSN     := postgres://relay:relay@127.0.0.1:5499/relay_test?sslmode=disable
@@ -531,6 +548,7 @@ CH_TEST_PKGS := ./pkg/chttl/... ./pkg/usage/clickhouse/... ./pkg/payload/clickho
 test-clickhouse-run: ## ClickHouse sink tests against $$RELAY_TEST_CH_DSN
 	@[ -n "$$RELAY_TEST_CH_DSN" ] || { echo "test-clickhouse-run: set RELAY_TEST_CH_DSN"; exit 1; }
 	$(GO_TEST) -tags=integration -race -count=1 $(CH_TEST_PKGS)
+	$(GO_TEST) -tags=integration -race -count=1 -run '^TestIntegration_ClickHouse' ./app/httpapi/inference
 
 # Smoke: relay → RELAY_MOCK_BASE_URL (local spec-mock-openai on :5180 by default).
 # Sister repo: ../../spec-mock-openai/ provides the mock binary + fixture corpus.

@@ -4,7 +4,7 @@ import (
 	"fmt"
 
 	"github.com/wyolet/relay/app/manifest"
-	"github.com/wyolet/relay/pkg/modelref"
+	"github.com/wyolet/relay/sdk/modelref"
 )
 
 // checkPolicyRefs validates Policy outbound refs:

@@ -2,12 +2,16 @@ requests.txt — the requests opencode 1.17.11 made against a gateway at `option
 
 One turn produces two requests on either package — a title generation on the small model, then the agent turn carrying the ten built-in tools — and both land on the path the SDK package appends to the base URL: `/chat/completions` for the openai-compatible one, `/messages` for the Anthropic one. The client asks the gateway for no model list and probes no other endpoint; it reads its catalog from its own models source instead (a 4.7 MB `api.json` fetched into `$XDG_CACHE_HOME/opencode/models.json` at startup, which a configured provider then extends).
 
-Auth follows the package: `Authorization: Bearer` on the openai-compatible path, `x-api-key` plus `anthropic-version: 2023-06-01` on the Anthropic one. Both carry `x-session-id` and `x-session-affinity`, which repeat the same session id, and no agent, turn or sub-agent marker of any kind — attribution below the session is by model alone.
+Auth follows the package: `Authorization: Bearer` on the openai-compatible path, `x-api-key` plus `anthropic-version: 2023-06-01` on the Anthropic one. Both carry `x-session-id` and `x-session-affinity`, which repeat the same session id, and no agent or turn marker. A sub-agent runs in a child session, whose requests also carry `x-parent-session-id` (packages/opencode/src/session/llm/request.ts at tag v1.17.11): subagents.txt.
 
 `stream_options: {"include_usage": true}` rides every openai-compatible request even though the fixture config sets no `includeUsage`.
 
 `cache_control` breakpoints are injected by the client, not the model: with `npm: "@ai-sdk/anthropic"` they appear as recorded above regardless of which model is being called. A third capture, openai-compatible with the model id renamed to `claude-fable-4-5`, showed the same injection on a Chat Completions body — there as a `cache_control` key on the message object itself, beside `role` and `content` — because the client's caching pass fires on any model id containing `claude` or `anthropic` too.
 
 Prompt, tool-schema and message values are elided: they are the client's own prompts and the recording machine's paths, neither of which is part of the contract. Field names, ordering, header sets and the small scalar values are verbatim. The api keys were dummies.
+
+subagents.txt — opencode 1.17.11 (npm `opencode-ai`), recorded 2026-12-26 as ../README describes: the main conversation and a subagent, which has no agent tool of its own. The command was `opencode run '<prompt>'` with the openai-compatible provider in OPENCODE_CONFIG_CONTENT; the agent tool is `task`.
+
+subagents-2.txt — opencode 2.6.7 (npm `@opencode/cli`), recorded the same way: the main conversation, a subagent, a subagent of that one, and a fork of the main conversation. The commands were `opencode run --auto '<prompt>'` and then `opencode run --auto --continue --fork '<prompt>'`, with the provider under `providers` in the config file and `package: "@opencode/ai/providers/openai-compatible"`; the agent tool is `subagent`. x-opencode-session-id is the conversation's own id; x-session-id is the parent's for a subagent, also a nested one, and the source's for a fork.
 
 Refresh this when a client release changes the contract; the profile edits follow the fixture, never the other way round.

@@ -2,4 +2,6 @@ requests.txt — every request claude-cli 2.1.278 made against a gateway at `ANT
 
 Request bodies are omitted (they carry the recording machine's paths), and the X-WR-API-Key the recording machine's own settings injected is redacted — it is not part of the client's contract.
 
+subagents.txt — claude-cli 2.1.358 (npm `@anthropic-ai/claude-code`), recorded 2026-12-26 as ../README describes: the main conversation, a subagent and a subagent of that one. The command was `claude -p '<prompt>' --allowedTools Agent` with ANTHROPIC_BASE_URL as above, ANTHROPIC_AUTH_TOKEN, CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY=1 and CLAUDE_CODE_GATEWAY_HINT_HEADERS=1; the agent tool is `Agent`. Every request carries the session id of the main conversation, a subagent's also x-claude-code-agent-id, and a nested one's x-claude-code-parent-agent-id. A teammate with a chosen agent id is not recorded: an agent started with a `name` in a `claude -p` run still got a generated one.
+
 Refresh this when a client release changes the contract; the profile edits follow the fixture, never the other way round.

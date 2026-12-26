@@ -3,7 +3,7 @@ package catalogvalidate
 import (
 	"fmt"
 
-	"github.com/wyolet/relay/pkg/modelref"
+	"github.com/wyolet/relay/sdk/modelref"
 )
 
 // validateModelRef parses one model-ref DSL string a policy holds at field

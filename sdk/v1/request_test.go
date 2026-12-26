@@ -10,20 +10,21 @@ import (
 func TestRequest_MarshalJSON(t *testing.T) {
 	temp := 0.7
 	req := &Request{
-		Model:        ModelRefs{"m"},
-		Instructions: "be concise",
-		Input:        []Item{&Message{Role: RoleUser, Content: []Part{&TextPart{Text: "hi"}}}},
-		ModelConfig:  map[string]*ModelOpts{"m": {Sampling: &SamplingParams{Temperature: &temp}}},
-		Tools:        &ToolsConfig{Definitions: Tools{&FunctionTool{Name: "search", Parameters: json.RawMessage(`{}`)}}, Choice: &ToolChoice{Mode: "auto"}},
-		CacheConfig:  &CacheConfig{Tools: true},
-		OutputMode:   OutputModeSync,
-		User:         "u1",
-		Metadata:     map[string]string{"k": "v"},
-		Extensions:   map[string]json.RawMessage{"safety": json.RawMessage(`{"level":2}`)},
+		Model:         ModelRefs{"m"},
+		Instructions:  "be concise",
+		Input:         []Item{&Message{Role: RoleUser, Content: []Part{&TextPart{Text: "hi"}}}},
+		ModelConfig:   map[string]*ModelOpts{"m": {Sampling: &SamplingParams{Temperature: &temp}}},
+		Tools:         &ToolsConfig{Definitions: Tools{&FunctionTool{Name: "search", Parameters: json.RawMessage(`{}`)}}, Choice: &ToolChoice{Mode: "auto"}},
+		CacheConfig:   &CacheConfig{Tools: true},
+		SessionConfig: &SessionConfig{ID: "s-2", ParentID: "s-1", LastMessageID: "msg_1", Seq: new(int64(0)), Title: new(""), Metadata: map[string]string{}},
+		OutputMode:    OutputModeSync,
+		User:          "u1",
+		Metadata:      map[string]string{"k": "v"},
+		Extensions:    map[string]json.RawMessage{"safety": json.RawMessage(`{"level":2}`)},
 	}
 	wire := `{"model":"m","instructions":"be concise","input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"hi"}]}],` +
 		`"model_config":{"m":{"sampling":{"temperature":0.7}}},"tools":{"definitions":[{"type":"function","name":"search","parameters":{}}],"choice":"auto"},` +
-		`"cache_config":{"tools":true},"output_mode":"sync","user":"u1","metadata":{"k":"v"},"extensions":{"safety":{"level":2}}}`
+		`"cache_config":{"tools":true},"session_config":{"id":"s-2","parent_id":"s-1","last_message_id":"msg_1","seq":0,"title":"","metadata":{}},"output_mode":"sync","user":"u1","metadata":{"k":"v"},"extensions":{"safety":{"level":2}}}`
 	wantJSON(t, req, wire)
 
 	back, err := Parse([]byte(wire))

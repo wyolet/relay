@@ -72,6 +72,9 @@ type RouteHop struct {
 	ParamRenames []host.ParamRename
 	// UpstreamModel is the model name sent through this hop: the binding's upstreamName when it applies (binding.UpstreamNameFor), which wins over an alias the host does not know, else the alias's or the snapshot's name.
 	UpstreamModel string
+	// Providers and Snapshot are the catalog's names for the model sent: its provider slug, as the list a polyfill.Target takes so a request builds none, and its snapshot's name. Empty when the catalog has none.
+	Providers []string
+	Snapshot  string
 }
 
 // CallerCounters returns the caller rungs' counters of this hop.
@@ -287,8 +290,17 @@ func (t *RouteTable) fill(ref string) *Route {
 	if r.UpstreamModel == "" && res.Snapshot != nil {
 		r.UpstreamModel = res.Snapshot.Upstream()
 	}
+	var providers []string
+	if r.Provider != "" {
+		providers = []string{r.Provider}
+	}
 	for i := range r.Hops {
-		r.Hops[i].UpstreamModel = r.Hops[i].Binding.UpstreamNameFor(r.Model, r.UpstreamModel)
+		hop := &r.Hops[i]
+		hop.UpstreamModel = hop.Binding.UpstreamNameFor(r.Model, r.UpstreamModel)
+		hop.Providers = providers
+		if res.Snapshot != nil {
+			hop.Snapshot = res.Snapshot.Name
+		}
 	}
 	if len(r.Hops) > 0 {
 		r.UpstreamModel = r.Hops[0].UpstreamModel

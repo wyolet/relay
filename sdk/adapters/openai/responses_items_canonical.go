@@ -31,6 +31,7 @@ func responsesItemToCanonical(item ResponsesItem) (v1.Item, error) {
 		}, nil
 
 	case *ResponsesFunctionCall:
+		// canonical: async dropped, here and on a custom_tool_call — any canonical call can run in the background, and whoever runs it says so with the status of its outputs.
 		return &v1.FunctionCall{
 			ID:        v.ID,
 			CallID:    v.CallID,
@@ -158,6 +159,29 @@ func responsesInputItemFromCanonical(item v1.Item, custom *responsesCustomLoweri
 	return ritem
 }
 
+// responsesDropRepeatedID takes the id off a message or a call when an earlier item, noted in sent, has it. The other adapters number the items of each response from 0, so their ids repeat within a conversation, and the API refuses a request with two items of one id. The first keeps it, so what was sent before stays the same.
+//
+// canonical: a repeated item id dropped — ids are optional on input, and call_id links a call to its outputs.
+func responsesDropRepeatedID(item ResponsesItem, sent map[string]bool) {
+	var id *string
+	switch v := item.(type) {
+	case *ResponsesMessage:
+		id = &v.ID
+	case *ResponsesFunctionCall:
+		id = &v.ID
+	case *ResponsesCustomToolCall:
+		id = &v.ID
+	default:
+		return
+	}
+	if sent[*id] {
+		*id = ""
+	}
+	if *id != "" {
+		sent[*id] = true
+	}
+}
+
 // responsesItemFromCanonical converts a canonical v1.Item to a ResponsesItem.
 // custom decides which function calls go back out as freeform custom_tool_call items; it may be nil when the caller has no request to read tool definitions from, in which case every call stays a function_call.
 func responsesItemFromCanonical(item v1.Item, custom *responsesCustomLowering) ResponsesItem {
@@ -207,23 +231,21 @@ func responsesItemFromCanonical(item v1.Item, custom *responsesCustomLowering) R
 		}
 
 	case *v1.FunctionCallOutput:
+		// canonical: FunctionCallOutput.Status/RunningSeconds/SilentSeconds dropped — a Responses function_call_output has no field for them; v1.FailureAsText writes StatusFailed out as text, polyfill.AsyncToolsFallback or responsesOutputWithState the others.
 		// canonical: ItemCacheConfig.Anchor dropped — OpenAI caches prefixes automatically; a per-item breakpoint has no wire form.
-		// A tool result carries neither name nor provider data, so its call id — recorded when the matching call was emitted just above — is the only thing that pairs it with a custom tool.
-		if custom.isCustomOutput(v.CallID) {
-			// canonical: typed parts on a custom tool result dropped — the Responses custom_tool_call_output takes a plain string.
-			return &ResponsesCustomToolCallOutput{CallID: v.CallID, Output: v.Output}
-		}
-		out := &ResponsesFunctionCallOutput{
-			CallID: v.CallID,
-			Output: v.Output,
-		}
+		v = v1.FailureAsText(v)
+		var content []ResponsesPart
 		for _, p := range v.Content {
 			rp := responsesPartFromCanonical(p, false) // tool result is model input
 			if rp != nil {
-				out.Content = append(out.Content, rp)
+				content = append(content, rp)
 			}
 		}
-		return out
+		// A tool result carries neither name nor provider data, so its call id — recorded when the matching call was emitted just above — is the only thing that pairs it with a custom tool.
+		if custom.isCustomOutput(v.CallID) {
+			return &ResponsesCustomToolCallOutput{CallID: v.CallID, Output: v.Output, Content: content}
+		}
+		return &ResponsesFunctionCallOutput{CallID: v.CallID, Output: v.Output, Content: content}
 
 	case *v1.Reasoning:
 		r := &ResponsesReasoning{

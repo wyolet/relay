@@ -19,7 +19,7 @@ import (
 	"github.com/wyolet/relay/pkg/catalogkind/provider"
 	"github.com/wyolet/relay/pkg/catalogkind/ratelimit"
 	"github.com/wyolet/relay/pkg/engine"
-	"github.com/wyolet/relay/pkg/modelref"
+	"github.com/wyolet/relay/sdk/modelref"
 )
 
 // CatalogIndex is the catalog a route fill resolves against: a snapshot of the catalog kinds alone, with each host's enabled bindings for expanding scoped upstream rules.

@@ -34,15 +34,17 @@ func (c *Client) Generate(ctx context.Context, req *v1.Request) (*Response, erro
 	}
 	if resp.status/100 != 2 {
 		rep.failed(resp.status, nil)
-		return nil, parseAPIError(c.host(), resp.status, body)
+		return nil, c.refusal(resp, body)
 	}
-	wire, err := c.translator.ParseResponse(body)
+	wire, err := resp.reader.ParseResponse(body)
 	if err != nil {
 		rep.failed(resp.status, err)
 		return nil, err
 	}
 	rep.succeeded(resp.status, wire)
-	return c.wrapResponse(wire), nil
+	out := c.wrapResponse(wire)
+	out.warnings = parseWarnings(resp.warnings)
+	return out, nil
 }
 
 // GenerateStream runs a streaming generation. The returned *Stream yields
@@ -60,19 +62,27 @@ func (c *Client) GenerateStream(ctx context.Context, req *v1.Request) (*Stream, 
 		body, _ := io.ReadAll(resp.body)
 		_ = resp.body.Close()
 		rep.failed(resp.status, nil)
-		return nil, parseAPIError(c.host(), resp.status, body)
+		return nil, c.refusal(resp, body)
 	}
 	rep.streamStarted(resp.status)
 	sc := bufio.NewScanner(resp.body)
 	sc.Buffer(make([]byte, 64*1024), 4*1024*1024)
 	sc.Split(v1.SplitSSEFrames)
 	return c.wrapStream(&Stream{
-		body:    resp.body,
-		sc:      sc,
-		toCanon: c.translator.NewToCanonicalStream(),
-		start:   start,
-		report:  rep,
+		body:     resp.body,
+		sc:       sc,
+		toCanon:  resp.reader.NewToCanonicalStream(),
+		start:    start,
+		report:   rep,
+		warnings: parseWarnings(resp.warnings),
 	}), nil
+}
+
+// refusal is the error for resp, a non-2xx answer with the given body.
+func (c *Client) refusal(resp *rtResponse, body []byte) *APIError {
+	e := parseAPIError(c.host(), resp.status, body)
+	e.Warnings = parseWarnings(resp.warnings)
+	return e
 }
 
 func (c *Client) wrapResponse(r *v1.Response) *Response {
@@ -105,6 +115,7 @@ func (c *Client) roundTrip(ctx context.Context, req *v1.Request, mode string, re
 	}
 	r := *req // shallow copy: don't mutate the caller's request
 	r.OutputMode = mode
+	r.RequestConfig = c.requestConfig(req.RequestConfig)
 	if c.target.upstream != "" {
 		if len(r.Model) == 0 {
 			r.Model = v1.ModelRefs{c.target.upstream}
@@ -113,7 +124,7 @@ func (c *Client) roundTrip(ctx context.Context, req *v1.Request, mode string, re
 			r.Model[0] = c.target.upstream
 		}
 	}
-	body, err := c.serializeRequest(&r)
+	body, reader, warnings, err := c.serializeRequest(&r)
 	if err != nil {
 		return nil, fmt.Errorf("relay client: serialize request: %w", err)
 	}
@@ -128,7 +139,34 @@ func (c *Client) roundTrip(ctx context.Context, req *v1.Request, mode string, re
 		path = c.pathFn(model, mode == v1.OutputModeStream)
 	}
 	rep.requestSent(req, r.Model)
-	return c.transport.roundTrip(ctx, c, path, body)
+	resp, err := c.transport.roundTrip(ctx, c, path, body)
+	if err != nil {
+		return nil, err
+	}
+	resp.reader = reader
+	resp.warnings = append(resp.warnings, warnings...)
+	return resp, nil
+}
+
+// requestConfig returns asked with the client's own async_tools where it names none. asked is not modified.
+func (c *Client) requestConfig(asked *v1.RequestConfig) *v1.RequestConfig {
+	if c.asyncTools == "" {
+		return asked
+	}
+	var config v1.RequestConfig
+	if asked != nil {
+		config = *asked
+	}
+	var translation v1.TranslationConfig
+	if config.Translation != nil {
+		translation = *config.Translation
+	}
+	if translation.AsyncTools != "" {
+		return asked
+	}
+	translation.AsyncTools = c.asyncTools
+	config.Translation = &translation
+	return &config
 }
 
 // host returns the authority of the client's base URL, used to attribute

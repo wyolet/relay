@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	v1 "github.com/wyolet/relay/sdk/v1"
@@ -39,7 +40,10 @@ func FuzzSummaryDecode(f *testing.F) {
 			resp, perr := s.tr.ParseResponse(body)
 			switch {
 			case perr == nil:
-				want := v1.Summary{Tokens: resp.Usage, FinishReason: resp.FinishReason, ServiceTier: resp.ServiceTier}
+				want := v1.Summary{Tokens: resp.Usage, FinishReason: resp.FinishReason, ServiceTier: resp.ServiceTier, ResponseID: resp.ID}
+				if strings.HasPrefix(want.ResponseID, madeUpID) && !strings.HasPrefix(got.ResponseID, madeUpID) {
+					want.ResponseID = ""
+				}
 				if gerr != nil || !reflect.DeepEqual(got, want) {
 					t.Errorf("%s: narrow %+v (%v), ParseResponse %+v", s.name, got, gerr, want)
 				}

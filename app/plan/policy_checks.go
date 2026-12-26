@@ -14,7 +14,7 @@ import (
 	"github.com/wyolet/relay/pkg/catalogkind/policy"
 	"github.com/wyolet/relay/pkg/catalogkind/ratelimit"
 	"github.com/wyolet/relay/pkg/engine"
-	"github.com/wyolet/relay/pkg/modelref"
+	"github.com/wyolet/relay/sdk/modelref"
 )
 
 // policyCheck is the kind of the policy checks' output, which they never build: a check only attaches issues to the policy.

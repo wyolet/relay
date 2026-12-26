@@ -6,7 +6,7 @@
 // that adapter's test — so no request field drops silently (rule 11).
 //
 // Scope: Request and the config structs under it (ModelOpts, CacheConfig,
-// ToolsConfig, FunctionTool). Input items and responses are out of scope —
+// RequestConfig, SessionConfig, ToolsConfig, FunctionTool). Input items and responses are out of scope —
 // adapters cover those with per-item round-trip tests.
 package fidelity
 
@@ -64,6 +64,13 @@ var fields = []field{
 	{"CacheConfig.History", ""},
 	{"CacheConfig.Key", "fidelity-cache-key"},
 	{"CacheConfig.TTL", ""},
+	{"RequestConfig.Translation.AsyncTools", ""},
+	{"SessionConfig.ID", "fidelity-session-id"},
+	{"SessionConfig.ParentID", "fidelity-session-parent"},
+	{"SessionConfig.LastMessageID", "fidelity-session-last"},
+	{"SessionConfig.Seq", "6172839"},
+	{"SessionConfig.Title", "fidelity-session-title"},
+	{"SessionConfig.Metadata", "fidelity-session-value"},
 	{"OutputMode", ""},
 	{"User", "fidelity-user"},
 	{"Metadata", "fidelity-meta-value"},
@@ -73,7 +80,7 @@ var fields = []field{
 // Request returns a fresh fully-populated canonical request. Effort is
 // "medium", Summary "detailed", Verbosity "low", Format.Type "json_schema",
 // Format.Strict false, tool Strict true, Choice forces fidelity_tool (so
-// its Allowed list is moot), Parallel false, both cache flags on with TTL "2h", OutputMode stream.
+// its Allowed list is moot), Parallel false, both cache flags on with TTL "2h", AsyncTools "fallback", OutputMode stream.
 func Request() *v1.Request {
 	f := func(v float64) *float64 { return &v }
 	i := func(v int) *int { return &v }
@@ -119,11 +126,20 @@ func Request() *v1.Request {
 			Choice:   &v1.ToolChoice{Mode: "function", FunctionName: "fidelity_tool", Allowed: []string{"fidelity_tool"}},
 			Parallel: b(false),
 		},
-		CacheConfig: &v1.CacheConfig{Instructions: true, Tools: true, History: true, Key: "fidelity-cache-key", TTL: "2h"},
-		OutputMode:  v1.OutputModeStream,
-		User:        "fidelity-user",
-		Metadata:    map[string]string{"fidelity_meta": "fidelity-meta-value"},
-		Extensions:  map[string]json.RawMessage{"fidelity.unowned": json.RawMessage(`"fidelity-extension"`)},
+		CacheConfig:   &v1.CacheConfig{Instructions: true, Tools: true, History: true, Key: "fidelity-cache-key", TTL: "2h"},
+		RequestConfig: &v1.RequestConfig{Translation: &v1.TranslationConfig{AsyncTools: v1.AsyncToolsFallback}},
+		SessionConfig: &v1.SessionConfig{
+			ID:            "fidelity-session-id",
+			ParentID:      "fidelity-session-parent",
+			LastMessageID: "fidelity-session-last",
+			Seq:           new(int64(6172839)),
+			Title:         new("fidelity-session-title"),
+			Metadata:      map[string]string{"fidelity-session-key": "fidelity-session-value"},
+		},
+		OutputMode: v1.OutputModeStream,
+		User:       "fidelity-user",
+		Metadata:   map[string]string{"fidelity_meta": "fidelity-meta-value"},
+		Extensions: map[string]json.RawMessage{"fidelity.unowned": json.RawMessage(`"fidelity-extension"`)},
 	}
 }
 

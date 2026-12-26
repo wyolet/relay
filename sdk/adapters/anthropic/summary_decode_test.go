@@ -16,6 +16,8 @@ var summaryDecodeSeeds = []string{
 	`{"usage":{"input_tokens":5},"usage":null,"stop_reason":"refusal"}`,
 	"{\"stop_reason\":\"end\\u005fturn\",\"usage\":{\"service_tier\":\"\xff\"}}",
 	`{"usage":{"cache_creation_input_tokens":9,"cache_creation":{"ephemeral_1h_input_tokens":4,"ephemeral_5m_input_tokens":5}}}`,
+	`{"id":7,"usage":{"input_tokens":5}}`,
+	`{"id":"a","ID":"b\u0041","id":null,"id":7}`,
 	`[]`, `null`, `{}`, `{"content":[`,
 }
 

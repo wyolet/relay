@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+
+	"github.com/wyolet/relay/sdk/slug"
 )
 
 // ErrNotFound marks a ref that matches no model, as opposed to an invalid or ambiguous one.
@@ -59,13 +61,13 @@ func indexCatalog(c *Catalog) (*IndexedCatalog, error) {
 		for bi, b := range h.Models {
 			l := loc{hi, bi}
 			ic.addForms(l, b.MetadataName, b.Providers, h.Name)
-			if uk := normRef(b.Name); uk != "" && uk != normRef(b.MetadataName) {
+			if uk := slug.From(b.Name); uk != "" && uk != slug.From(b.MetadataName) {
 				ic.addForms(l, b.Name, b.Providers, h.Name)
 			}
 			for _, a := range b.Aliases {
 				if pre, post, found := strings.Cut(a, "*"); found {
-					if p := normPrefix(pre); p != "" {
-						ic.aliasPatterns = append(ic.aliasPatterns, aliasPattern{prefix: p, suffix: normSuffix(post), l: l})
+					if p := slug.FromPrefix(pre); p != "" {
+						ic.aliasPatterns = append(ic.aliasPatterns, aliasPattern{prefix: p, suffix: slug.FromSuffix(post), l: l})
 					}
 					continue
 				}
@@ -83,21 +85,21 @@ func indexCatalog(c *Catalog) (*IndexedCatalog, error) {
 
 // addAliasForms mirrors addForms into the declared-alias maps.
 func (ic *IndexedCatalog) addAliasForms(l loc, name string, providers []string, host string) {
-	if k := normRef(name); k != "" {
+	if k := slug.From(name); k != "" {
 		ic.aliasBare[k] = append(ic.aliasBare[k], l)
 	}
 	for _, p := range providers {
-		if q := normRef(p + "/" + name); q != "" {
+		if q := slug.From(p + "/" + name); q != "" {
 			ic.aliasQualified[q] = append(ic.aliasQualified[q], l)
 		}
 	}
-	pinKey := normRef(name + "@" + host)
+	pinKey := slug.From(name + "@" + host)
 	if pinKey == "" {
 		return
 	}
 	ic.aliasPinned[pinKey] = l
 	for _, p := range providers {
-		if q := normRef(p + "/" + name + "@" + host); q != "" {
+		if q := slug.From(p + "/" + name + "@" + host); q != "" {
 			ic.aliasPinned[q] = l
 		}
 	}
@@ -109,21 +111,21 @@ func (ic *IndexedCatalog) addAliasForms(l loc, name string, providers []string, 
 // normalize differently — a response's ran-model is the provider's spelling,
 // and it must resolve without the caller keeping a private slug dictionary.
 func (ic *IndexedCatalog) addForms(l loc, name string, providers []string, host string) {
-	if k := normRef(name); k != "" {
+	if k := slug.From(name); k != "" {
 		ic.bare[k] = append(ic.bare[k], l)
 	}
 	for _, p := range providers {
-		if q := normRef(p + "/" + name); q != "" {
+		if q := slug.From(p + "/" + name); q != "" {
 			ic.qualified[q] = append(ic.qualified[q], l)
 		}
 	}
-	pinKey := normRef(name + "@" + host)
+	pinKey := slug.From(name + "@" + host)
 	if pinKey == "" {
 		return
 	}
 	ic.pinned[pinKey] = l
 	for _, p := range providers {
-		if q := normRef(p + "/" + name + "@" + host); q != "" {
+		if q := slug.From(p + "/" + name + "@" + host); q != "" {
 			ic.pinned[q] = l
 		}
 	}
@@ -136,7 +138,7 @@ func (ic *IndexedCatalog) addForms(l loc, name string, providers []string, host 
 // model resolves as-is. Ambiguous bare or provider-qualified refs across
 // multiple hosts return an error listing candidate host@model pins.
 func (ic *IndexedCatalog) Resolve(ref string) (Binding, Host, error) {
-	key := normRef(ref)
+	key := slug.From(ref)
 	if key == "" {
 		return Binding{}, Host{}, fmt.Errorf("catalog: invalid model ref %q", ref)
 	}
@@ -179,7 +181,7 @@ func (ic *IndexedCatalog) Resolve(ref string) (Binding, Host, error) {
 // or genuinely maps to more than one distinct model. Same ref forms + priority
 // as Resolve (real names beat declared aliases; wildcards last).
 func (ic *IndexedCatalog) ResolveModelSlug(ref string) (string, error) {
-	key := normRef(ref)
+	key := slug.From(ref)
 	if key == "" {
 		return "", fmt.Errorf("catalog: invalid model ref %q", ref)
 	}
@@ -215,18 +217,18 @@ func (ic *IndexedCatalog) slugAt(l loc) string {
 }
 
 func (ic *IndexedCatalog) uniqueSlug(key string, locs []loc) (string, error) {
-	var slug string
+	var name string
 	for _, l := range locs {
 		s := ic.slugAt(l)
-		if slug != "" && s != slug {
-			return "", fmt.Errorf("catalog: ref %q maps to multiple models (%q, %q)", key, slug, s)
+		if name != "" && s != name {
+			return "", fmt.Errorf("catalog: ref %q maps to multiple models (%q, %q)", key, name, s)
 		}
-		slug = s
+		name = s
 	}
-	if slug == "" {
+	if name == "" {
 		return "", fmt.Errorf("catalog: model %q %w", key, ErrNotFound)
 	}
-	return slug, nil
+	return name, nil
 }
 
 func (ic *IndexedCatalog) pick(key string, locs []loc) (Binding, Host, error) {

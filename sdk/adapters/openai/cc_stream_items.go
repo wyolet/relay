@@ -77,6 +77,7 @@ func (s *ccToCanonicalStream) handleTextDelta(text string) ([]v1.SSEFrame, error
 }
 
 func (s *ccToCanonicalStream) handleToolCallDelta(tc ToolCallChunk) ([]v1.SSEFrame, error) {
+	s.calls = true
 	var frames []v1.SSEFrame
 
 	// Close open message item.

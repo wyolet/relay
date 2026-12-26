@@ -26,7 +26,7 @@ import (
 
 	"github.com/wyolet/relay/app/refcheck"
 	"github.com/wyolet/relay/pkg/catalogkind/policy"
-	"github.com/wyolet/relay/pkg/modelref"
+	"github.com/wyolet/relay/sdk/modelref"
 )
 
 // guardPolicyModels checks a policy's links and model refs. Links the stored row holds under the same owner, or copied ones, skip the visibility check (refcheck.Checker.Held).

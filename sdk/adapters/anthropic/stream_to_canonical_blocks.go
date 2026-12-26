@@ -49,6 +49,11 @@ func (s *anthropicToCanonicalStream) handleContentBlockStart(data []byte) ([]byt
 		return nil, nil
 	}
 
+	if blockType == "tool_use" && s.calls.add(cbs.ContentBlock.Name, s.dropWait) {
+		s.currentBlock = nil
+		return nil, nil
+	}
+
 	var itemType v1.ItemType
 	switch blockType {
 	case "text":

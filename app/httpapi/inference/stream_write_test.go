@@ -28,7 +28,7 @@ import (
 	v1 "github.com/wyolet/relay/sdk/v1"
 )
 
-var updateStreamGolden = flag.Bool("update", false, "rewrite the stream golden files under testdata/stream_canonical/")
+var updateRecorded = flag.Bool("update", false, "record the wire bytes under testdata/ from the current code")
 
 // productionKeepAlive is long enough that no keepalive frame lands during a test, so the counts below are the stream's own.
 const productionKeepAlive = 15 * time.Second
@@ -82,7 +82,7 @@ func checkStreamGolden(t *testing.T, name string, got []byte) {
 	t.Helper()
 	got = clockFields.ReplaceAll(got, []byte(`"$1":0`))
 	path := filepath.Join("testdata", "stream_canonical", name+".golden")
-	if *updateStreamGolden {
+	if *updateRecorded {
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			t.Fatal(err)
 		}

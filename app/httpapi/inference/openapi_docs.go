@@ -205,7 +205,7 @@ func generationResponses(api huma.API, spec *adapter.Spec) map[string]*huma.Resp
 	return out
 }
 
-// documentRequestBody adds the generation route's request body and the account header to the document only. Declared on the operation before registration, huma would read and validate them itself, ahead of the handler's own streaming read and LaneMiddleware.
+// documentRequestBody adds the generation route's request body and the account and session headers to the document only. Declared on the operation before registration, huma would read and validate them itself, ahead of the handler's own streaming read and LaneMiddleware.
 func documentRequestBody(api huma.API, path string, spec *adapter.Spec) {
 	if item := api.OpenAPI().Paths[path]; item != nil && item.Post != nil {
 		item.Post.RequestBody = generationRequestBody(spec)
@@ -213,6 +213,16 @@ func documentRequestBody(api huma.API, path string, spec *adapter.Spec) {
 			Name:        httpheader.HeaderAccount,
 			In:          "header",
 			Description: "Id or name of the account to run the request in and charge it to, instead of the credential's default; one the credential's principal holds, and for a token scoped to a project one inside that project, else 403 account_not_held. Wins over a /a/{account}/ prefix and the account's own host.",
+			Schema:      &huma.Schema{Type: huma.TypeString},
+		}, &huma.Param{
+			Name:        httpheader.HeaderSession,
+			In:          "header",
+			Description: "The session the request belongs to: a unique id of 1 to 256 bytes, made once per session and sent with every request of it. Wins over a known client's own session header; a session_config in the body wins over it. An unusable value makes no session and never fails the request.",
+			Schema:      &huma.Schema{Type: huma.TypeString},
+		}, &huma.Param{
+			Name:        httpheader.HeaderParentSession,
+			In:          "header",
+			Description: "The session that X-WR-Session was started from. Ignored without X-WR-Session.",
 			Schema:      &huma.Schema{Type: huma.TypeString},
 		})
 	}

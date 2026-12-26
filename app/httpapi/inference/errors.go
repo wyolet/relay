@@ -155,6 +155,9 @@ func mapPipelineErr(w http.ResponseWriter, err error) {
 		writeAPIError(w, http.StatusBadGateway, "server_error", "upstream_unavailable", "all upstream keys failed")
 	case errors.Is(err, pipeline.ErrAdapterMissing):
 		writeAPIError(w, http.StatusInternalServerError, "server_error", "no_adapter", "adapter missing")
+	case errors.Is(err, v1.ErrUnsupportedRequest):
+		// The only hop left to call could not be sent the request.
+		writeAPIError(w, http.StatusBadRequest, "invalid_request_error", "unsupported_request", err.Error())
 	default:
 		// Transport errors embed the request URL; callers know hosts by slug only.
 		writeAPIError(w, http.StatusBadGateway, "server_error", "upstream_error", httpheader.SafeUpstreamError("upstream", err), "err", err)

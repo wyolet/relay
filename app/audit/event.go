@@ -75,4 +75,6 @@ type Event struct {
 	Outcome  Outcome   `json:"outcome"          doc:"The verdict and the status returned."`
 	Request  Request   `json:"request"          doc:"The HTTP request."`
 	Change   *Change   `json:"change,omitempty" doc:"What a write changed; absent for reads and refusals."`
+	// Counts are numbers only, never ids or content.
+	Counts map[string]int64 `json:"counts,omitempty" doc:"How many things the action reached, by name, such as sessions cleared by logs.erase; absent for an action that counts nothing."`
 }

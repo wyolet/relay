@@ -1,0 +1,4 @@
+data: {"candidates":[{"content":{"parts":[{"text":"The first three"}],"role":"model"},"index":0}],"usageMetadata":{"promptTokenCount":20,"totalTokenCount":20},"modelVersion":"gemini-2.5-flash","responseId":"cut"}
+
+data: {"candidates":[{"content":{"parts":[{"text":" reasons are"}],"role":"model"},"finishReason":"MAX_TOKENS","index":0}],"usageMetadata":{"promptTokenCount":20,"candidatesTokenCount":16,"totalTokenCount":36},"modelVersion":"gemini-2.5-flash","responseId":"cut"}
+

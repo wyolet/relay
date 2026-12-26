@@ -1,0 +1,45 @@
+{
+  "id": "resp_write",
+  "object": "response",
+  "created_at": 1783670400,
+  "model": "gpt-6.2-sol",
+  "status": "completed",
+  "output": [
+    {
+      "type": "message",
+      "id": "msg_write",
+      "status": "completed",
+      "role": "assistant",
+      "content": [
+        {
+          "type": "output_text",
+          "text": "Amounts above $565 require approval from a second clerk.",
+          "annotations": [],
+          "logprobs": []
+        }
+      ]
+    }
+  ],
+  "usage": {
+    "input_tokens": 5274,
+    "output_tokens": 15,
+    "total_tokens": 5289,
+    "input_tokens_details": {
+      "cached_tokens": 5240,
+      "cache_write_tokens": 31
+    },
+    "output_tokens_details": {
+      "reasoning_tokens": 0
+    }
+  },
+  "service_tier": "default",
+  "error": null,
+  "incomplete_details": null,
+  "instructions": "Policy handbook, version 9.",
+  "temperature": null,
+  "top_p": null,
+  "parallel_tool_calls": true,
+  "tools": [],
+  "metadata": {},
+  "tool_choice": "auto"
+}

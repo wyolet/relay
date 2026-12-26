@@ -84,21 +84,42 @@ func contractIncr(t *testing.T, factory storeFactory) {
 	}
 }
 
+// waitGone waits for a key given ttl right after since to end. It fails when the key ends before ttl has passed, or is still there long after.
+func waitGone(t *testing.T, s kv.Store, key string, since time.Time, ttl time.Duration) {
+	t.Helper()
+	const (
+		clockDrift = 100 * time.Millisecond // the server counts ttl on its own clock
+		overdue    = 10 * time.Second
+	)
+	for {
+		last := time.Since(since) > ttl+overdue
+		_, err := s.Get(context.Background(), key)
+		age := time.Since(since)
+		switch {
+		case errors.Is(err, kv.ErrNotFound):
+			if age < ttl-clockDrift {
+				t.Fatalf("%q was gone after %s, want it kept for %s", key, age, ttl)
+			}
+			return
+		case err != nil:
+			t.Fatal(err)
+		case last:
+			t.Fatalf("%q was still there after %s, want it gone after %s", key, age, ttl)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
 func contractTTL(t *testing.T, factory storeFactory) {
 	t.Helper()
 	ctx := context.Background()
 	s := factory(t)
 
-	if err := s.Set(ctx, "ttl-key", []byte("val"), 100*time.Millisecond); err != nil {
+	set := time.Now()
+	if err := s.Set(ctx, "ttl-key", []byte("val"), time.Second); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Get(ctx, "ttl-key"); err != nil {
-		t.Fatalf("expected value before expiry, got %v", err)
-	}
-	time.Sleep(200 * time.Millisecond)
-	if _, err := s.Get(ctx, "ttl-key"); !errors.Is(err, kv.ErrNotFound) {
-		t.Fatalf("expected ErrNotFound after expiry, got %v", err)
-	}
+	waitGone(t, s, "ttl-key", set, time.Second)
 	// An expired key is gone from prefix scans too.
 	entries, err := s.Range(ctx, "ttl-")
 	if err != nil {
@@ -137,18 +158,15 @@ func contractExpire(t *testing.T, factory storeFactory) {
 	ctx := context.Background()
 	s := factory(t)
 
-	if err := s.Set(ctx, "exp-key", []byte("v"), 50*time.Millisecond); err != nil {
+	if err := s.Set(ctx, "exp-key", []byte("v"), time.Hour); err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(20 * time.Millisecond)
-	if err := s.Expire(ctx, "exp-key", 200*time.Millisecond); err != nil {
+	renewed := time.Now()
+	if err := s.Expire(ctx, "exp-key", time.Second); err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(80 * time.Millisecond)
-	if _, err := s.Get(ctx, "exp-key"); err != nil {
-		t.Fatalf("expected key after Expire reset, got %v", err)
-	}
-	if err := s.Expire(ctx, "no-such", 100*time.Millisecond); !errors.Is(err, kv.ErrNotFound) {
+	waitGone(t, s, "exp-key", renewed, time.Second)
+	if err := s.Expire(ctx, "no-such", time.Second); !errors.Is(err, kv.ErrNotFound) {
 		t.Fatalf("want ErrNotFound, got %v", err)
 	}
 }

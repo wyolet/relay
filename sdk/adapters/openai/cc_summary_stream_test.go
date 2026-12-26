@@ -12,6 +12,10 @@ import (
 // translate every frame.
 type translateAll struct{ v1.Translator }
 
+func (a translateAll) StreamResponseID(chunk []byte) string {
+	return a.Translator.(v1.StreamResponseID).StreamResponseID(chunk)
+}
+
 // checkSummaryFrames feeds frames through one summary stream, checking the
 // predicate's verdict on each, then checks that the filtered summaries equal
 // the unfiltered ones and returns the filtered one.
@@ -57,7 +61,8 @@ func TestCCSummaryFrame(t *testing.T) {
 		{"nulls with spaced keys", `data: { "usage" : null , "choices" : [ { "delta" : { "content" : "hi" , "refusal" : null } , "finish_reason" : null } ] }`, false},
 		{"empty refusal and finish", `data: {"choices":[{"delta":{"refusal":""},"finish_reason":""}]}`, false},
 		{"usage named in content", `data: {"choices":[{"delta":{"content":"\"usage\":{\"x\":1}, \"finish_reason\":\"stop\""}}]}`, false},
-		{"tool-call delta", `data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{\"a\":"}}]},"finish_reason":null}]}`, false},
+		{"first tool-call delta", `data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{\"a\":"}}]},"finish_reason":null}]}`, true},
+		{"empty tool calls", `data: {"choices":[{"delta":{"content":"a","tool_calls":[]},"finish_reason":null}]}`, false},
 		{"reasoning delta", `data: {"choices":[{"delta":{"reasoning_content":"think"},"finish_reason":null}]}`, false},
 		{"second choice finishing", `data: {"choices":[{"delta":{"content":"a"}},{"delta":{},"finish_reason":"stop"}]}`, false},
 		{"DONE", `data: [DONE]`, true},
@@ -99,7 +104,7 @@ func TestCCSummaryFrameSequence(t *testing.T) {
 		{"a tier counts only when it changes",
 			[]string{tier("default", "a"), tier("default", "b"), tier("flex", "c"), tier("flex", "d"), tier("default", "e"), `data: [DONE]`},
 			[]bool{true, false, true, false, true, true},
-			v1.Summary{FinishReason: v1.FinishReasonStop, ServiceTier: "default"}},
+			v1.Summary{FinishReason: v1.FinishReasonStop, ServiceTier: "default", ResponseID: "c"}},
 		{"only the first refusal delta counts",
 			[]string{
 				`data: {"choices":[{"delta":{"role":"assistant","refusal":""}}]}`,

@@ -1,0 +1,50 @@
+[
+  {
+    "user": {
+      "login": "aliboyev-infra-ci[bot]",
+      "type": "Bot"
+    },
+    "state": "COMMENTED",
+    "body": "### Spec checker: met\n\nRequirements: 29 met, 0 not met."
+  },
+  {
+    "user": {
+      "login": "aliboyev-infra-ci[bot]",
+      "type": "Bot"
+    },
+    "state": "COMMENTED",
+    "body": "### Cleanup reviewer: 3 to fix or answer\n\n1. **possible Speculative Generality** [`sdk/polyfill/polyfill.go:158`](https://github.com/wyolet/relay/blob/6005a6ea5581c458649aee21225ea417cd44340e/sdk/polyfill/polyfill.go#L158): Delete Polyfill.Choose, the Auto version, the offered field on Polyfill and definition, the package comment's paragraph on choices and TestChoose, until a request can really ask for a version; keep them only if the spec asks for this API now."
+  },
+  {
+    "user": {
+      "login": "aliboyev-infra-ci[bot]",
+      "type": "Bot"
+    },
+    "state": "DISMISSED",
+    "body": "### Bug reviewer"
+  },
+  {
+    "user": {
+      "login": "aliboyev-infra-ci[bot]",
+      "type": "Bot"
+    },
+    "state": "COMMENTED",
+    "body": "### Perf reviewer: nothing found\n\n<details><summary>Looked at and left alone</summary>"
+  },
+  {
+    "user": {
+      "login": "aliboyev-infra-ci[bot]",
+      "type": "Bot"
+    },
+    "state": "COMMENTED",
+    "body": "### Test reviewer: 5 to fix or answer\n\n1. **Delete** [`internal/adapterspecs/recorded_test.go:19`](https://github.com/wyolet/relay/blob/6005a6ea5581c458649aee21225ea417cd44340e/internal/adapterspecs/recorded_test.go#L19): Delete this file: it sweeps the recorded catalog bodies a third time, through specs that only pass the target on to wirerules.For."
+  },
+  {
+    "user": {
+      "login": "aliboyev-infra-ci[bot]",
+      "type": "Bot"
+    },
+    "state": "APPROVED",
+    "body": "### Bug reviewer\n\nEarlier findings: 8 closed, 0 to try again."
+  }
+]

@@ -13,8 +13,7 @@
 // Configuration mirrors the OpenAI SDK: base URL, API key, auth header/scheme,
 // extra default headers, request path, and HTTP client are all settable.
 //
-// Imports only the standard library, pkg/relay/v1, and the pure vendor
-// translators — none of relay's server-side dependency graph.
+// Imports nothing from the relay server module.
 package client
 
 import (
@@ -54,9 +53,10 @@ type Client struct {
 	relay       *relayCache                            // set by newRelayClient; nil = not a relay client
 	// catalogSource is where a non-relay client's Models and Catalog read; nil = the process-wide catalogsource.Latest().
 	catalogSource *catalogsource.LatestSource
-	// wireRules, when wireRulesSet, replaces the sdk/wirerules row serializeRequest looks up per request (WithWireRules).
+	// wireRules, when wireRulesSet, replaces the sdk/wirerules rules serializeRequest looks up per request (WithWireRules).
 	wireRules    v1.WireRules
 	wireRulesSet bool
+	asyncTools   v1.AsyncTools // default for v1.TranslationConfig.AsyncTools (WithAsyncTools)
 
 	telemetry     *telemetry.Emitter // nil = calls are not reported
 	ownsTelemetry bool               // Close closes the emitter (ForMode built it)
@@ -94,6 +94,9 @@ func WithHeader(k, v string) Option {
 	}
 }
 
+// WithAsyncTools sets the form in which the outputs of running calls reach the model for every request that does not set v1.TranslationConfig.AsyncTools itself, v1.AsyncToolsAuto included. The model gets the same messages, system prompt and tools through relay and from a client that calls the provider. Leave it out to follow the default, which is recommended; v1.AsyncToolsNative says what choosing that one means. Keep one form for a whole session. Like the field on a request, it has the history checked (v1.Request.Validate).
+func WithAsyncTools(form v1.AsyncTools) Option { return func(c *Client) { c.asyncTools = form } }
+
 // New builds a client for an arbitrary translator/target — the extension point
 // for future adapters. Defaults to Authorization: Bearer auth.
 func New(translator v1.Translator, baseURL, path, apiKey string, opts ...Option) *Client {
@@ -127,6 +130,9 @@ func (c *Client) Close() error {
 
 // Relay targets a relay server's canonical endpoint (POST /v1/generate). The
 // primary use: full key pooling, routing, limits, and observability.
+//
+// baseURL is relay's address without /v1, which the client adds. Each request
+// goes to its own Request.Model.
 //
 // Empty baseURL/relayKey fall back to WR_BASE_URL / WR_API_KEY; WR_USAGE,
 // WR_HEADERS, and WR_TIMEOUT supply further defaults. Explicit opts override

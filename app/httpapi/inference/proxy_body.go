@@ -25,7 +25,9 @@ const maxHeldTail = 1 << 10
 var (
 	errProxyBodyTooLarge = &bodyError{http.StatusRequestEntityTooLarge, "request_too_large", fmt.Sprintf("request body has no top-level 'model' in its first %d MiB", proxyMaxBodyBuffer>>20)}
 	errTrailingBytes     = jsonSyntaxError("more than %d bytes after the top-level value", maxHeldTail)
-	errForwardStalled    = &bodyError{http.StatusBadGateway, "upstream_stalled", "the request body stopped moving: the upstream stopped reading it, or the client stopped sending"}
+	errForwardStalled    = &bodyError{http.StatusBadGateway, "upstream_stalled", "the request body stopped moving: the upstream stopped reading it"}
+	errClientStalled     = &bodyError{http.StatusRequestTimeout, "request_timeout", "the request body stalled: no bytes arrived within the idle timeout"}
+	errForwardEnded      = errors.New("request body read after its forward ended")
 )
 
 // scannedBody forwards a proxy request body upstream while a modelScanner checks it. Each chunk read from the client is scanned before it is released, and the bytes from the top-level object's closing brace on are held until the client's body ends, so the upstream receives a complete JSON body only once all of it passed the scan. A rejected body fails the read, which makes the transport abort the upstream request with the body incomplete.
@@ -43,15 +45,17 @@ type scannedBody struct {
 
 	total   atomic.Int64 // bytes read from the client so far
 	drained atomic.Bool  // the client's body was read to its end
-	stopped atomic.Bool  // the body was refused: no more reads of the client
-	// readingSince is when the pending read of the client began (UnixNano), 0 while none is pending.
-	readingSince atomic.Int64
 
 	mu       sync.Mutex
-	refusal  *proxy.BodyError
-	model    string // the body's model once scanned
-	complete bool   // the body was read to its end and passed the scan
-	size     int64  // the body's length, once complete
+	readDone sync.Cond // on mu: a read of the client ended with its outcome recorded
+	// readingSince is when the pending read of the client began, zero while none is pending.
+	readingSince time.Time
+	checking     bool // the pending read is the watch's (checkClient), not the forward's
+	stopped      bool // the forward reads no more of the client
+	refusal      *proxy.BodyError
+	model        string // the body's model once scanned
+	complete     bool   // the body was read to its end and passed the scan
+	size         int64  // the body's length, once complete
 }
 
 // holdProxyBody reads body until its top-level model is known and returns the bytes read with the scannedBody that forwards them and then the rest. A model after the messages makes it hold the whole body, up to proxyMaxBodyBuffer. With needModel false nothing is read here; the scan runs as the body streams.
@@ -121,6 +125,7 @@ func scannedWhole(body []byte) (*scannedBody, *bodyError) {
 // newScannedBody continues scan over src after prefix, which scan has already been fed; closeAt is what that feed returned.
 func newScannedBody(scan *modelScanner, prefix []byte, closeAt int, src io.Reader) *scannedBody {
 	b := &scannedBody{scan: scan, src: src, pending: prefix, model: scan.model}
+	b.readDone.L = &b.mu
 	b.total.Store(int64(len(prefix)))
 	if closeAt >= 0 {
 		b.pending = prefix[:closeAt]
@@ -167,19 +172,99 @@ func (b *scannedBody) Read(p []byte) (int, error) {
 		if len(p) == 0 {
 			return 0, nil
 		}
-		if b.stopped.Load() {
-			b.reject(errForwardStalled)
+		if err := b.beginRead(); err != nil {
+			b.pending, b.held, b.readErr = nil, nil, err
 			continue
 		}
-		b.readingSince.Store(time.Now().UnixNano())
 		n, err := b.src.Read(p)
 		release := b.take(p, n, err)
-		// Cleared once the read's outcome is recorded: the watch must see the refusal or the body's end, never a gap that looks like a stall.
-		b.readingSince.Store(0)
+		b.endRead()
 		if b.readErr == nil && release > 0 {
 			return release, nil
 		}
 	}
+}
+
+// beginRead claims the client for a read of the forward, waiting out a check of the client; it fails once the body was refused or the forward ended.
+func (b *scannedBody) beginRead() error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for b.checking {
+		b.readDone.Wait()
+	}
+	switch {
+	case b.refusal != nil:
+		return b.refusal
+	case b.stopped:
+		return errForwardEnded
+	}
+	b.readingSince = time.Now()
+	return nil
+}
+
+// endRead is called once the read's outcome is recorded: the watch must see the refusal or the body's end, never a gap that looks like a stall.
+func (b *scannedBody) endRead() {
+	b.mu.Lock()
+	b.readingSince, b.checking = time.Time{}, false
+	b.mu.Unlock()
+	b.readDone.Broadcast()
+}
+
+// awaitRead waits for the pending read of the client, if any, to end and its outcome to be recorded.
+func (b *scannedBody) awaitRead() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for !b.readingSince.IsZero() {
+		b.readDone.Wait()
+	}
+}
+
+type bodyProgress int
+
+const (
+	bodyMoving       bodyProgress = iota
+	bodySettled                   // read to its end, or refused
+	bodyUnread                    // the forward did not ask the client for more
+	bodyClientSilent              // a read of the client outlasted its idle deadline
+)
+
+// progress reports how the body moved since last bytes of it were read, with the bytes read by now. On bodyUnread the client is claimed for checkClient, and the caller must endCheck.
+func (b *scannedBody) progress(last int64, idle time.Duration) (int64, bodyProgress) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	total := b.total.Load()
+	switch {
+	case b.drained.Load() || b.refusal != nil:
+		return total, bodySettled
+	case total != last:
+		return total, bodyMoving
+	case b.readingSince.IsZero():
+		b.readingSince, b.checking = time.Now(), true
+		return total, bodyUnread
+	case time.Since(b.readingSince) < 2*idle:
+		return total, bodyMoving
+	}
+	return total, bodyClientSilent
+}
+
+// checkClient reads the client in the place of a forward that stopped asking for more, to tell which side stalled: bytes waiting, or the end of the body, mean the upstream did not take them. What it reads is lost to the forward.
+func (b *scannedBody) checkClient() *bodyError {
+	var next [1]byte
+	if n, err := b.src.Read(next[:]); n == 0 && err != nil && err != io.EOF {
+		return sourceBodyError(err)
+	}
+	return errForwardStalled
+}
+
+// endCheck ends the forward's reads of the client after a checkClient, with e as the refusal, or with none when the forward finished first.
+func (b *scannedBody) endCheck(e *bodyError) {
+	if e != nil {
+		_ = b.refuse(e)
+	}
+	b.mu.Lock()
+	b.stopped = true
+	b.mu.Unlock()
+	b.endRead()
 }
 
 // take scans what a read of the client returned in p[:n] and records how the read ended. It returns how many of those bytes may be released now; the rest are held from the top-level close on.
@@ -241,9 +326,8 @@ func (b *scannedBody) reject(e *bodyError) {
 	b.readErr = b.refuse(e)
 }
 
-// refuse records e as the body's refusal unless one is already recorded, and stops further reads; any goroutine may call it. It returns the refusal in force.
+// refuse records e as the body's refusal unless one is already recorded, which stops further reads; any goroutine may call it. It returns the refusal in force.
 func (b *scannedBody) refuse(e *bodyError) *proxy.BodyError {
-	b.stopped.Store(true)
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if b.refusal == nil {
@@ -296,7 +380,7 @@ func sourceBodyError(err error) *bodyError {
 	case httpmw.IsBodyTooLargeError(err):
 		return &bodyError{http.StatusRequestEntityTooLarge, "request_too_large", err.Error()}
 	case errors.Is(err, os.ErrDeadlineExceeded):
-		return &bodyError{http.StatusRequestTimeout, "request_timeout", "the request body stalled: no bytes arrived within the idle timeout"}
+		return errClientStalled
 	}
 	return &bodyError{http.StatusBadRequest, "read_body", err.Error()}
 }

@@ -442,6 +442,7 @@ func (fx *fixture) chatRow(spanID byte) usagelog.Event {
 			"response_id": "resp_123", "session_id": "conv_9", "service": "billing-agent", "operation": "chat",
 			"reported_provider": "acme", "instance": "pod-a", "client_ip": "192.0.2.1",
 		},
+		SessionID: "conv_9", ResponseID: "resp_123",
 	}
 }
 
@@ -456,6 +457,62 @@ func TestExportRecordsAPricedUsageEvent(t *testing.T) {
 	}
 	if diff := cmp.Diff([]usagelog.Event{fx.chatRow(1)}, fx.events); diff != "" {
 		t.Fatalf("recorded events (-want +got):\n%s", diff)
+	}
+}
+
+// A conversation id relay would refuse as a session id costs the call its session, not its record, and stays in extras without its NUL characters.
+func TestExportSessionIDLimits(t *testing.T) {
+	longest := strings.Repeat("x", 256)
+	for name, tc := range map[string]struct{ reported, want, extra string }{
+		"longest":        {longest, longest, longest},
+		"over the limit": {longest + "x", "", longest + "x"},
+		"NUL character":  {"a\x00b", "", "ab"},
+		"none":           {"", "", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			fx := newFixture(t)
+			span := pbSpan(1, str("gen_ai.operation.name", "chat"), str("gen_ai.request.model", "acme-large"), str("gen_ai.conversation.id", tc.reported))
+			if rec := fx.post(t, otlp.MediaTypeProtobuf, export(t, span)); rec.Code != http.StatusOK || len(fx.events) != 1 {
+				t.Fatalf("status = %d events = %d", rec.Code, len(fx.events))
+			}
+			if ev := fx.events[0]; ev.SessionID != tc.want || ev.Extras["session_id"] != tc.extra {
+				t.Errorf("session_id = %q, extras %q, want %q and %q", ev.SessionID, ev.Extras["session_id"], tc.want, tc.extra)
+			}
+		})
+	}
+}
+
+// Postgres refuses a NUL in text and jsonb, and with it the whole batch the event is in.
+func TestExportedStringsAreStoredWithoutNUL(t *testing.T) {
+	for _, attr := range []string{
+		"gen_ai.provider.name", "gen_ai.request.model", "gen_ai.response.model", "gen_ai.response.id",
+		"gen_ai.response.finish_reasons", "gen_ai.conversation.id", "error.type",
+	} {
+		t.Run(attr, func(t *testing.T) {
+			fx := newFixture(t)
+			span := pbSpan(1, str("gen_ai.operation.name", "chat"), str(attr, "a\x00b"))
+			if rec := fx.post(t, otlp.MediaTypeProtobuf, export(t, span)); rec.Code != http.StatusOK || len(fx.events) != 1 {
+				t.Fatalf("status = %d events = %d", rec.Code, len(fx.events))
+			}
+			stored, err := json.Marshal(fx.events[0])
+			if err != nil {
+				t.Fatal(err)
+			}
+			if bytes.Contains(stored, []byte(`\u0000`)) || !bytes.Contains(stored, []byte(`"ab"`)) {
+				t.Errorf("event = %s, want the value as ab", stored)
+			}
+		})
+	}
+}
+
+func TestExportOfAFailedCallNamesNoResponse(t *testing.T) {
+	fx := newFixture(t)
+	span := pbSpan(1, append(chatAttrs("acme-large"), num("http.response.status_code", 429))...)
+	if rec := fx.post(t, otlp.MediaTypeProtobuf, export(t, span)); rec.Code != http.StatusOK || len(fx.events) != 1 {
+		t.Fatalf("status = %d events = %d", rec.Code, len(fx.events))
+	}
+	if ev := fx.events[0]; ev.ResponseID != "" || ev.SessionID != "conv_9" {
+		t.Errorf("response_id %q session_id %q, want the session alone, as for a relayed call that failed", ev.ResponseID, ev.SessionID)
 	}
 }
 

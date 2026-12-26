@@ -168,20 +168,273 @@ curl http://localhost:8080/v1/generate \
 
 | Field | Meaning |
 | --- | --- |
-| `model` | Model reference, same rules as the vendor shapes. A single string. |
+| `model` | Model reference, same rules as the vendor shapes. A single string; an array is a `400`. |
 | `input` | A string (one user message) or an array of items: `message`, `function_call`, `function_call_output`, `reasoning`. Message `content` is a string or an array of parts (`input_text`, `input_image`, `input_file`). |
 | `instructions` | Start-of-conversation system instructions |
 | `model_config` | Per-model options keyed by model reference: `sampling` (`temperature`, `top_p`, `top_k`, `max_tokens`, `stop`, `seed`, ...), `reasoning`, `output` |
 | `tools` | Tool definitions, tool choice and parallel calls |
 | `cache_config` | Prompt-cache intent. See [Prompt caching](#prompt-caching). |
+| `request_config` | How Relay translates the request: `{"translation": {"async_tools": "auto"}}`. See [Choosing the form](#choosing-the-form). An unknown setting is a `400`. |
+| `session_config` | The session the request belongs to. See [Sessions](#sessions). |
 | `output_mode` | `sync` (default) or `stream` |
 | `metadata`, `user`, `extensions` | Caller metadata, end-user id, and vendor-specific fields that have no canonical form |
 
-The response carries `id`, `model`, `status`, `finish_reason`, `output` (items in the same form as `input`, so they can be appended to the next request) and `usage`, a map of token counts (`input`, `output`, `cache_read`, `cache_creation`, `reasoning`, ...). A refusal comes back as a normal `message` item with `finish_reason: "refusal"`.
+The response carries `id`, `model`, `status`, `finish_reason`, `output` (items in the same form as `input`, so they can be appended to the next request) and `usage`, a map of token counts (`input`, `output`, `cache_read`, `cache_creation`, `reasoning`, ...). A refusal comes back as a normal `message` item with `finish_reason: "refusal"`. A turn that ends normally while a [tool call still runs](#async-tool-calls) has `finish_reason: "waiting"` instead of `"stop"`.
 
 With `output_mode: "stream"` the response is an SSE stream of six event types: `generation.created`, `item.started`, `item.delta`, `item.completed`, `generation.completed` and `error`.
 
 Send `X-WR-Usage: full` to get a `relay_usage` block on the response (on the final event when streaming) with the request id, token counts, upstream attempts and timing. It is added to canonical responses only.
+
+## Async tool calls
+
+A model that calls a slow tool does not have to wait for it. A canonical request can report that a call still runs, how it goes and how it ended, and Relay turns the reports into a form the model understands. Any call can become one that runs in the background: nothing on the tool says so, and the harness, the program that runs the tools, decides while it runs. Relay keeps nothing between requests: it reads all of this from `input`.
+
+This needs Relay v0.33.0 or later.
+
+<Warning>
+An earlier Relay ignores the fields below and does not refuse them. The model then reads the report of a running call as its result.
+</Warning>
+
+### Reporting a call
+
+A call can have several `function_call_output` items. Each is a new item at the end of `input`:
+
+```json
+{
+  "model": "claude-sonnet-5-5",
+  "instructions": "You are a coding agent.\n\n{{relay.async_tools}}",
+  "tools": {"definitions": [
+    {"type": "function", "name": "bash", "description": "Runs a command.", "parameters": {"type": "object", "properties": {"command": {"type": "string"}}}}
+  ]},
+  "input": [
+    {"type": "message", "role": "user", "content": "Run the tests and the linter."},
+    {"type": "function_call", "call_id": "c1", "name": "bash", "arguments": "{\"command\":\"make test\"}"},
+    {"type": "function_call", "call_id": "c2", "name": "bash", "arguments": "{\"command\":\"make lint\"}"},
+    {"type": "function_call_output", "call_id": "c1", "status": "in_progress"},
+    {"type": "function_call_output", "call_id": "c2", "status": "in_progress"},
+    {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "Both are running."}]},
+    {"type": "function_call_output", "call_id": "c2", "status": "completed", "running_seconds": 95, "output": "no issues"},
+    {"type": "message", "role": "user", "content": "How far are the tests?"},
+    {"type": "function_call_output", "call_id": "c1", "status": "in_progress", "running_seconds": 600, "silent_seconds": 5, "output": "120 of 228 done"}
+  ]
+}
+```
+
+| Field | Values |
+| --- | --- |
+| `status` | `in_progress` while the call runs. `completed`, `failed` or `incomplete` (it was stopped, or lost) ends it. Left out, it means `completed`. |
+| `running_seconds` | Optional whole number, 0 or more: how long the call has run |
+| `silent_seconds` | Optional whole number, 0 or more: how long ago it last printed something. From 60 on, the fallback form asks the model whether the call is stuck. |
+| `output` or `content` | The result, or, while the call runs, what it has printed so far or the last lines of it. Optional while it runs. |
+
+What the harness does:
+
+1. When a reply has calls, start them all. Send the next request with an output for **every** one of them: the result of a call that ended quickly, `in_progress` for one that still runs. Wait a few seconds at most, so that quick calls can end. This holds for any `finish_reason`; a call you do not run gets `failed`.
+2. While a call runs, send another `in_progress` output when the model should know how it goes. Relay sends no reports of its own, and each request you send is one the model answers, so when to do it is up to you.
+3. When the call ends, append its final output. Nothing may follow it for that call. Calls end in any order, and the model can make new ones meanwhile.
+4. When you stop a call, or find it gone after a restart, report it as `incomplete`, also when it had no output yet. If the model should be able to stop a call, give it a tool that takes the `call_id`; that tool's own call needs an output too.
+
+Say each thing once: a call without news needs nothing in a request. Outputs and user messages can stand in any order between two replies, from the turn with the first `status` on; Relay sends earlier turns as they stand, except that Claude's native form puts the outputs of every turn first. Something that arrives while a request is under way goes after that request's reply. A request that failed can be sent again as it is.
+
+**A call and all its outputs stay in `input` while it runs.** Relay tells from them that it runs. To shorten a history, take out calls whose result the model has already had, each with all of its outputs.
+
+### What `waiting` asks of the harness
+
+| `finish_reason` | Meaning | Next |
+| --- | --- | --- |
+| `tool_calls` | The model made new calls. | Start them, and send the next request with an output for each. |
+| `waiting` | The turn ended normally and at least one call runs. | Show the text, if there is any: `output` can be `[]`. Send nothing until there is news, which is an output of a call or a user message. Then append it and send. |
+| `stop` | The turn ended normally and no call runs. | Wait for the user. |
+
+Every other reason keeps its meaning while calls run. `waiting` comes from every model, buffered and in the `generation.completed` event of a stream.
+
+### What each model receives
+
+| | Fallback, every model | Native, Claude (Messages) | Native, GPT-6 and later (Responses) |
+| --- | --- | --- | --- |
+| Call | as always | as always | `async: true` on the call and on every tool |
+| Running, first output | an ordinary tool result that says the call runs | a `tool_result` with the status `running` | an output that says the call runs |
+| Progress | a user message that names the call | another running `tool_result` | another output for the call |
+| Final output | a user message that names the call, says how it ended and holds the output | a final `tool_result` | another output for the call |
+
+A call that ends before the next request is an ordinary tool result in all three. The user messages of the fallback say that they come from the program that runs the tools and not from the user. Output that looks like one of these messages is quoted, except in the turns before the one with the first `status`: they were already sent as they stand. None of Relay's texts is in the response or in the [logged request](/concepts/payload-logging), and none belongs in `input`: send the outputs as your tools gave them.
+
+### Explaining it to the model
+
+Write `{{relay.async_tools}}` in the system prompt where the model should read how slow calls work. Relay replaces it with a paragraph worded for the form the model gets. Without it nothing is added; using it is recommended.
+
+It works in `instructions`, in the system messages before the conversation and in hoisted ones. Anywhere else the text is sent as it stands. Any other `{{relay.…}}` in the system prompt, also with spaces inside the braces, is a `400` that quotes it.
+
+### Cache, and changing the model
+
+The same `input` always gives the same messages, so a harness that only appends keeps the [cached prefix](#prompt-caching). These change what was already sent, and everything from that place on is paid for once more:
+
+- **Another model.** It can change between any two requests, also while calls run, and no call or output is lost. The new model starts without a cache.
+- **Another form.** Choose one per session. With `auto`, a later Relay release can move a model to another default; `fallback` or `native` stays as you set it. With `native`, a failover to a host without the native form also changes it.
+- **An edit** to the system prompt, the tools or an earlier item, taking out a call included.
+- **More news of a call after a reply without text or a call**, with [Anthropic's native form](#native-async-tool-calls) only.
+- **The first `status` after a reply without text or a call.** The turn before that reply was sent without one, and is now put in order and, in the fallback, quoted.
+
+A call can run longer than the cache lives. `cache_config.ttl` asks for a longer lifetime.
+
+### When a history is refused
+
+Relay checks the history of a canonical request once an output in it has a `status`, or `async_tools` is set to any value. Each of these is a `400` with the code `translate_request`; its message names the `call_id`, and no provider is called:
+
+- a call without an output between the reply it came in and the next one, or the end of `input`
+- an output for a call that already has a final one
+- an output for a call that does not stand before it in `input`
+
+A value outside the table above is refused in the same way, in every canonical request. In Go, `v1.Request.Validate` finds all of it before the request is sent.
+
+### Choosing the form
+
+`request_config` sets the form for the whole request, whichever model it reaches:
+
+```json
+{"request_config": {"translation": {"async_tools": "auto"}}}
+```
+
+| `async_tools` | Form |
+| --- | --- |
+| `auto` | The default of the model, today the fallback for every model. **Recommended**, and the same as leaving it out, except that the history is always checked. |
+| `fallback` | The fallback. It works on every model and is the form that was measured. |
+| `native` | The vendor's own form where Relay has one, else the fallback with a warning. |
+
+### Native async tool calls
+
+`native` is a choice whose wording and quality have not been measured:
+
+- **OpenAI**: a second output for a call was accepted in a small probe. A smaller model may start a running command again.
+- **Claude**: neither the paragraph that replaces `{{relay.async_tools}}`, with what it says about waiting, nor the line that asks Claude to answer the user first was measured.
+
+OpenAI's form is sent for GPT-6 and later on the Responses API of the host `openai`. Anthropic's is sent for the Claude models that take it on `anthropic`, `google-vertex` and `amazon-bedrock`. It is not for organizations that Anthropic has configured for HIPAA: async tools are not available to them.
+
+With Anthropic's form:
+
+- Relay declares Anthropic's `wait` tool in each request that has tools. When Claude calls it, the call is not in the response: a turn in which Claude only waits has `finish_reason: "waiting"` and `"output": []`. **This can also happen when the tool choice is `required`**, because Claude may choose `wait`. Treat it like any other `waiting`.
+- Relay sends one result of a call between two replies. When a turn had neither text nor a tool call, the outputs around it are joined: the result holds the text, images and files of all of them and the status of the newest. That changes a result already sent, so what follows it is paid for once more.
+- A user message in a turn that ends while a call runs is followed by a line that asks Claude to answer in text before it waits.
+- Keep the tool of a call in the request once the call had a running output, also after it has ended. A request that no longer defines the tool, or leaves it out of the allowed tools, is a `400` that names it.
+
+Everywhere else the request gets the fallback, and the response says so:
+
+```
+X-WR-Warnings: async_tools=fallback; reason=unsupported_by_model
+```
+
+| Reason | Meaning |
+| --- | --- |
+| `unsupported_by_shape` | Relay writes no native form in the wire shape the model is called in |
+| `unsupported_by_model` | The model does not take its vendor's form on this host |
+| `not_known_on_host` | Relay does not know whether the form works on this host |
+| `tool_name_taken` | The request defines a tool named `wait`, the name Anthropic's form needs for its own |
+
+After a failover the warning is about the host that answered. It is found in:
+
+| Transport | Place |
+| --- | --- |
+| HTTP, buffered or streamed | the `X-WR-Warnings` response header |
+| [WebSocket](#websocket) | `warnings` in the `start` frame |
+| [Go SDK](/go-sdk#warnings), through Relay or directly | `Warnings()` of the response or the stream |
+
+### Clients that use a vendor's own form
+
+All of the above is for canonical requests. A client that speaks a vendor's shape can use that vendor's async tools itself: Anthropic's `wait` tool, a running result or a second result for a call on `/anthropic/v1/messages`, or `async: true` on a tool or a call on `/openai/v1/responses`. Relay passes such a request on untouched to a model that takes the form, and never translates it. For any other model, an older one of the same vendor included, or when the model can only be reached through another wire shape, the answer is a `400` `invalid_request_error`:
+
+```
+model "gpt-4o" does not support async tools
+```
+
+On the Responses routes it has the code `async_tools_unsupported`. In [proxy mode](/concepts/proxy-mode) nothing is checked.
+
+## Sessions
+
+`session_config` on a canonical request names the session, or conversation, the request belongs to. Relay records it, so the [control API](/reference/control-api#sessions) can tell what a session cost, which models served it, how much came from the cache and, with [payload logging](/concepts/payload-logging) on, what was said in it. It is optional and works the same over HTTP and in a [WebSocket](#websocket) `payload`. It changes nothing about how the request is routed, cached or answered, and it is never sent to a provider.
+
+```bash
+curl http://localhost:8080/v1/generate \
+  -H "Authorization: Bearer <relay-key>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "model": "gpt-4o",
+    "input": "Why does the login redirect loop?",
+    "session_config": {
+      "id": "01a2b073-3cd3-7aaa-b43f-7bed65f0006b",
+      "title": "Fix the login redirect",
+      "metadata": {"project": "website"}
+    }
+  }'
+```
+
+| Field | Meaning | Values | Any other value |
+| --- | --- | --- | --- |
+| `id` | The session. Required. | A string of 1 to 256 bytes | `400` |
+| `parent_id` | The session this one was started from, such as the one that spawned a subagent or that a fork was taken from. It belongs to the same account and need not exist. | A string of 1 to 256 bytes | `400` |
+| `title` | A display title. An empty string clears it. | A string of up to 512 bytes | `400` |
+| `metadata` | Your own keys. A sent object replaces the stored one whole; `{}` clears it. | Up to 16 keys of up to 64 bytes, with string values of up to 256 bytes | `400` |
+| `last_message_id` | The `id` of the response this request continues from | A string of up to 1,024 bytes | Ignored |
+| `seq` | Your own number for the request. It does not order the turns. | An integer of 0 or more | Ignored |
+
+A field that is `null` counts as left out, and no string may hold a NUL character. `title`, `metadata` and `parent_id` belong to the session: send them once, and again only to change them. The value of the request that started last wins.
+
+- **Make the id once per session, store it, and send it with every request of the session.** Use a unique one, such as a UUID; the Go SDK has [`client.NewSessionID`](/go-sdk#sessions). Relay takes any id and does not judge it, so an id used before, such as `"1"` in every run of a program, continues the old session.
+- **A session belongs to the [account](/concepts/accounts) its requests run in.** The same id in another account is another session. A relay key and an inference token of one user can run in different accounts: a key runs in the user's personal account unless it names another, a token in the user's member account of its project. A program that moves from one to the other gets two sessions. Replacing a key by another of the same account continues the session.
+- **Relay never makes an id up.** A request without one is in no session, and neither is an anonymous [proxy-mode](/concepts/proxy-mode) request, which has no account. In proxy mode a canonical body is forwarded unread, its `session_config` included, and not recorded: name the session with [`X-WR-Session`](#sessions-from-headers) there.
+- **Send `last_message_id`.** When the session is read back, each turn returns only the messages that are new in it, compared with the turn that got that response, in any session of the account. Without it, Relay compares a turn with the 20 turns before it. A turn whose real predecessor lies further back returns its whole history again: nothing is lost, but it is repeated. On the first request of a fork, send the id of the response it was taken from.
+
+```json
+{
+  "model": "gpt-4o",
+  "input": [
+    {"type": "message", "role": "user", "content": "Why does the login redirect loop?"},
+    {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "The cookie is never set."}]},
+    {"type": "message", "role": "user", "content": "Try another fix."}
+  ],
+  "session_config": {
+    "id": "01a2b0c4-8f1e-7b52-9c3d-5e6f70819a2b",
+    "parent_id": "01a2b073-3cd3-7aaa-b43f-7bed65f0006b",
+    "last_message_id": "<id of the response the fork continues from>"
+  }
+}
+```
+
+<Warning>
+`session_config` is stored with payload logging off too, as part of the usage record, and everyone who may read one request of a session can read its title and metadata. Put nothing sensitive in it. See [What is stored with capture off](/concepts/payload-logging#what-is-stored-with-capture-off) and [how to erase it](/concepts/payload-logging#erasing-captured-bodies).
+</Warning>
+
+### Sessions from headers
+
+The vendor shapes have no such field. In them, and in proxy mode, name the session with `X-WR-Session` and the session it was started from with `X-WR-Parent-Session`. The headers work in every shape, and any client can send them; a client that Relay does not know has no other way to name its session.
+
+```bash
+curl http://localhost:8080/openai/v1/chat/completions \
+  -H "Authorization: Bearer <relay-key>" \
+  -H "Content-Type: application/json" \
+  -H "X-WR-Session: 01a2b0c4-8f1e-7b52-9c3d-5e6f70819a2b" \
+  -H "X-WR-Parent-Session: 01a2b073-3cd3-7aaa-b43f-7bed65f0006b" \
+  -d '{"model": "gpt-4o", "messages": [{"role": "user", "content": "Try another fix."}]}'
+```
+
+Leave `X-WR-Parent-Session` out for a session that has no parent. What is said above about `id` and `parent_id` holds for the headers too: make the id once, store it, and send it with every request of the session. The title, the metadata and `last_message_id` have no header.
+
+Relay reads the sessions of three clients from the headers they send already, in every shape and in proxy mode:
+
+| Client | Session id | Parent |
+| --- | --- | --- |
+| [Claude Code](/claude-code#sessions) | `x-claude-code-session-id`; for a subagent `<session id>/<x-claude-code-agent-id>` | For a subagent, the session or subagent that started it |
+| [Codex CLI](/codex#sessions) | `thread-id`, else `session-id` | `x-codex-parent-thread-id` |
+| [OpenCode](/opencode#sessions) | `x-opencode-session-id`, else `x-session-id` | `x-opencode-parent-session-id`, else `x-parent-session-id` |
+
+The first of these that is present names the session, and the parent is taken from the same place and from no other:
+
+1. `session_config` in the body
+2. `X-WR-Session`, with `X-WR-Parent-Session`
+3. The client's own headers
+
+A header id over 256 bytes, or one that is not valid UTF-8, makes no session and does not fail the request; the next place is not tried. A parent like that is ignored, and so is `X-WR-Parent-Session` without `X-WR-Session`. An empty header counts as absent. On a [WebSocket](#websocket) the headers of the upgrade request count for every frame that has no `session_config`.
+
+Calls that go to a provider directly are in a session when their [telemetry](/concepts/otlp-receiver#what-is-recorded) names a conversation.
 
 ## WebSocket
 
@@ -201,7 +454,7 @@ The upgrade request authenticates with the same headers as any inference request
 {"id": "turn-1", "event": "end", "status": 200}
 ```
 
-- `start` carries the HTTP status and content type the same request would get over HTTP.
+- `start` carries the HTTP status and content type the same request would get over HTTP. When Relay changed the request, it also has `warnings`, an array with the value of each `X-WR-Warnings` header, such as `["async_tools=fallback; reason=unsupported_by_shape"]`.
 - `chunk` frames carry the response body as a byte stream. Concatenate `data` across a request's chunks: for a streamed request the result is the canonical SSE stream, otherwise the JSON response body. A chunk boundary is not an event boundary.
 - `end` closes the request. Frames for different ids interleave.
 
@@ -229,11 +482,29 @@ When a request crosses shapes, Relay carries cache intent through the canonical 
 | `cache_config.ttl` | How long the prefix should stay reusable, as a duration (`5m`, `1h`) |
 | `cache_config: {"anchor": true}` on a `message`, `function_call` or `function_call_output` item | Cache the prefix up to and including this item |
 
+A cached prefix holds only as far as the prompt stays the same. The system prompt comes before the conversation, so one that changes on every turn, for example because it holds the time, costs the cache of everything that follows it. Put what changes into the newest message.
+
+A session turns no caching on, and its id is never sent as a cache key: set `cache_config` for that.
+
 Each upstream applies what it can express:
 
-- **Anthropic**: each flag and anchor becomes a `cache_control` breakpoint. A `ttl` over 5 minutes selects the 1-hour tier. Anthropic allows 4 breakpoints; when anchors exceed that, the oldest anchors are dropped. `key` is ignored.
-- **OpenAI**: caching is automatic, so the flags and anchors are ignored. `key` becomes `prompt_cache_key`; a `ttl` over 10 minutes becomes `prompt_cache_retention: "24h"`, otherwise `"in_memory"`.
+- **Anthropic**: each flag and anchor becomes a `cache_control` breakpoint. A `ttl` over 5 minutes selects the 1-hour tier. Anthropic allows 4 breakpoints; when anchors exceed that, the oldest anchors are dropped. When a place is left, `history` also marks the end of the previous request, right before the last assistant message, so a turn that added many tool results still reads the earlier history from the cache. `key` is ignored.
+- **OpenAI**: caching is automatic, so the flags and anchors are ignored. `key` becomes `prompt_cache_key`; what a `ttl` becomes depends on the model, as in the table below.
 - **Gemini**: `cache_config` is ignored.
+
+On the host `openai`, or a host at OpenAI's own address, a `ttl` is sent in the setting the model takes. Without a `ttl` neither setting is sent, and a request never has both:
+
+| Model | `ttl` | Sent |
+| --- | --- | --- |
+| GPT-5.6 and later, on Responses | up to 1 hour | `prompt_cache_options.ttl: "30m"` |
+| GPT-5.6 and later, on Responses | over 1 hour | `prompt_cache_options.ttl: "12h"` |
+| GPT-5.6 and later, on Chat Completions | any | `prompt_cache_options.ttl: "30m"` |
+| GPT-5.5 | over 10 minutes | `prompt_cache_retention: "24h"` |
+| GPT-5.5 | up to 10 minutes | nothing |
+| Earlier models | over 10 minutes | `prompt_cache_retention: "24h"` |
+| Earlier models | up to 10 minutes | `prompt_cache_retention: "in_memory"` |
+
+A model of OpenAI's that Relay does not know yet is sent what GPT-5.6 is. Any other host that speaks an OpenAI shape is sent what earlier models are, whatever the model.
 
 Inbound Anthropic `cache_control` markers and inbound OpenAI `prompt_cache_key` / `prompt_cache_retention` are read into `cache_config`. `cache_control` keys inside an OpenAI Chat Completions body are not read, so they are lost on a cross-shape route.
 
@@ -271,6 +542,10 @@ When params are dropped for both reasons, each reason gets its own `X-WR-Warning
 
 Start-of-conversation system instructions map to the upstream's native form: the top-level `system` field (Anthropic), `systemInstruction` (Gemini), a leading `system` message (Chat Completions), or top-level `instructions` (Responses).
 
+GPT-6.2 and later on OpenAI's API (catalog host `openai`, or a base URL at OpenAI's own address) are the exception on Responses. OpenAI places top-level `instructions` [after the input](https://developers.openai.com/api/docs/guides/prompt-caching) for these models and charges them in full on every request, so when Relay translates a request it sends the system prompt as one `developer` message at the start of `input` instead, where it can be cached. It holds the same text: `instructions`, then any hoisted system messages. A system prompt that changes between turns also costs the cache of the history after it, so put what changes in a later system message. A model of OpenAI's that Relay does not know yet is treated the same way, and so is the moving alias `chat-latest`; models up to GPT-6.1, Chat Completions and every other host, `chatgpt` included, are not, and a request sent in the Responses shape keeps its `instructions`. The answer to your request has the same form either way.
+
+This changes the start of the prompt, so a chat that an older Relay sent to one of these models with `instructions` loses its cache once, on its first request after the upgrade.
+
 System messages that appear **mid-conversation** keep their position. They are never merged into the start-of-conversation system prompt, so a late instruction does not invalidate the upstream's prompt-cache prefix. Relay's canonical semantics follow the OpenAI shape here: a Chat Completions upstream gets a real `system` message in place, and a Responses upstream a `developer` input item.
 
 On Anthropic's API (catalog host `anthropic`, or a base URL on `api.anthropic.com`), the models that take a [mid-conversation system message](https://platform.claude.com/docs/en/build-with-claude/mid-conversation-system-messages) get one as a `role: "system"` message in place: Claude Fable 5, 5.1 and 5.2, Mythos 5, 5.1 and 5.2, Opus 4.8, Opus 5, Opus 5.5, Sonnet 5.5 and Haiku 5.5. The form depends only on the model, so a message already sent never changes form. Relay does not move the message to make it valid. Anthropic accepts it only right after a user turn or tool results, and only when an assistant turn or the end of the request follows it; anywhere else Anthropic answers 400.
@@ -289,7 +564,7 @@ The wrapped form is used:
 
 Ollama Cloud answers a request made of system messages only with no text. A Chat Completions request to Ollama with no other turn gets its last system message repeated as a wrapped user turn at the end; the system messages themselves keep their form, so the prefix still matches once the conversation has a turn of its own.
 
-The upstream is matched by its catalog host name, else by the host in its base URL. These forms apply when Relay translates the request; a request sent in the upstream's own shape is passed through as sent.
+The form of a later system message and the added user turn are chosen independently, each from its own list of model references such as `@mistral` or `alibaba/qwen*@ollama-cloud`. An entry matches by the catalog's names for the provider, model and host, or by the model name sent upstream and the host; a host is recognized by its catalog name, else by the host in its base URL. The most specific matching entry wins. The Go SDK reads the same lists; see [how an entry matches](/go-sdk#upstreams-that-read-the-shape-differently). These forms apply when Relay translates the request; a request sent in the upstream's own shape is passed through as sent.
 
 The marker round-trips on Anthropic and Gemini: a user turn that is exactly this form is restored to a system message when Relay parses the conversation back. A `<system>` tag inside longer user text is never promoted. Inbound Anthropic requests may also carry `role: "system"` messages; Relay accepts them and keeps them positional. Translated to another shape, they take that shape's form above.
 
@@ -325,7 +600,9 @@ Relay writes errors in one envelope:
 | `400` | `invalid_model_key` | Proxy mode: the top-level `model` key is spelled with other letter case or escapes. Proxy mode forwards the body as sent, so the key must be exactly `model`. |
 | `400` | `duplicate_stream` | The body has more than one top-level stream key (`stream`; `output_mode` on `/v1/generate`), matched case-insensitively. |
 | `400` | `invalid_stream_key` | The top-level stream key is spelled with other letter case, e.g. `Stream`. An upstream that matches keys case-sensitively would read a different stream setting than relay. |
-| `400` | `translate_request` | The request could not be translated to the upstream's shape. |
+| `400` | `translate_request` | The request could not be read in its shape, or a canonical request breaks the rules of [async tool calls](#when-a-history-is-refused). |
+| `400` | `unsupported_request` | The upstream's shape cannot express the request. |
+| `400` | `async_tools_unsupported` | A request uses a vendor's own [async tools](#clients-that-use-a-vendors-own-form) and the model does not take them. An Anthropic-shaped answer has no code. |
 | `400` | `embeddings_unsupported_host` | An embeddings request routed to a binding that is not `adapter: openai`. |
 | `400` | `bad_request` | `X-WR-Proxy-Mode` has an unknown value, or proxy mode was asked for without an `Authorization` header. |
 | `400` | `missing_upstream_host`, `unknown_upstream_host` | Proxy mode: an anonymous request without `X-WR-Upstream-Host`, or a pinned host that does not exist or that the caller may not use. |

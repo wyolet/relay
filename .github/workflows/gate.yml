@@ -1,0 +1,234 @@
+name: Gate
+
+# The checks of a finished epic or batch, each stage only after the one before it
+# passed: the full tier, an epic's spec check, the reviewers. The label `recheck`
+# starts the next round on the newest commit.
+on:
+  pull_request:
+    types: [ready_for_review, labeled]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: The epic's or batch's pull request number
+        type: number
+        required: true
+      spec:
+        description: Run the spec check; an epic only
+        type: boolean
+        default: true
+      reviewers:
+        description: Reviewers to run, as a JSON array; empty runs the usual ones for the branch
+        type: string
+
+permissions:
+  contents: read
+
+# A label that starts no gate gets a group of its own, so it cancels none.
+concurrency:
+  group: ${{ github.event.action == 'labeled' && (github.event.label.name != 'recheck' || github.event.pull_request.draft) && format('gate-run-{0}', github.run_id) || format('gate-{0}', inputs.pr || github.event.pull_request.number) }}
+  cancel-in-progress: true
+
+env:
+  PR: ${{ inputs.pr || github.event.pull_request.number }}
+
+jobs:
+  # Everything below needs this job, and the jobs with secrets check out the pull
+  # request by its number: it fails when that is not the branch the run is on,
+  # which also keeps a fork's pull request out of a run started by hand.
+  plan:
+    if: >-
+      github.event_name == 'workflow_dispatch'
+      || (github.event.pull_request.head.repo.full_name == github.repository
+      && (startsWith(github.head_ref, 'epic/') || startsWith(github.head_ref, 'batch/'))
+      && (github.event.action != 'labeled'
+      || (github.event.label.name == 'recheck' && !github.event.pull_request.draft)))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write
+    outputs:
+      spec: ${{ steps.plan.outputs.spec }}
+      reviewers: ${{ steps.plan.outputs.reviewers }}
+    steps:
+      - name: Take the label off
+        if: github.event.action == 'labeled'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api -X DELETE "repos/$GITHUB_REPOSITORY/issues/$PR/labels/recheck" --silent \
+            || echo "::warning::The label recheck was not taken off; take it off before adding it again."
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 2
+          sparse-checkout: scripts
+          persist-credentials: false
+
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.head_ref || github.ref_name }}
+          RECHECK: ${{ github.event.action == 'labeled' }}
+          SPEC: ${{ inputs.spec }}
+          REVIEWERS: ${{ inputs.reviewers }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && scripts/docs-only.sh HEAD^1 HEAD; then
+            export DOCS_ONLY=true
+          fi
+          plan=$(scripts/gate-plan.sh)
+          echo "$plan" | tee -a "$GITHUB_OUTPUT"
+
+  check:
+    needs: plan
+    permissions:
+      contents: read
+      pull-requests: read
+      security-events: write
+    uses: ./.github/workflows/ci.yml
+
+  spec:
+    needs: [plan, check]
+    if: needs.plan.outputs.spec == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      skipped: ${{ steps.label.outputs.skip }}
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: relay_test
+          POSTGRES_USER: relay
+          POSTGRES_PASSWORD: relay
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U relay -d relay_test"
+          --health-interval 2s
+          --health-timeout 2s
+          --health-retries 30
+      # A service container takes no arguments; Dragonfly reads DFLY_<flag> from the environment.
+      dragonfly:
+        image: docker.dragonflydb.io/dragonflydb/dragonfly:v2.0.2
+        env:
+          DFLY_cluster_mode: emulated
+          DFLY_lock_on_hashtags: 'true'
+          DFLY_proactor_threads: '2'
+        ports:
+          - 6379:6379
+        options: >-
+          --ulimit memlock=-1
+          --health-cmd "redis-cli ping"
+          --health-interval 2s
+          --health-timeout 2s
+          --health-retries 30
+      clickhouse:
+        image: clickhouse/clickhouse-server:24.8-alpine
+        env:
+          CLICKHOUSE_USER: relay
+          CLICKHOUSE_PASSWORD: relay
+        ports:
+          - 9000:9000
+        options: >-
+          --health-cmd "clickhouse-client --user relay --password relay --query 'SELECT 1'"
+          --health-interval 2s
+          --health-timeout 2s
+          --health-retries 30
+    env:
+      RELAY_TEST_PG_DSN: postgres://relay:relay@127.0.0.1:5432/relay_test?sslmode=disable
+      RELAY_TEST_REDIS_ADDR: 127.0.0.1:6379
+      RELAY_TEST_CH_DSN: clickhouse://relay:relay@127.0.0.1:9000/default
+    steps:
+      # In a directory of its own: the pull request's checkout below replaces it.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: scripts
+          path: .label
+          persist-credentials: false
+
+      # Read in the job that acts on it, so re-running only that job reads it again.
+      - id: label
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .label/scripts/skip-ai-review.sh
+
+      - name: Settings
+        if: steps.label.outputs.skip != 'true'
+        env:
+          CI_PLUGIN_REPOSITORY: ${{ vars.CI_PLUGIN_REPOSITORY != '' }}
+          CI_PLUGIN_KEY: ${{ secrets.CI_PLUGIN_KEY != '' }}
+          ANTHROPIC_BASE_URL: ${{ vars.ANTHROPIC_BASE_URL != '' }}
+          RELAY_API_KEY: ${{ secrets.RELAY_API_KEY != '' }}
+          CLICKUP_TOKEN: ${{ secrets.CLICKUP_TOKEN != '' }}
+          REVIEW_APP_ID: ${{ vars.REVIEW_APP_ID != '' }}
+          REVIEW_APP_KEY: ${{ secrets.REVIEW_APP_KEY != '' }}
+        run: |
+          missing=0
+          for name in CI_PLUGIN_REPOSITORY CI_PLUGIN_KEY ANTHROPIC_BASE_URL RELAY_API_KEY CLICKUP_TOKEN REVIEW_APP_ID REVIEW_APP_KEY; do
+            [ "${!name}" = true ] || { echo "::error::$name is not set in this repository"; missing=1; }
+          done
+          exit "$missing"
+
+      - name: Claude Code token
+        if: steps.label.outputs.skip != 'true'
+        env:
+          EXPIRES: ${{ vars.CLAUDE_CODE_OAUTH_TOKEN_EXPIRES }}
+        run: |
+          [[ $EXPIRES =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] && end=$(date -u -d "$EXPIRES" +%s 2>/dev/null) || exit 0
+          days=$(( (end - $(date -u -d "$(date -u +%F)" +%s)) / 86400 ))
+          if [ "$days" -lt 30 ]; then
+            echo "::warning::The Claude Code token ends on $EXPIRES. Renew the secret CLAUDE_CODE_OAUTH_TOKEN and the variable CLAUDE_CODE_OAUTH_TOKEN_EXPIRES."
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        if: steps.label.outputs.skip != 'true'
+        with:
+          ref: refs/pull/${{ env.PR }}/head
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        if: steps.label.outputs.skip != 'true'
+        with:
+          repository: ${{ vars.CI_PLUGIN_REPOSITORY }}
+          ssh-key: ${{ secrets.CI_PLUGIN_KEY }}
+          path: .ci-plugin
+          persist-credentials: false
+
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        if: steps.label.outputs.skip != 'true'
+        with:
+          go-version: '1.27'
+          cache: true
+
+      - uses: ./.ci-plugin/.github/actions/spec-check
+        if: steps.label.outputs.skip != 'true'
+        with:
+          pr: ${{ env.PR }}
+          anthropic-base-url: ${{ vars.ANTHROPIC_BASE_URL }}
+          claude-code-oauth-token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          relay-api-key: ${{ secrets.RELAY_API_KEY }}
+          clickup-token: ${{ secrets.CLICKUP_TOKEN }}
+          app-id: ${{ vars.REVIEW_APP_ID }}
+          app-private-key: ${{ secrets.REVIEW_APP_KEY }}
+
+  audit:
+    needs: [plan, check, spec]
+    if: >-
+      !cancelled() && needs.check.result == 'success' && needs.plan.outputs.reviewers != '[]'
+      && needs.spec.outputs.skipped != 'true'
+      && (needs.spec.result == 'success' || needs.plan.outputs.spec != 'true')
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: ./.github/workflows/review.yml
+    with:
+      pr: ${{ fromJSON(inputs.pr || github.event.pull_request.number) }}
+      reviewers: ${{ needs.plan.outputs.reviewers }}
+      description: false
+      timeout-minutes: 90
+    secrets: inherit

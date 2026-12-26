@@ -250,7 +250,7 @@ func ccSSEDataFrame(data []byte) []byte {
 // finish_reason string.
 func canonicalFinishReasonToCC(fr v1.FinishReason, inc *v1.IncompleteDetails) string {
 	switch fr {
-	case v1.FinishReasonStop:
+	case v1.FinishReasonStop, v1.FinishReasonWaiting:
 		return "stop"
 	case v1.FinishReasonLength:
 		return "length"

@@ -47,7 +47,7 @@ func FuzzSummaryFilter(f *testing.F) {
 		for _, s := range shapes {
 			all := unfilteredTranslator{s.tr}
 			filtered, ferr := v1.ExtractSummary(s.tr, body)
-			unfiltered, uerr := v1.ExtractSummary(all, body)
+			unfiltered, uerr := fullSummary(s.tr, body)
 			if (ferr == nil) != (uerr == nil) || !reflect.DeepEqual(filtered, unfiltered) {
 				t.Errorf("%s ExtractSummary: filtered %+v (%v), unfiltered %+v (%v)", s.name, filtered, ferr, unfiltered, uerr)
 			}

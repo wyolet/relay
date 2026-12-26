@@ -1,0 +1,516 @@
+=== request system_prompt, reply text, buffered: upstream body
+POST /v1/projects/proj-1/locations/us-central1/publishers/google/models/gemini-3-1-pro-preview:generateContent
+{"contents":[{"role":"user","parts":[{"text":"Hi"}]}],"systemInstruction":{"parts":[{"text":"Be brief."}]}}
+=== request system_prompt, reply text, buffered: client response
+200; Content-Type: application/json; X-Wr-Origin: upstream
+{"id":"mT7GaKvJGc6Rz7IPu5qG8Ac","object":"response","created_at":{now},"model":"gemini-2.5-flash","status":"completed","output":[{"type":"message","id":"msg_0","status":"completed","role":"assistant","content":[{"type":"output_text","text":"Hello.","annotations":[],"logprobs":[]}]}],"usage":{"input_tokens":8,"output_tokens":2,"total_tokens":10,"input_tokens_details":{"cached_tokens":0},"output_tokens_details":{"reasoning_tokens":0}},"error":null,"incomplete_details":null,"instructions":"Be brief.","temperature":null,"top_p":null,"parallel_tool_calls":true,"tools":[],"metadata":{},"tool_choice":"auto"}
+=== request system_prompt, reply text, streamed: upstream body
+POST /v1/projects/proj-1/locations/us-central1/publishers/google/models/gemini-3-1-pro-preview:streamGenerateContent?alt=sse
+{"contents":[{"role":"user","parts":[{"text":"Hi"}]}],"systemInstruction":{"parts":[{"text":"Be brief."}]}}
+=== request system_prompt, reply text, streamed: client response
+200; Content-Type: text/event-stream; X-Wr-Origin: upstream
+event: response.created
+data: {"type":"response.created","sequence_number":0,"response":{"id":"mT7GaKvJGc6Rz7IPu5qG8Ac","object":"response","created_at":{now},"model":"gemini-2.5-flash","status":"in_progress","output":[],"error":null,"incomplete_details":null,"instructions":null,"temperature":null,"top_p":null,"parallel_tool_calls":false,"tools":[],"metadata":{},"tool_choice":"auto"}}
+
+event: response.in_progress
+data: {"type":"response.in_progress","sequence_number":1,"response":{"id":"mT7GaKvJGc6Rz7IPu5qG8Ac","object":"response","created_at":{now},"model":"gemini-2.5-flash","status":"in_progress","output":[],"error":null,"incomplete_details":null,"instructions":null,"temperature":null,"top_p":null,"parallel_tool_calls":false,"tools":[],"metadata":{},"tool_choice":"auto"}}
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","sequence_number":2,"output_index":0,"item":{"type":"message","id":"msg_0","status":"in_progress","role":"assistant","content":null}}
+
+event: response.content_part.added
+data: {"type":"response.content_part.added","sequence_number":3,"item_id":"msg_0","output_index":0,"content_index":0,"part":{"type":"output_text","text":"","annotations":[],"logprobs":[]}}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","sequence_number":4,"item_id":"msg_0","output_index":0,"content_index":0,"delta":"Hel"}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","sequence_number":5,"item_id":"msg_0","output_index":0,"content_index":0,"delta":"lo."}
+
+event: response.output_text.done
+data: {"type":"response.output_text.done","sequence_number":6,"item_id":"msg_0","output_index":0,"content_index":0,"text":"Hello."}
+
+event: response.content_part.done
+data: {"type":"response.content_part.done","sequence_number":7,"item_id":"msg_0","output_index":0,"content_index":0,"part":{"type":"output_text","text":"Hello.","annotations":[],"logprobs":[]}}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","sequence_number":8,"output_index":0,"item":{"type":"message","id":"msg_0","status":"completed","role":"assistant","content":[{"type":"output_text","text":"Hello.","annotations":[],"logprobs":[]}]}}
+
+event: response.completed
+data: {"type":"response.completed","sequence_number":9,"response":{"id":"mT7GaKvJGc6Rz7IPu5qG8Ac","object":"response","created_at":{now},"model":"gemini-2.5-flash","status":"completed","output":[{"type":"message","id":"msg_0","status":"completed","role":"assistant","content":[{"type":"output_text","text":"Hello.","annotations":[],"logprobs":[]}]}],"usage":{"input_tokens":8,"output_tokens":2,"total_tokens":10,"input_tokens_details":{"cached_tokens":0},"output_tokens_details":{"reasoning_tokens":0}},"error":null,"incomplete_details":null,"instructions":null,"temperature":null,"top_p":null,"parallel_tool_calls":false,"tools":[],"metadata":{},"tool_choice":"auto"}}
+
+
+=== request later_system, reply text, buffered: upstream body
+POST /v1/projects/proj-1/locations/us-central1/publishers/google/models/gemini-3-1-pro-preview:generateContent
+{"contents":[{"role":"user","parts":[{"text":"Hi"}]},{"role":"model","parts":[{"text":"Hello."}]},{"role":"user","parts":[{"text":"Go on"}]},{"role":"user","parts":[{"text":"\u003csystem\u003e\nNow in French.\n\u003c/system\u003e"}]}],"systemInstruction":{"parts":[{"text":"Be brief."}]}}
+=== request later_system, reply text, buffered: client response
+200; Content-Type: application/json; X-Wr-Origin: upstream
+{"id":"mT7GaKvJGc6Rz7IPu5qG8Ac","object":"response","created_at":{now},"model":"gemini-2.5-flash","status":"completed","output":[{"type":"message","id":"msg_0","status":"completed","role":"assistant","content":[{"type":"output_text","text":"Hello.","annotations":[],"logprobs":[]}]}],"usage":{"input_tokens":8,"output_tokens":2,"total_tokens":10,"input_tokens_details":{"cached_tokens":0},"output_tokens_details":{"reasoning_tokens":0}},"error":null,"incomplete_details":null,"instructions":"Be brief.","temperature":null,"top_p":null,"parallel_tool_calls":true,"tools":[],"metadata":{},"tool_choice":"auto"}
+=== request later_system, reply text, streamed: upstream body
+POST /v1/projects/proj-1/locations/us-central1/publishers/google/models/gemini-3-1-pro-preview:streamGenerateContent?alt=sse
+{"contents":[{"role":"user","parts":[{"text":"Hi"}]},{"role":"model","parts":[{"text":"Hello."}]},{"role":"user","parts":[{"text":"Go on"}]},{"role":"user","parts":[{"text":"\u003csystem\u003e\nNow in French.\n\u003c/system\u003e"}]}],"systemInstruction":{"parts":[{"text":"Be brief."}]}}
+=== request later_system, reply text, streamed: client response
+200; Content-Type: text/event-stream; X-Wr-Origin: upstream
+event: response.created
+data: {"type":"response.created","sequence_number":0,"response":{"id":"mT7GaKvJGc6Rz7IPu5qG8Ac","object":"response","created_at":{now},"model":"gemini-2.5-flash","status":"in_progress","output":[],"error":null,"incomplete_details":null,"instructions":null,"temperature":null,"top_p":null,"parallel_tool_calls":false,"tools":[],"metadata":{},"tool_choice":"auto"}}
+
+event: response.in_progress
+data: {"type":"response.in_progress","sequence_number":1,"response":{"id":"mT7GaKvJGc6Rz7IPu5qG8Ac","object":"response","created_at":{now},"model":"gemini-2.5-flash","status":"in_progress","output":[],"error":null,"incomplete_details":null,"instructions":null,"temperature":null,"top_p":null,"parallel_tool_calls":false,"tools":[],"metadata":{},"tool_choice":"auto"}}
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","sequence_number":2,"output_index":0,"item":{"type":"message","id":"msg_0","status":"in_progress","role":"assistant","content":null}}
+
+event: response.content_part.added
+data: {"type":"response.content_part.added","sequence_number":3,"item_id":"msg_0","output_index":0,"content_index":0,"part":{"type":"output_text","text":"","annotations":[],"logprobs":[]}}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","sequence_number":4,"item_id":"msg_0","output_index":0,"content_index":0,"delta":"Hel"}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","sequence_number":5,"item_id":"msg_0","output_index":0,"content_index":0,"delta":"lo."}
+
+event: response.output_text.done
+data: {"type":"response.output_text.done","sequence_number":6,"item_id":"msg_0","output_index":0,"content_index":0,"text":"Hello."}
+
+event: response.content_part.done
+data: {"type":"response.content_part.done","sequence_number":7,"item_id":"msg_0","output_index":0,"content_index":0,"part":{"type":"output_text","text":"Hello.","annotations":[],"logprobs":[]}}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","sequence_number":8,"output_index":0,"item":{"type":"message","id":"msg_0","status":"completed","role":"assistant","content":[{"type":"output_text","text":"Hello.","annotations":[],"logprobs":[]}]}}
+
+event: response.completed
+data: {"type":"response.completed","sequence_number":9,"response":{"id":"mT7GaKvJGc6Rz7IPu5qG8Ac","object":"response","created_at":{now},"model":"gemini-2.5-flash","status":"completed","output":[{"type":"message","id":"msg_0","status":"completed","role":"assistant","content":[{"type":"output_text","text":"Hello.","annotations":[],"logprobs":[]}]}],"usage":{"input_tokens":8,"output_tokens":2,"total_tokens":10,"input_tokens_details":{"cached_tokens":0},"output_tokens_details":{"reasoning_tokens":0}},"error":null,"incomplete_details":null,"instructions":null,"temperature":null,"top_p":null,"parallel_tool_calls":false,"tools":[],"metadata":{},"tool_choice":"auto"}}
+
+
+=== request tool_call, reply text, buffered: upstream body
+POST /v1/projects/proj-1/locations/us-central1/publishers/google/models/gemini-3-1-pro-preview:generateContent
+{"contents":[{"role":"user","parts":[{"text":"Weather in Oslo?"}]},{"role":"model","parts":[{"thoughtSignature":"skip_thought_signature_validator","functionCall":{"id":"call_oslo","name":"get_weather","args":{"city":"Oslo"}}}]},{"role":"user","parts":[{"functionResponse":{"id":"call_oslo","name":"get_weather","response":{"output":"4 C"}}}]}],"systemInstruction":{"parts":[{"text":"Be brief."}]},"tools":[{"functionDeclarations":[{"name":"get_weather","description":"Current weather for a city.","parametersJsonSchema":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}}]}]}
+=== request tool_call, reply text, buffered: client response
+200; Content-Type: application/json; X-Wr-Origin: upstream
+{"id":"mT7GaKvJGc6Rz7IPu5qG8Ac","object":"response","created_at":{now},"model":"gemini-2.5-flash","status":"completed","output":[{"type":"message","id":"msg_0","status":"completed","role":"assistant","content":[{"type":"output_text","text":"Hello.","annotations":[],"logprobs":[]}]}],"usage":{"input_tokens":8,"output_tokens":2,"total_tokens":10,"input_tokens_details":{"cached_tokens":0},"output_tokens_details":{"reasoning_tokens":0}},"error":null,"incomplete_details":null,"instructions":"Be brief.","temperature":null,"top_p":null,"parallel_tool_calls":true,"tools":[{"type":"function","name":"get_weather","description":"Current weather for a city.","parameters":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]},"strict":false}],"metadata":{},"tool_choice":"auto"}
+=== request tool_call, reply text, streamed: upstream body
+POST /v1/projects/proj-1/locations/us-central1/publishers/google/models/gemini-3-1-pro-preview:streamGenerateContent?alt=sse
+{"contents":[{"role":"user","parts":[{"text":"Weather in Oslo?"}]},{"role":"model","parts":[{"thoughtSignature":"skip_thought_signature_validator","functionCall":{"id":"call_oslo","name":"get_weather","args":{"city":"Oslo"}}}]},{"role":"user","parts":[{"functionResponse":{"id":"call_oslo","name":"get_weather","response":{"output":"4 C"}}}]}],"systemInstruction":{"parts":[{"text":"Be brief."}]},"tools":[{"functionDeclarations":[{"name":"get_weather","description":"Current weather for a city.","parametersJsonSchema":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}}]}]}
+=== request tool_call, reply text, streamed: client response
+200; Content-Type: text/event-stream; X-Wr-Origin: upstream
+event: response.created
+data: {"type":"response.created","sequence_number":0,"response":{"id":"mT7GaKvJGc6Rz7IPu5qG8Ac","object":"response","created_at":{now},"model":"gemini-2.5-flash","status":"in_progress","output":[],"error":null,"incomplete_details":null,"instructions":null,"temperature":null,"top_p":null,"parallel_tool_calls":false,"tools":[],"metadata":{},"tool_choice":"auto"}}
+
+event: response.in_progress
+data: {"type":"response.in_progress","sequence_number":1,"response":{"id":"mT7GaKvJGc6Rz7IPu5qG8Ac","object":"response","created_at":{now},"model":"gemini-2.5-flash","status":"in_progress","output":[],"error":null,"incomplete_details":null,"instructions":null,"temperature":null,"top_p":null,"parallel_tool_calls":false,"tools":[],"metadata":{},"tool_choice":"auto"}}
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","sequence_number":2,"output_index":0,"item":{"type":"message","id":"msg_0","status":"in_progress","role":"assistant","content":null}}
+
+event: response.content_part.added
+data: {"type":"response.content_part.added","sequence_number":3,"item_id":"msg_0","output_index":0,"content_index":0,"part":{"type":"output_text","text":"","annotations":[],"logprobs":[]}}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","sequence_number":4,"item_id":"msg_0","output_index":0,"content_index":0,"delta":"Hel"}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","sequence_number":5,"item_id":"msg_0","output_index":0,"content_index":0,"delta":"lo."}
+
+event: response.output_text.done
+data: {"type":"response.output_text.done","sequence_number":6,"item_id":"msg_0","output_index":0,"content_index":0,"text":"Hello."}
+
+event: response.content_part.done
+data: {"type":"response.content_part.done","sequence_number":7,"item_id":"msg_0","output_index":0,"content_index":0,"part":{"type":"output_text","text":"Hello.","annotations":[],"logprobs":[]}}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","sequence_number":8,"output_index":0,"item":{"type":"message","id":"msg_0","status":"completed","role":"assistant","content":[{"type":"output_text","text":"Hello.","annotations":[],"logprobs":[]}]}}
+
+event: response.completed
+data: {"type":"response.completed","sequence_number":9,"response":{"id":"mT7GaKvJGc6Rz7IPu5qG8Ac","object":"response","created_at":{now},"model":"gemini-2.5-flash","status":"completed","output":[{"type":"message","id":"msg_0","status":"completed","role":"assistant","content":[{"type":"output_text","text":"Hello.","annotations":[],"logprobs":[]}]}],"usage":{"input_tokens":8,"output_tokens":2,"total_tokens":10,"input_tokens_details":{"cached_tokens":0},"output_tokens_details":{"reasoning_tokens":0}},"error":null,"incomplete_details":null,"instructions":null,"temperature":null,"top_p":null,"parallel_tool_calls":false,"tools":[],"metadata":{},"tool_choice":"auto"}}
+
+
+=== request tool_call, reply tool_calls, buffered: upstream body
+POST /v1/projects/proj-1/locations/us-central1/publishers/google/models/gemini-3-1-pro-preview:generateContent
+{"contents":[{"role":"user","parts":[{"text":"Weather in Oslo?"}]},{"role":"model","parts":[{"thoughtSignature":"skip_thought_signature_validator","functionCall":{"id":"call_oslo","name":"get_weather","args":{"city":"Oslo"}}}]},{"role":"user","parts":[{"functionResponse":{"id":"call_oslo","name":"get_weather","response":{"output":"4 C"}}}]}],"systemInstruction":{"parts":[{"text":"Be brief."}]},"tools":[{"functionDeclarations":[{"name":"get_weather","description":"Current weather for a city.","parametersJsonSchema":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}}]}]}
+=== request tool_call, reply tool_calls, buffered: client response
+200; Content-Type: application/json; X-Wr-Origin: upstream
+{"id":"gemini-{now}","object":"response","created_at":{now},"model":"gemini-2.5-flash","status":"completed","output":[{"type":"function_call","id":"fc_0","call_id":"fc-lima-7q2","name":"get_weather","arguments":"{\"city\":\"Lima\"}","status":"completed"},{"type":"function_call","id":"fc_1","call_id":"fc-quito-3x9","name":"get_weather","arguments":"{\"city\":\"Quito\"}","status":"completed"}],"usage":{"input_tokens":90,"output_tokens":20,"total_tokens":110,"input_tokens_details":{"cached_tokens":0},"output_tokens_details":{"reasoning_tokens":0}},"error":null,"incomplete_details":null,"instructions":"Be brief.","temperature":null,"top_p":null,"parallel_tool_calls":true,"tools":[{"type":"function","name":"get_weather","description":"Current weather for a city.","parameters":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]},"strict":false}],"metadata":{},"tool_choice":"auto"}
+=== request tool_call, reply tool_calls, streamed: upstream body
+POST /v1/projects/proj-1/locations/us-central1/publishers/google/models/gemini-3-1-pro-preview:streamGenerateContent?alt=sse
+{"contents":[{"role":"user","parts":[{"text":"Weather in Oslo?"}]},{"role":"model","parts":[{"thoughtSignature":"skip_thought_signature_validator","functionCall":{"id":"call_oslo","name":"get_weather","args":{"city":"Oslo"}}}]},{"role":"user","parts":[{"functionResponse":{"id":"call_oslo","name":"get_weather","response":{"output":"4 C"}}}]}],"systemInstruction":{"parts":[{"text":"Be brief."}]},"tools":[{"functionDeclarations":[{"name":"get_weather","description":"Current weather for a city.","parametersJsonSchema":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}}]}]}
+=== request tool_call, reply tool_calls, streamed: client response
+200; Content-Type: text/event-stream; X-Wr-Origin: upstream
+event: response.created
+data: {"type":"response.created","sequence_number":0,"response":{"id":"gemini-{now}","object":"response","created_at":{now},"model":"gemini-2.5-flash","status":"in_progress","output":[],"error":null,"incomplete_details":null,"instructions":null,"temperature":null,"top_p":null,"parallel_tool_calls":false,"tools":[],"metadata":{},"tool_choice":"auto"}}
+
+event: response.in_progress
+data: {"type":"response.in_progress","sequence_number":1,"response":{"id":"gemini-{now}","object":"response","created_at":{now},"model":"gemini-2.5-flash","status":"in_progress","output":[],"error":null,"incomplete_details":null,"instructions":null,"temperature":null,"top_p":null,"parallel_tool_calls":false,"tools":[],"metadata":{},"tool_choice":"auto"}}
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","sequence_number":2,"output_index":0,"item":{"type":"function_call","id":"fc_0","call_id":"fc-lima-7q2","name":"get_weather","arguments":"","status":"in_progress"}}
+
+event: response.function_call_arguments.delta
+data: {"type":"response.function_call_arguments.delta","sequence_number":3,"item_id":"fc_0","output_index":0,"call_id":"fc-lima-7q2","delta":"{\"city\":\"Lima\"}"}
+
+event: response.function_call_arguments.done
+data: {"type":"response.function_call_arguments.done","sequence_number":4,"item_id":"fc_0","output_index":0,"call_id":"fc-lima-7q2","arguments":"{\"city\":\"Lima\"}"}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","sequence_number":5,"output_index":0,"item":{"type":"function_call","id":"fc_0","call_id":"fc-lima-7q2","name":"get_weather","arguments":"{\"city\":\"Lima\"}","status":"completed"}}
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","sequence_number":6,"output_index":1,"item":{"type":"function_call","id":"fc_1","call_id":"fc-quito-3x9","name":"get_weather","arguments":"","status":"in_progress"}}
+
+event: response.function_call_arguments.delta
+data: {"type":"response.function_call_arguments.delta","sequence_number":7,"item_id":"fc_1","output_index":1,"call_id":"fc-quito-3x9","delta":"{\"city\":\"Quito\"}"}
+
+event: response.function_call_arguments.done
+data: {"type":"response.function_call_arguments.done","sequence_number":8,"item_id":"fc_1","output_index":1,"call_id":"fc-quito-3x9","arguments":"{\"city\":\"Quito\"}"}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","sequence_number":9,"output_index":1,"item":{"type":"function_call","id":"fc_1","call_id":"fc-quito-3x9","name":"get_weather","arguments":"{\"city\":\"Quito\"}","status":"completed"}}
+
+event: response.completed
+data: {"type":"response.completed","sequence_number":10,"response":{"id":"gemini-{now}","object":"response","created_at":{now},"model":"gemini-2.5-flash","status":"completed","output":[{"type":"function_call","id":"fc_0","call_id":"fc-lima-7q2","name":"get_weather","arguments":"{\"city\":\"Lima\"}","status":"completed"},{"type":"function_call","id":"fc_1","call_id":"fc-quito-3x9","name":"get_weather","arguments":"{\"city\":\"Quito\"}","status":"completed"}],"usage":{"input_tokens":90,"output_tokens":20,"total_tokens":110,"input_tokens_details":{"cached_tokens":0},"output_tokens_details":{"reasoning_tokens":0}},"error":null,"incomplete_details":null,"instructions":null,"temperature":null,"top_p":null,"parallel_tool_calls":false,"tools":[],"metadata":{},"tool_choice":"auto"}}
+
+
+=== request tool_call, reply tool_calls_without_ids, buffered: upstream body
+POST /v1/projects/proj-1/locations/us-central1/publishers/google/models/gemini-3-1-pro-preview:generateContent
+{"contents":[{"role":"user","parts":[{"text":"Weather in Oslo?"}]},{"role":"model","parts":[{"thoughtSignature":"skip_thought_signature_validator","functionCall":{"id":"call_oslo","name":"get_weather","args":{"city":"Oslo"}}}]},{"role":"user","parts":[{"functionResponse":{"id":"call_oslo","name":"get_weather","response":{"output":"4 C"}}}]}],"systemInstruction":{"parts":[{"text":"Be brief."}]},"tools":[{"functionDeclarations":[{"name":"get_weather","description":"Current weather for a city.","parametersJsonSchema":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}}]}]}
+=== request tool_call, reply tool_calls_without_ids, buffered: client response
+200; Content-Type: application/json; X-Wr-Origin: upstream
+{"id":"gemini-{now}","object":"response","created_at":{now},"model":"gemini-2.5-flash","status":"completed","output":[{"type":"function_call","id":"fc_0","call_id":"get_weather__relay_call_{random 1}","name":"get_weather","arguments":"{\"city\":\"Lima\"}","status":"completed"},{"type":"function_call","id":"fc_1","call_id":"get_weather__relay_call_{random 2}","name":"get_weather","arguments":"{\"city\":\"Quito\"}","status":"completed"}],"usage":{"input_tokens":90,"output_tokens":20,"total_tokens":110,"input_tokens_details":{"cached_tokens":0},"output_tokens_details":{"reasoning_tokens":0}},"error":null,"incomplete_details":null,"instructions":"Be brief.","temperature":null,"top_p":null,"parallel_tool_calls":true,"tools":[{"type":"function","name":"get_weather","description":"Current weather for a city.","parameters":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]},"strict":false}],"metadata":{},"tool_choice":"auto"}
+=== request tool_call, reply tool_calls_without_ids, streamed: upstream body
+POST /v1/projects/proj-1/locations/us-central1/publishers/google/models/gemini-3-1-pro-preview:streamGenerateContent?alt=sse
+{"contents":[{"role":"user","parts":[{"text":"Weather in Oslo?"}]},{"role":"model","parts":[{"thoughtSignature":"skip_thought_signature_validator","functionCall":{"id":"call_oslo","name":"get_weather","args":{"city":"Oslo"}}}]},{"role":"user","parts":[{"functionResponse":{"id":"call_oslo","name":"get_weather","response":{"output":"4 C"}}}]}],"systemInstruction":{"parts":[{"text":"Be brief."}]},"tools":[{"functionDeclarations":[{"name":"get_weather","description":"Current weather for a city.","parametersJsonSchema":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}}]}]}
+=== request tool_call, reply tool_calls_without_ids, streamed: client response
+200; Content-Type: text/event-stream; X-Wr-Origin: upstream
+event: response.created
+data: {"type":"response.created","sequence_number":0,"response":{"id":"gemini-{now}","object":"response","created_at":{now},"model":"gemini-2.5-flash","status":"in_progress","output":[],"error":null,"incomplete_details":null,"instructions":null,"temperature":null,"top_p":null,"parallel_tool_calls":false,"tools":[],"metadata":{},"tool_choice":"auto"}}
+
+event: response.in_progress
+data: {"type":"response.in_progress","sequence_number":1,"response":{"id":"gemini-{now}","object":"response","created_at":{now},"model":"gemini-2.5-flash","status":"in_progress","output":[],"error":null,"incomplete_details":null,"instructions":null,"temperature":null,"top_p":null,"parallel_tool_calls":false,"tools":[],"metadata":{},"tool_choice":"auto"}}
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","sequence_number":2,"output_index":0,"item":{"type":"function_call","id":"fc_0","call_id":"get_weather__relay_call_{random 1}","name":"get_weather","arguments":"","status":"in_progress"}}
+
+event: response.function_call_arguments.delta
+data: {"type":"response.function_call_arguments.delta","sequence_number":3,"item_id":"fc_0","output_index":0,"call_id":"get_weather__relay_call_{random 1}","delta":"{\"city\":\"Lima\"}"}
+
+event: response.function_call_arguments.done
+data: {"type":"response.function_call_arguments.done","sequence_number":4,"item_id":"fc_0","output_index":0,"call_id":"get_weather__relay_call_{random 1}","arguments":"{\"city\":\"Lima\"}"}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","sequence_number":5,"output_index":0,"item":{"type":"function_call","id":"fc_0","call_id":"get_weather__relay_call_{random 1}","name":"get_weather","arguments":"{\"city\":\"Lima\"}","status":"completed"}}
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","sequence_number":6,"output_index":1,"item":{"type":"function_call","id":"fc_1","call_id":"get_weather__relay_call_{random 2}","name":"get_weather","arguments":"","status":"in_progress"}}
+
+event: response.function_call_arguments.delta
+data: {"type":"response.function_call_arguments.delta","sequence_number":7,"item_id":"fc_1","output_index":1,"call_id":"get_weather__relay_call_{random 2}","delta":"{\"city\":\"Quito\"}"}
+
+event: response.function_call_arguments.done
+data: {"type":"response.function_call_arguments.done","sequence_number":8,"item_id":"fc_1","output_index":1,"call_id":"get_weather__relay_call_{random 2}","arguments":"{\"city\":\"Quito\"}"}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","sequence_number":9,"output_index":1,"item":{"type":"function_call","id":"fc_1","call_id":"get_weather__relay_call_{random 2}","name":"get_weather","arguments":"{\"city\":\"Quito\"}","status":"completed"}}
+
+event: response.completed
+data: {"type":"response.completed","sequence_number":10,"response":{"id":"gemini-{now}","object":"response","created_at":{now},"model":"gemini-2.5-flash","status":"completed","output":[{"type":"function_call","id":"fc_0","call_id":"get_weather__relay_call_{random 1}","name":"get_weather","arguments":"{\"city\":\"Lima\"}","status":"completed"},{"type":"function_call","id":"fc_1","call_id":"get_weather__relay_call_{random 2}","name":"get_weather","arguments":"{\"city\":\"Quito\"}","status":"completed"}],"usage":{"input_tokens":90,"output_tokens":20,"total_tokens":110,"input_tokens_details":{"cached_tokens":0},"output_tokens_details":{"reasoning_tokens":0}},"error":null,"incomplete_details":null,"instructions":null,"temperature":null,"top_p":null,"parallel_tool_calls":false,"tools":[],"metadata":{},"tool_choice":"auto"}}
+
+
+=== request tool_call, reply cut_off, buffered: upstream body
+POST /v1/projects/proj-1/locations/us-central1/publishers/google/models/gemini-3-1-pro-preview:generateContent
+{"contents":[{"role":"user","parts":[{"text":"Weather in Oslo?"}]},{"role":"model","parts":[{"thoughtSignature":"skip_thought_signature_validator","functionCall":{"id":"call_oslo","name":"get_weather","args":{"city":"Oslo"}}}]},{"role":"user","parts":[{"functionResponse":{"id":"call_oslo","name":"get_weather","response":{"output":"4 C"}}}]}],"systemInstruction":{"parts":[{"text":"Be brief."}]},"tools":[{"functionDeclarations":[{"name":"get_weather","description":"Current weather for a city.","parametersJsonSchema":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}}]}]}
+=== request tool_call, reply cut_off, buffered: client response
+200; Content-Type: application/json; X-Wr-Origin: upstream
+{"id":"cut","object":"response","created_at":{now},"model":"gemini-2.5-flash","status":"incomplete","output":[{"type":"message","id":"msg_0","status":"completed","role":"assistant","content":[{"type":"output_text","text":"The first three reasons are","annotations":[],"logprobs":[]}]}],"usage":{"input_tokens":20,"output_tokens":16,"total_tokens":36,"input_tokens_details":{"cached_tokens":0},"output_tokens_details":{"reasoning_tokens":0}},"error":null,"incomplete_details":{"reason":"max_output_tokens"},"instructions":"Be brief.","temperature":null,"top_p":null,"parallel_tool_calls":true,"tools":[{"type":"function","name":"get_weather","description":"Current weather for a city.","parameters":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]},"strict":false}],"metadata":{},"tool_choice":"auto"}
+=== request tool_call, reply cut_off, streamed: upstream body
+POST /v1/projects/proj-1/locations/us-central1/publishers/google/models/gemini-3-1-pro-preview:streamGenerateContent?alt=sse
+{"contents":[{"role":"user","parts":[{"text":"Weather in Oslo?"}]},{"role":"model","parts":[{"thoughtSignature":"skip_thought_signature_validator","functionCall":{"id":"call_oslo","name":"get_weather","args":{"city":"Oslo"}}}]},{"role":"user","parts":[{"functionResponse":{"id":"call_oslo","name":"get_weather","response":{"output":"4 C"}}}]}],"systemInstruction":{"parts":[{"text":"Be brief."}]},"tools":[{"functionDeclarations":[{"name":"get_weather","description":"Current weather for a city.","parametersJsonSchema":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}}]}]}
+=== request tool_call, reply cut_off, streamed: client response
+200; Content-Type: text/event-stream; X-Wr-Origin: upstream
+event: response.created
+data: {"type":"response.created","sequence_number":0,"response":{"id":"cut","object":"response","created_at":{now},"model":"gemini-2.5-flash","status":"in_progress","output":[],"error":null,"incomplete_details":null,"instructions":null,"temperature":null,"top_p":null,"parallel_tool_calls":false,"tools":[],"metadata":{},"tool_choice":"auto"}}
+
+event: response.in_progress
+data: {"type":"response.in_progress","sequence_number":1,"response":{"id":"cut","object":"response","created_at":{now},"model":"gemini-2.5-flash","status":"in_progress","output":[],"error":null,"incomplete_details":null,"instructions":null,"temperature":null,"top_p":null,"parallel_tool_calls":false,"tools":[],"metadata":{},"tool_choice":"auto"}}
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","sequence_number":2,"output_index":0,"item":{"type":"message","id":"msg_0","status":"in_progress","role":"assistant","content":null}}
+
+event: response.content_part.added
+data: {"type":"response.content_part.added","sequence_number":3,"item_id":"msg_0","output_index":0,"content_index":0,"part":{"type":"output_text","text":"","annotations":[],"logprobs":[]}}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","sequence_number":4,"item_id":"msg_0","output_index":0,"content_index":0,"delta":"The first three"}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","sequence_number":5,"item_id":"msg_0","output_index":0,"content_index":0,"delta":" reasons are"}
+
+event: response.output_text.done
+data: {"type":"response.output_text.done","sequence_number":6,"item_id":"msg_0","output_index":0,"content_index":0,"text":"The first three reasons are"}
+
+event: response.content_part.done
+data: {"type":"response.content_part.done","sequence_number":7,"item_id":"msg_0","output_index":0,"content_index":0,"part":{"type":"output_text","text":"The first three reasons are","annotations":[],"logprobs":[]}}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","sequence_number":8,"output_index":0,"item":{"type":"message","id":"msg_0","status":"completed","role":"assistant","content":[{"type":"output_text","text":"The first three reasons are","annotations":[],"logprobs":[]}]}}
+
+event: response.incomplete
+data: {"type":"response.incomplete","sequence_number":9,"response":{"id":"cut","object":"response","created_at":{now},"model":"gemini-2.5-flash","status":"incomplete","output":[{"type":"message","id":"msg_0","status":"completed","role":"assistant","content":[{"type":"output_text","text":"The first three reasons are","annotations":[],"logprobs":[]}]}],"usage":{"input_tokens":20,"output_tokens":16,"total_tokens":36,"input_tokens_details":{"cached_tokens":0},"output_tokens_details":{"reasoning_tokens":0}},"error":null,"incomplete_details":{"reason":"max_output_tokens"},"instructions":null,"temperature":null,"top_p":null,"parallel_tool_calls":false,"tools":[],"metadata":{},"tool_choice":"auto"}}
+
+
+=== request tool_call, reply refusal, buffered: upstream body
+POST /v1/projects/proj-1/locations/us-central1/publishers/google/models/gemini-3-1-pro-preview:generateContent
+{"contents":[{"role":"user","parts":[{"text":"Weather in Oslo?"}]},{"role":"model","parts":[{"thoughtSignature":"skip_thought_signature_validator","functionCall":{"id":"call_oslo","name":"get_weather","args":{"city":"Oslo"}}}]},{"role":"user","parts":[{"functionResponse":{"id":"call_oslo","name":"get_weather","response":{"output":"4 C"}}}]}],"systemInstruction":{"parts":[{"text":"Be brief."}]},"tools":[{"functionDeclarations":[{"name":"get_weather","description":"Current weather for a city.","parametersJsonSchema":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}}]}]}
+=== request tool_call, reply refusal, buffered: client response
+200; Content-Type: application/json; X-Wr-Origin: upstream
+{"id":"gemini-{now}","object":"response","created_at":{now},"model":"gemini-2.5-flash","status":"incomplete","output":[],"usage":{"input_tokens":10,"output_tokens":0,"total_tokens":10,"input_tokens_details":{"cached_tokens":0},"output_tokens_details":{"reasoning_tokens":0}},"error":null,"incomplete_details":{"reason":"content_filter"},"instructions":"Be brief.","temperature":null,"top_p":null,"parallel_tool_calls":true,"tools":[{"type":"function","name":"get_weather","description":"Current weather for a city.","parameters":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]},"strict":false}],"metadata":{},"tool_choice":"auto"}
+=== request tool_call, reply refusal, streamed: upstream body
+POST /v1/projects/proj-1/locations/us-central1/publishers/google/models/gemini-3-1-pro-preview:streamGenerateContent?alt=sse
+{"contents":[{"role":"user","parts":[{"text":"Weather in Oslo?"}]},{"role":"model","parts":[{"thoughtSignature":"skip_thought_signature_validator","functionCall":{"id":"call_oslo","name":"get_weather","args":{"city":"Oslo"}}}]},{"role":"user","parts":[{"functionResponse":{"id":"call_oslo","name":"get_weather","response":{"output":"4 C"}}}]}],"systemInstruction":{"parts":[{"text":"Be brief."}]},"tools":[{"functionDeclarations":[{"name":"get_weather","description":"Current weather for a city.","parametersJsonSchema":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}}]}]}
+=== request tool_call, reply refusal, streamed: client response
+200; Content-Type: text/event-stream; X-Wr-Origin: upstream
+event: response.created
+data: {"type":"response.created","sequence_number":0,"response":{"id":"gemini-{now}","object":"response","created_at":{now},"model":"gemini-2.5-flash","status":"in_progress","output":[],"error":null,"incomplete_details":null,"instructions":null,"temperature":null,"top_p":null,"parallel_tool_calls":false,"tools":[],"metadata":{},"tool_choice":"auto"}}
+
+event: response.in_progress
+data: {"type":"response.in_progress","sequence_number":1,"response":{"id":"gemini-{now}","object":"response","created_at":{now},"model":"gemini-2.5-flash","status":"in_progress","output":[],"error":null,"incomplete_details":null,"instructions":null,"temperature":null,"top_p":null,"parallel_tool_calls":false,"tools":[],"metadata":{},"tool_choice":"auto"}}
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","sequence_number":2,"output_index":0,"item":{"type":"message","id":"msg_0","status":"in_progress","role":"assistant","content":null}}
+
+event: response.content_part.added
+data: {"type":"response.content_part.added","sequence_number":3,"item_id":"msg_0","output_index":0,"content_index":0,"part":{"type":"output_text","text":"","annotations":[],"logprobs":[]}}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","sequence_number":4,"item_id":"msg_0","output_index":0,"content_index":0,"delta":"Here is"}
+
+event: response.output_text.done
+data: {"type":"response.output_text.done","sequence_number":5,"item_id":"msg_0","output_index":0,"content_index":0,"text":"Here is"}
+
+event: response.content_part.done
+data: {"type":"response.content_part.done","sequence_number":6,"item_id":"msg_0","output_index":0,"content_index":0,"part":{"type":"output_text","text":"Here is","annotations":[],"logprobs":[]}}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","sequence_number":7,"output_index":0,"item":{"type":"message","id":"msg_0","status":"completed","role":"assistant","content":[{"type":"output_text","text":"Here is","annotations":[],"logprobs":[]}]}}
+
+event: response.incomplete
+data: {"type":"response.incomplete","sequence_number":8,"response":{"id":"gemini-{now}","object":"response","created_at":{now},"model":"gemini-2.5-flash","status":"incomplete","output":[{"type":"message","id":"msg_0","status":"completed","role":"assistant","content":[{"type":"output_text","text":"Here is","annotations":[],"logprobs":[]}]}],"usage":{"input_tokens":10,"output_tokens":5,"total_tokens":15,"input_tokens_details":{"cached_tokens":0},"output_tokens_details":{"reasoning_tokens":0}},"error":null,"incomplete_details":{"reason":"content_filter"},"instructions":null,"temperature":null,"top_p":null,"parallel_tool_calls":false,"tools":[],"metadata":{},"tool_choice":"auto"}}
+
+
+=== request tool_call, reply reasoning, buffered: upstream body
+POST /v1/projects/proj-1/locations/us-central1/publishers/google/models/gemini-3-1-pro-preview:generateContent
+{"contents":[{"role":"user","parts":[{"text":"Weather in Oslo?"}]},{"role":"model","parts":[{"thoughtSignature":"skip_thought_signature_validator","functionCall":{"id":"call_oslo","name":"get_weather","args":{"city":"Oslo"}}}]},{"role":"user","parts":[{"functionResponse":{"id":"call_oslo","name":"get_weather","response":{"output":"4 C"}}}]}],"systemInstruction":{"parts":[{"text":"Be brief."}]},"tools":[{"functionDeclarations":[{"name":"get_weather","description":"Current weather for a city.","parametersJsonSchema":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}}]}]}
+=== request tool_call, reply reasoning, buffered: client response
+200; Content-Type: application/json; X-Wr-Origin: upstream
+{"id":"gemini-{now}","object":"response","created_at":{now},"model":"gemini-2.5-pro","status":"completed","output":[{"type":"reasoning","id":"rs_0","summary":[{"type":"summary_text","text":"**Reading the factors**\n\n13 × 17 = 221."}],"content":[{"type":"reasoning_text","text":"**Reading the factors**\n\n13 × 17 = 221."}],"status":"completed"},{"type":"message","id":"msg_1","status":"completed","role":"assistant","content":[{"type":"output_text","text":"No. 221 = 13 × 17.","annotations":[],"logprobs":[]}]}],"usage":{"input_tokens":60,"output_tokens":152,"total_tokens":212,"input_tokens_details":{"cached_tokens":0},"output_tokens_details":{"reasoning_tokens":140}},"error":null,"incomplete_details":null,"instructions":"Be brief.","temperature":null,"top_p":null,"parallel_tool_calls":true,"tools":[{"type":"function","name":"get_weather","description":"Current weather for a city.","parameters":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]},"strict":false}],"metadata":{},"tool_choice":"auto"}
+=== request tool_call, reply reasoning, streamed: upstream body
+POST /v1/projects/proj-1/locations/us-central1/publishers/google/models/gemini-3-1-pro-preview:streamGenerateContent?alt=sse
+{"contents":[{"role":"user","parts":[{"text":"Weather in Oslo?"}]},{"role":"model","parts":[{"thoughtSignature":"skip_thought_signature_validator","functionCall":{"id":"call_oslo","name":"get_weather","args":{"city":"Oslo"}}}]},{"role":"user","parts":[{"functionResponse":{"id":"call_oslo","name":"get_weather","response":{"output":"4 C"}}}]}],"systemInstruction":{"parts":[{"text":"Be brief."}]},"tools":[{"functionDeclarations":[{"name":"get_weather","description":"Current weather for a city.","parametersJsonSchema":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}}]}]}
+=== request tool_call, reply reasoning, streamed: client response
+200; Content-Type: text/event-stream; X-Wr-Origin: upstream
+event: response.created
+data: {"type":"response.created","sequence_number":0,"response":{"id":"gemini-{now}","object":"response","created_at":{now},"model":"gemini-2.5-pro","status":"in_progress","output":[],"error":null,"incomplete_details":null,"instructions":null,"temperature":null,"top_p":null,"parallel_tool_calls":false,"tools":[],"metadata":{},"tool_choice":"auto"}}
+
+event: response.in_progress
+data: {"type":"response.in_progress","sequence_number":1,"response":{"id":"gemini-{now}","object":"response","created_at":{now},"model":"gemini-2.5-pro","status":"in_progress","output":[],"error":null,"incomplete_details":null,"instructions":null,"temperature":null,"top_p":null,"parallel_tool_calls":false,"tools":[],"metadata":{},"tool_choice":"auto"}}
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","sequence_number":2,"output_index":0,"item":{"type":"reasoning","id":"rs_0","summary":[],"status":"in_progress"}}
+
+event: response.reasoning_text.delta
+data: {"type":"response.reasoning_text.delta","sequence_number":3,"item_id":"rs_0","output_index":0,"content_index":0,"delta":"**Reading the factors**\n\n13 × 17 = 221."}
+
+event: response.reasoning_text.done
+data: {"type":"response.reasoning_text.done","sequence_number":4,"item_id":"rs_0","output_index":0,"content_index":0,"text":"**Reading the factors**\n\n13 × 17 = 221."}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","sequence_number":5,"output_index":0,"item":{"type":"reasoning","id":"rs_0","summary":[{"type":"summary_text","text":"**Reading the factors**\n\n13 × 17 = 221."}],"content":[{"type":"reasoning_text","text":"**Reading the factors**\n\n13 × 17 = 221."}],"status":"completed"}}
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","sequence_number":6,"output_index":1,"item":{"type":"message","id":"msg_1","status":"in_progress","role":"assistant","content":null}}
+
+event: response.content_part.added
+data: {"type":"response.content_part.added","sequence_number":7,"item_id":"msg_1","output_index":1,"content_index":0,"part":{"type":"output_text","text":"","annotations":[],"logprobs":[]}}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","sequence_number":8,"item_id":"msg_1","output_index":1,"content_index":0,"delta":"No. 221 = 13 × 17."}
+
+event: response.output_text.done
+data: {"type":"response.output_text.done","sequence_number":9,"item_id":"msg_1","output_index":1,"content_index":0,"text":"No. 221 = 13 × 17."}
+
+event: response.content_part.done
+data: {"type":"response.content_part.done","sequence_number":10,"item_id":"msg_1","output_index":1,"content_index":0,"part":{"type":"output_text","text":"No. 221 = 13 × 17.","annotations":[],"logprobs":[]}}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","sequence_number":11,"output_index":1,"item":{"type":"message","id":"msg_1","status":"completed","role":"assistant","content":[{"type":"output_text","text":"No. 221 = 13 × 17.","annotations":[],"logprobs":[]}]}}
+
+event: response.completed
+data: {"type":"response.completed","sequence_number":12,"response":{"id":"gemini-{now}","object":"response","created_at":{now},"model":"gemini-2.5-pro","status":"completed","output":[{"type":"reasoning","id":"rs_0","summary":[{"type":"summary_text","text":"**Reading the factors**\n\n13 × 17 = 221."}],"content":[{"type":"reasoning_text","text":"**Reading the factors**\n\n13 × 17 = 221."}],"status":"completed"},{"type":"message","id":"msg_1","status":"completed","role":"assistant","content":[{"type":"output_text","text":"No. 221 = 13 × 17.","annotations":[],"logprobs":[]}]}],"usage":{"input_tokens":60,"output_tokens":152,"total_tokens":212,"input_tokens_details":{"cached_tokens":0},"output_tokens_details":{"reasoning_tokens":140}},"error":null,"incomplete_details":null,"instructions":null,"temperature":null,"top_p":null,"parallel_tool_calls":false,"tools":[],"metadata":{},"tool_choice":"auto"}}
+
+
+=== request parallel_tool_calls, reply text, buffered: upstream body
+POST /v1/projects/proj-1/locations/us-central1/publishers/google/models/gemini-3-1-pro-preview:generateContent
+{"contents":[{"role":"user","parts":[{"text":"Weather in Oslo and Rome?"}]},{"role":"model","parts":[{"thoughtSignature":"skip_thought_signature_validator","functionCall":{"id":"call_oslo","name":"get_weather","args":{"city":"Oslo"}}},{"functionCall":{"id":"call_rome","name":"get_weather","args":{"city":"Rome"}}}]},{"role":"user","parts":[{"functionResponse":{"id":"call_oslo","name":"get_weather","response":{"output":"4 C"}}},{"functionResponse":{"id":"call_rome","name":"get_weather","response":{"output":"19 C"}}}]},{"role":"user","parts":[{"text":"And tomorrow?"}]}],"tools":[{"functionDeclarations":[{"name":"get_weather","description":"Current weather for a city.","parametersJsonSchema":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}}]}]}
+=== request parallel_tool_calls, reply text, buffered: client response
+200; Content-Type: application/json; X-Wr-Origin: upstream
+{"id":"mT7GaKvJGc6Rz7IPu5qG8Ac","object":"response","created_at":{now},"model":"gemini-2.5-flash","status":"completed","output":[{"type":"message","id":"msg_0","status":"completed","role":"assistant","content":[{"type":"output_text","text":"Hello.","annotations":[],"logprobs":[]}]}],"usage":{"input_tokens":8,"output_tokens":2,"total_tokens":10,"input_tokens_details":{"cached_tokens":0},"output_tokens_details":{"reasoning_tokens":0}},"error":null,"incomplete_details":null,"instructions":null,"temperature":null,"top_p":null,"parallel_tool_calls":true,"tools":[{"type":"function","name":"get_weather","description":"Current weather for a city.","parameters":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]},"strict":false}],"metadata":{},"tool_choice":"auto"}
+=== request parallel_tool_calls, reply text, streamed: upstream body
+POST /v1/projects/proj-1/locations/us-central1/publishers/google/models/gemini-3-1-pro-preview:streamGenerateContent?alt=sse
+{"contents":[{"role":"user","parts":[{"text":"Weather in Oslo and Rome?"}]},{"role":"model","parts":[{"thoughtSignature":"skip_thought_signature_validator","functionCall":{"id":"call_oslo","name":"get_weather","args":{"city":"Oslo"}}},{"functionCall":{"id":"call_rome","name":"get_weather","args":{"city":"Rome"}}}]},{"role":"user","parts":[{"functionResponse":{"id":"call_oslo","name":"get_weather","response":{"output":"4 C"}}},{"functionResponse":{"id":"call_rome","name":"get_weather","response":{"output":"19 C"}}}]},{"role":"user","parts":[{"text":"And tomorrow?"}]}],"tools":[{"functionDeclarations":[{"name":"get_weather","description":"Current weather for a city.","parametersJsonSchema":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}}]}]}
+=== request parallel_tool_calls, reply text, streamed: client response
+200; Content-Type: text/event-stream; X-Wr-Origin: upstream
+event: response.created
+data: {"type":"response.created","sequence_number":0,"response":{"id":"mT7GaKvJGc6Rz7IPu5qG8Ac","object":"response","created_at":{now},"model":"gemini-2.5-flash","status":"in_progress","output":[],"error":null,"incomplete_details":null,"instructions":null,"temperature":null,"top_p":null,"parallel_tool_calls":false,"tools":[],"metadata":{},"tool_choice":"auto"}}
+
+event: response.in_progress
+data: {"type":"response.in_progress","sequence_number":1,"response":{"id":"mT7GaKvJGc6Rz7IPu5qG8Ac","object":"response","created_at":{now},"model":"gemini-2.5-flash","status":"in_progress","output":[],"error":null,"incomplete_details":null,"instructions":null,"temperature":null,"top_p":null,"parallel_tool_calls":false,"tools":[],"metadata":{},"tool_choice":"auto"}}
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","sequence_number":2,"output_index":0,"item":{"type":"message","id":"msg_0","status":"in_progress","role":"assistant","content":null}}
+
+event: response.content_part.added
+data: {"type":"response.content_part.added","sequence_number":3,"item_id":"msg_0","output_index":0,"content_index":0,"part":{"type":"output_text","text":"","annotations":[],"logprobs":[]}}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","sequence_number":4,"item_id":"msg_0","output_index":0,"content_index":0,"delta":"Hel"}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","sequence_number":5,"item_id":"msg_0","output_index":0,"content_index":0,"delta":"lo."}
+
+event: response.output_text.done
+data: {"type":"response.output_text.done","sequence_number":6,"item_id":"msg_0","output_index":0,"content_index":0,"text":"Hello."}
+
+event: response.content_part.done
+data: {"type":"response.content_part.done","sequence_number":7,"item_id":"msg_0","output_index":0,"content_index":0,"part":{"type":"output_text","text":"Hello.","annotations":[],"logprobs":[]}}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","sequence_number":8,"output_index":0,"item":{"type":"message","id":"msg_0","status":"completed","role":"assistant","content":[{"type":"output_text","text":"Hello.","annotations":[],"logprobs":[]}]}}
+
+event: response.completed
+data: {"type":"response.completed","sequence_number":9,"response":{"id":"mT7GaKvJGc6Rz7IPu5qG8Ac","object":"response","created_at":{now},"model":"gemini-2.5-flash","status":"completed","output":[{"type":"message","id":"msg_0","status":"completed","role":"assistant","content":[{"type":"output_text","text":"Hello.","annotations":[],"logprobs":[]}]}],"usage":{"input_tokens":8,"output_tokens":2,"total_tokens":10,"input_tokens_details":{"cached_tokens":0},"output_tokens_details":{"reasoning_tokens":0}},"error":null,"incomplete_details":null,"instructions":null,"temperature":null,"top_p":null,"parallel_tool_calls":false,"tools":[],"metadata":{},"tool_choice":"auto"}}
+
+
+=== request tool_result_with_image, reply text, buffered: upstream body
+POST /v1/projects/proj-1/locations/us-central1/publishers/google/models/gemini-3-1-pro-preview:generateContent
+{"contents":[{"role":"user","parts":[{"text":"Show Oslo."}]},{"role":"model","parts":[{"thoughtSignature":"skip_thought_signature_validator","functionCall":{"id":"call_oslo","name":"get_weather","args":{"city":"Oslo"}}}]},{"role":"user","parts":[{"functionResponse":{"id":"call_oslo","name":"get_weather","response":{"output":"The webcam:"}}}]}],"tools":[{"functionDeclarations":[{"name":"get_weather","description":"Current weather for a city.","parametersJsonSchema":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}}]}]}
+=== request tool_result_with_image, reply text, buffered: client response
+200; Content-Type: application/json; X-Wr-Origin: upstream
+{"id":"mT7GaKvJGc6Rz7IPu5qG8Ac","object":"response","created_at":{now},"model":"gemini-2.5-flash","status":"completed","output":[{"type":"message","id":"msg_0","status":"completed","role":"assistant","content":[{"type":"output_text","text":"Hello.","annotations":[],"logprobs":[]}]}],"usage":{"input_tokens":8,"output_tokens":2,"total_tokens":10,"input_tokens_details":{"cached_tokens":0},"output_tokens_details":{"reasoning_tokens":0}},"error":null,"incomplete_details":null,"instructions":null,"temperature":null,"top_p":null,"parallel_tool_calls":true,"tools":[{"type":"function","name":"get_weather","description":"Current weather for a city.","parameters":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]},"strict":false}],"metadata":{},"tool_choice":"auto"}
+=== request tool_result_with_image, reply text, streamed: upstream body
+POST /v1/projects/proj-1/locations/us-central1/publishers/google/models/gemini-3-1-pro-preview:streamGenerateContent?alt=sse
+{"contents":[{"role":"user","parts":[{"text":"Show Oslo."}]},{"role":"model","parts":[{"thoughtSignature":"skip_thought_signature_validator","functionCall":{"id":"call_oslo","name":"get_weather","args":{"city":"Oslo"}}}]},{"role":"user","parts":[{"functionResponse":{"id":"call_oslo","name":"get_weather","response":{"output":"The webcam:"}}}]}],"tools":[{"functionDeclarations":[{"name":"get_weather","description":"Current weather for a city.","parametersJsonSchema":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}}]}]}
+=== request tool_result_with_image, reply text, streamed: client response
+200; Content-Type: text/event-stream; X-Wr-Origin: upstream
+event: response.created
+data: {"type":"response.created","sequence_number":0,"response":{"id":"mT7GaKvJGc6Rz7IPu5qG8Ac","object":"response","created_at":{now},"model":"gemini-2.5-flash","status":"in_progress","output":[],"error":null,"incomplete_details":null,"instructions":null,"temperature":null,"top_p":null,"parallel_tool_calls":false,"tools":[],"metadata":{},"tool_choice":"auto"}}
+
+event: response.in_progress
+data: {"type":"response.in_progress","sequence_number":1,"response":{"id":"mT7GaKvJGc6Rz7IPu5qG8Ac","object":"response","created_at":{now},"model":"gemini-2.5-flash","status":"in_progress","output":[],"error":null,"incomplete_details":null,"instructions":null,"temperature":null,"top_p":null,"parallel_tool_calls":false,"tools":[],"metadata":{},"tool_choice":"auto"}}
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","sequence_number":2,"output_index":0,"item":{"type":"message","id":"msg_0","status":"in_progress","role":"assistant","content":null}}
+
+event: response.content_part.added
+data: {"type":"response.content_part.added","sequence_number":3,"item_id":"msg_0","output_index":0,"content_index":0,"part":{"type":"output_text","text":"","annotations":[],"logprobs":[]}}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","sequence_number":4,"item_id":"msg_0","output_index":0,"content_index":0,"delta":"Hel"}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","sequence_number":5,"item_id":"msg_0","output_index":0,"content_index":0,"delta":"lo."}
+
+event: response.output_text.done
+data: {"type":"response.output_text.done","sequence_number":6,"item_id":"msg_0","output_index":0,"content_index":0,"text":"Hello."}
+
+event: response.content_part.done
+data: {"type":"response.content_part.done","sequence_number":7,"item_id":"msg_0","output_index":0,"content_index":0,"part":{"type":"output_text","text":"Hello.","annotations":[],"logprobs":[]}}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","sequence_number":8,"output_index":0,"item":{"type":"message","id":"msg_0","status":"completed","role":"assistant","content":[{"type":"output_text","text":"Hello.","annotations":[],"logprobs":[]}]}}
+
+event: response.completed
+data: {"type":"response.completed","sequence_number":9,"response":{"id":"mT7GaKvJGc6Rz7IPu5qG8Ac","object":"response","created_at":{now},"model":"gemini-2.5-flash","status":"completed","output":[{"type":"message","id":"msg_0","status":"completed","role":"assistant","content":[{"type":"output_text","text":"Hello.","annotations":[],"logprobs":[]}]}],"usage":{"input_tokens":8,"output_tokens":2,"total_tokens":10,"input_tokens_details":{"cached_tokens":0},"output_tokens_details":{"reasoning_tokens":0}},"error":null,"incomplete_details":null,"instructions":null,"temperature":null,"top_p":null,"parallel_tool_calls":false,"tools":[],"metadata":{},"tool_choice":"auto"}}
+
+
+=== request reasoning_before_call, reply text, buffered: upstream body
+POST /v1/projects/proj-1/locations/us-central1/publishers/google/models/gemini-3-1-pro-preview:generateContent
+{"contents":[{"role":"user","parts":[{"text":"Weather in Oslo?"}]},{"role":"model","parts":[{"text":"I need a lookup.","thought":true}]},{"role":"model","parts":[{"thoughtSignature":"skip_thought_signature_validator","functionCall":{"id":"call_oslo","name":"get_weather","args":{"city":"Oslo"}}}]},{"role":"user","parts":[{"functionResponse":{"id":"call_oslo","name":"get_weather","response":{"output":"4 C"}}}]}],"tools":[{"functionDeclarations":[{"name":"get_weather","description":"Current weather for a city.","parametersJsonSchema":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}}]}]}
+=== request reasoning_before_call, reply text, buffered: client response
+200; Content-Type: application/json; X-Wr-Origin: upstream
+{"id":"mT7GaKvJGc6Rz7IPu5qG8Ac","object":"response","created_at":{now},"model":"gemini-2.5-flash","status":"completed","output":[{"type":"message","id":"msg_0","status":"completed","role":"assistant","content":[{"type":"output_text","text":"Hello.","annotations":[],"logprobs":[]}]}],"usage":{"input_tokens":8,"output_tokens":2,"total_tokens":10,"input_tokens_details":{"cached_tokens":0},"output_tokens_details":{"reasoning_tokens":0}},"error":null,"incomplete_details":null,"instructions":null,"temperature":null,"top_p":null,"parallel_tool_calls":true,"tools":[{"type":"function","name":"get_weather","description":"Current weather for a city.","parameters":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]},"strict":false}],"metadata":{},"tool_choice":"auto"}
+=== request reasoning_before_call, reply text, streamed: upstream body
+POST /v1/projects/proj-1/locations/us-central1/publishers/google/models/gemini-3-1-pro-preview:streamGenerateContent?alt=sse
+{"contents":[{"role":"user","parts":[{"text":"Weather in Oslo?"}]},{"role":"model","parts":[{"text":"I need a lookup.","thought":true}]},{"role":"model","parts":[{"thoughtSignature":"skip_thought_signature_validator","functionCall":{"id":"call_oslo","name":"get_weather","args":{"city":"Oslo"}}}]},{"role":"user","parts":[{"functionResponse":{"id":"call_oslo","name":"get_weather","response":{"output":"4 C"}}}]}],"tools":[{"functionDeclarations":[{"name":"get_weather","description":"Current weather for a city.","parametersJsonSchema":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}}]}]}
+=== request reasoning_before_call, reply text, streamed: client response
+200; Content-Type: text/event-stream; X-Wr-Origin: upstream
+event: response.created
+data: {"type":"response.created","sequence_number":0,"response":{"id":"mT7GaKvJGc6Rz7IPu5qG8Ac","object":"response","created_at":{now},"model":"gemini-2.5-flash","status":"in_progress","output":[],"error":null,"incomplete_details":null,"instructions":null,"temperature":null,"top_p":null,"parallel_tool_calls":false,"tools":[],"metadata":{},"tool_choice":"auto"}}
+
+event: response.in_progress
+data: {"type":"response.in_progress","sequence_number":1,"response":{"id":"mT7GaKvJGc6Rz7IPu5qG8Ac","object":"response","created_at":{now},"model":"gemini-2.5-flash","status":"in_progress","output":[],"error":null,"incomplete_details":null,"instructions":null,"temperature":null,"top_p":null,"parallel_tool_calls":false,"tools":[],"metadata":{},"tool_choice":"auto"}}
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","sequence_number":2,"output_index":0,"item":{"type":"message","id":"msg_0","status":"in_progress","role":"assistant","content":null}}
+
+event: response.content_part.added
+data: {"type":"response.content_part.added","sequence_number":3,"item_id":"msg_0","output_index":0,"content_index":0,"part":{"type":"output_text","text":"","annotations":[],"logprobs":[]}}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","sequence_number":4,"item_id":"msg_0","output_index":0,"content_index":0,"delta":"Hel"}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","sequence_number":5,"item_id":"msg_0","output_index":0,"content_index":0,"delta":"lo."}
+
+event: response.output_text.done
+data: {"type":"response.output_text.done","sequence_number":6,"item_id":"msg_0","output_index":0,"content_index":0,"text":"Hello."}
+
+event: response.content_part.done
+data: {"type":"response.content_part.done","sequence_number":7,"item_id":"msg_0","output_index":0,"content_index":0,"part":{"type":"output_text","text":"Hello.","annotations":[],"logprobs":[]}}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","sequence_number":8,"output_index":0,"item":{"type":"message","id":"msg_0","status":"completed","role":"assistant","content":[{"type":"output_text","text":"Hello.","annotations":[],"logprobs":[]}]}}
+
+event: response.completed
+data: {"type":"response.completed","sequence_number":9,"response":{"id":"mT7GaKvJGc6Rz7IPu5qG8Ac","object":"response","created_at":{now},"model":"gemini-2.5-flash","status":"completed","output":[{"type":"message","id":"msg_0","status":"completed","role":"assistant","content":[{"type":"output_text","text":"Hello.","annotations":[],"logprobs":[]}]}],"usage":{"input_tokens":8,"output_tokens":2,"total_tokens":10,"input_tokens_details":{"cached_tokens":0},"output_tokens_details":{"reasoning_tokens":0}},"error":null,"incomplete_details":null,"instructions":null,"temperature":null,"top_p":null,"parallel_tool_calls":false,"tools":[],"metadata":{},"tool_choice":"auto"}}
+
+
+=== request call_ids_made_by_relay, reply text, buffered: upstream body
+POST /v1/projects/proj-1/locations/us-central1/publishers/google/models/gemini-3-1-pro-preview:generateContent
+{"contents":[{"role":"user","parts":[{"text":"Weather in Oslo and Rome?"}]},{"role":"model","parts":[{"thoughtSignature":"skip_thought_signature_validator","functionCall":{"name":"get_weather","args":{"city":"Oslo"}}},{"functionCall":{"name":"get_weather","args":{"city":"Rome"}}}]},{"role":"user","parts":[{"functionResponse":{"name":"get_weather","response":{"output":"4 C"}}},{"functionResponse":{"name":"get_weather","response":{"output":"19 C"}}}]}],"tools":[{"functionDeclarations":[{"name":"get_weather","description":"Current weather for a city.","parametersJsonSchema":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}}]}]}
+=== request call_ids_made_by_relay, reply text, buffered: client response
+200; Content-Type: application/json; X-Wr-Origin: upstream
+{"id":"mT7GaKvJGc6Rz7IPu5qG8Ac","object":"response","created_at":{now},"model":"gemini-2.5-flash","status":"completed","output":[{"type":"message","id":"msg_0","status":"completed","role":"assistant","content":[{"type":"output_text","text":"Hello.","annotations":[],"logprobs":[]}]}],"usage":{"input_tokens":8,"output_tokens":2,"total_tokens":10,"input_tokens_details":{"cached_tokens":0},"output_tokens_details":{"reasoning_tokens":0}},"error":null,"incomplete_details":null,"instructions":null,"temperature":null,"top_p":null,"parallel_tool_calls":true,"tools":[{"type":"function","name":"get_weather","description":"Current weather for a city.","parameters":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]},"strict":false}],"metadata":{},"tool_choice":"auto"}
+=== request call_ids_made_by_relay, reply text, streamed: upstream body
+POST /v1/projects/proj-1/locations/us-central1/publishers/google/models/gemini-3-1-pro-preview:streamGenerateContent?alt=sse
+{"contents":[{"role":"user","parts":[{"text":"Weather in Oslo and Rome?"}]},{"role":"model","parts":[{"thoughtSignature":"skip_thought_signature_validator","functionCall":{"name":"get_weather","args":{"city":"Oslo"}}},{"functionCall":{"name":"get_weather","args":{"city":"Rome"}}}]},{"role":"user","parts":[{"functionResponse":{"name":"get_weather","response":{"output":"4 C"}}},{"functionResponse":{"name":"get_weather","response":{"output":"19 C"}}}]}],"tools":[{"functionDeclarations":[{"name":"get_weather","description":"Current weather for a city.","parametersJsonSchema":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}}]}]}
+=== request call_ids_made_by_relay, reply text, streamed: client response
+200; Content-Type: text/event-stream; X-Wr-Origin: upstream
+event: response.created
+data: {"type":"response.created","sequence_number":0,"response":{"id":"mT7GaKvJGc6Rz7IPu5qG8Ac","object":"response","created_at":{now},"model":"gemini-2.5-flash","status":"in_progress","output":[],"error":null,"incomplete_details":null,"instructions":null,"temperature":null,"top_p":null,"parallel_tool_calls":false,"tools":[],"metadata":{},"tool_choice":"auto"}}
+
+event: response.in_progress
+data: {"type":"response.in_progress","sequence_number":1,"response":{"id":"mT7GaKvJGc6Rz7IPu5qG8Ac","object":"response","created_at":{now},"model":"gemini-2.5-flash","status":"in_progress","output":[],"error":null,"incomplete_details":null,"instructions":null,"temperature":null,"top_p":null,"parallel_tool_calls":false,"tools":[],"metadata":{},"tool_choice":"auto"}}
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","sequence_number":2,"output_index":0,"item":{"type":"message","id":"msg_0","status":"in_progress","role":"assistant","content":null}}
+
+event: response.content_part.added
+data: {"type":"response.content_part.added","sequence_number":3,"item_id":"msg_0","output_index":0,"content_index":0,"part":{"type":"output_text","text":"","annotations":[],"logprobs":[]}}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","sequence_number":4,"item_id":"msg_0","output_index":0,"content_index":0,"delta":"Hel"}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","sequence_number":5,"item_id":"msg_0","output_index":0,"content_index":0,"delta":"lo."}
+
+event: response.output_text.done
+data: {"type":"response.output_text.done","sequence_number":6,"item_id":"msg_0","output_index":0,"content_index":0,"text":"Hello."}
+
+event: response.content_part.done
+data: {"type":"response.content_part.done","sequence_number":7,"item_id":"msg_0","output_index":0,"content_index":0,"part":{"type":"output_text","text":"Hello.","annotations":[],"logprobs":[]}}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","sequence_number":8,"output_index":0,"item":{"type":"message","id":"msg_0","status":"completed","role":"assistant","content":[{"type":"output_text","text":"Hello.","annotations":[],"logprobs":[]}]}}
+
+event: response.completed
+data: {"type":"response.completed","sequence_number":9,"response":{"id":"mT7GaKvJGc6Rz7IPu5qG8Ac","object":"response","created_at":{now},"model":"gemini-2.5-flash","status":"completed","output":[{"type":"message","id":"msg_0","status":"completed","role":"assistant","content":[{"type":"output_text","text":"Hello.","annotations":[],"logprobs":[]}]}],"usage":{"input_tokens":8,"output_tokens":2,"total_tokens":10,"input_tokens_details":{"cached_tokens":0},"output_tokens_details":{"reasoning_tokens":0}},"error":null,"incomplete_details":null,"instructions":null,"temperature":null,"top_p":null,"parallel_tool_calls":false,"tools":[],"metadata":{},"tool_choice":"auto"}}
+
+

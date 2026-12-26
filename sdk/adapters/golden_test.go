@@ -107,6 +107,7 @@ func runCase(t *testing.T, s shape, dir string) {
 	if body, ok := readInput(t, dir, streamInput, known); ok {
 		runStream(t, s, dir, body, req, known)
 		runStreamSummary(t, s, dir, body, known)
+		checkStreamOutput(t, s, dir, body)
 	}
 	if len(known) == 0 {
 		t.Fatalf("%s has none of %s, %s, %s", dir, requestInput, responseInput, streamInput)

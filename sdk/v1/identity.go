@@ -12,12 +12,15 @@ import "encoding/json"
 //   - Server inbound: the relay's /v1/generate spec uses it so the generic
 //     cross-shape dispatch (inbound → canonical → upstream) serves canonical
 //     with no special-casing.
-//   - Client target: a canonical client (pkg/relay/client) uses it to talk to
+//   - Client target: a canonical client (package client) uses it to talk to
 //     a relay server — serialize the canonical request, parse the canonical
 //     response — exactly as a vendor translator is used to talk to a vendor.
 type IdentityTranslator struct{}
 
-var _ Translator = IdentityTranslator{}
+var (
+	_ Translator       = IdentityTranslator{}
+	_ StreamResponseID = IdentityTranslator{}
+)
 
 // ParseRequest decodes a canonical request body — the wire is already canonical.
 func (IdentityTranslator) ParseRequest(body []byte) (*Request, error) { return Parse(body) }
@@ -46,3 +49,25 @@ func (IdentityTranslator) NewToCanonicalStream() func(chunk []byte) ([]byte, err
 // NewFromCanonicalStream is identity: canonical frames are already in the target
 // shape, so they pass straight through. nil = no-op.
 func (IdentityTranslator) NewFromCanonicalStream() func(chunk []byte) ([]byte, error) { return nil }
+
+// StreamResponseID returns the id of the first generation.created or generation.completed event in chunk that has one.
+func (IdentityTranslator) StreamResponseID(chunk []byte) string {
+	for rest := chunk; len(rest) > 0; {
+		n, frame, _ := SplitSSEFrames(rest, true)
+		if n == 0 {
+			break
+		}
+		rest = rest[n:]
+		event, data, ok := ParseSSEChunk(frame)
+		if !ok || (event != EventGenerationCreated && event != EventGenerationCompleted) {
+			continue
+		}
+		var ev struct {
+			ID string `json:"id"`
+		}
+		if json.Unmarshal(data, &ev) == nil && ev.ID != "" {
+			return ev.ID
+		}
+	}
+	return ""
+}

@@ -13,6 +13,7 @@ type ResponsesFunctionTool struct {
 	Description string          `json:"description,omitempty"`
 	Parameters  json.RawMessage `json:"parameters"` // JSON schema; kept raw to avoid re-encoding user schemas
 	Strict      *bool           `json:"strict,omitempty"`
+	Async       bool            `json:"async,omitempty"` // calls of the tool may run in the background
 }
 
 func (*ResponsesFunctionTool) isResponsesTool()                     {}
@@ -25,6 +26,7 @@ func (f *ResponsesFunctionTool) MarshalJSON() ([]byte, error) {
 		Description string            `json:"description,omitempty"`
 		Parameters  json.RawMessage   `json:"parameters"`
 		Strict      *bool             `json:"strict,omitempty"`
+		Async       bool              `json:"async,omitempty"`
 	}
 	return json.Marshal(wire{
 		Type:        ResponsesToolTypeFunction,
@@ -32,6 +34,7 @@ func (f *ResponsesFunctionTool) MarshalJSON() ([]byte, error) {
 		Description: f.Description,
 		Parameters:  f.Parameters,
 		Strict:      f.Strict,
+		Async:       f.Async,
 	})
 }
 

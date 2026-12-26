@@ -1,0 +1,7 @@
+subagents*.txt — the headers of the first request of each conversation in one run of a client that starts subagents. The later requests of a conversation repeat its session and parent headers. How to record them again; the commands are in each client's README:
+
+1. Run the client in a container without a network (`docker run --network none`), freshly installed at a pinned version, with an empty home, an empty working directory and the made-up key `dummy`. No account and no provider is involved.
+2. Point its base URL at a small server on 127.0.0.1 in the same container. It writes down every request and streams a fixed answer in the wire shape of the path. The first request of a conversation whose prompt asks for an agent gets one call of the client's own agent tool, which is in the request's tool list. The main conversation's call has a prompt that asks for another agent, the subagent's call one that asks for nothing. Every other request gets the text `done`.
+3. Keep the headers with their order and casing, leave out every body, and replace what describes the machine or the installation by `<redacted>`: Host, the operating system and architecture, installation and project ids. Search the result for keys, account ids, email addresses, host names and home folders before committing it.
+
+With an API key a client sends nothing that belongs to a subscription login. The credential headers differ there, account headers and beta flags can be added, and the transport can be another one, so these files say nothing about them.

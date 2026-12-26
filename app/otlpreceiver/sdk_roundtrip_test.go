@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
+	"github.com/wyolet/relay/pkg/usage"
 	"github.com/wyolet/relay/sdk/client"
 	"github.com/wyolet/relay/sdk/telemetry"
 	v1 "github.com/wyolet/relay/sdk/v1"
@@ -129,5 +130,52 @@ func TestSDKReportsMatchProxiedUsage(t *testing.T) {
 				t.Errorf("payload records (-want +got):\n%s", diff)
 			}
 		})
+	}
+}
+
+// A direct call reported through the SDK is in the session it names, under the account of the key that reported it, and says nothing else about that session.
+func TestSDKReportIsInItsSession(t *testing.T) {
+	fx := newFixture(t)
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, chatCompletionsBody)
+	}))
+	defer upstream.Close()
+	receiver := &serialized{fx: fx}
+	relay := httptest.NewServer(receiver)
+	defer relay.Close()
+	emitter := telemetry.New(telemetry.WithEndpoint(relay.URL+"/otlp"), telemetry.WithAPIKey(relayKey))
+	defer emitter.Close(context.Background())
+
+	id := client.NewSessionID()
+	req := &v1.Request{
+		Model:         v1.ModelRefs{"acme-large"},
+		Input:         []v1.Item{&v1.Message{Role: v1.RoleUser, Content: []v1.Part{&v1.TextPart{Text: "Say hello."}}}},
+		SessionConfig: &v1.SessionConfig{ID: id, ParentID: "parent", LastMessageID: "before", Seq: new(int64(3)), Title: new("A title"), Metadata: map[string]string{"k": "v"}},
+	}
+	if _, err := client.OpenAI(upstream.URL, "sk-test", client.WithTelemetry(emitter)).Generate(t.Context(), req); err != nil {
+		t.Fatal(err)
+	}
+	if err := emitter.Flush(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	receiver.mu.Lock()
+	defer receiver.mu.Unlock()
+	if len(fx.events) != 1 {
+		t.Fatalf("recorded %d usage events, want 1", len(fx.events))
+	}
+	if ev := fx.events[0]; ev.ResponseID != "chatcmpl-1" || ev.LastMessageID != "" || ev.Seq != nil {
+		t.Errorf("response_id %q last_message_id %q seq %v, want chatcmpl-1 alone", ev.ResponseID, ev.LastMessageID, ev.Seq)
+	}
+	sessions, err := usage.Sessions(fx.events, usage.SessionQuery{})
+	if err != nil || len(sessions) != 1 {
+		t.Fatalf("sessions = %+v, %v, want one", sessions, err)
+	}
+	s := sessions[0]
+	if s.ID != id || s.AccountID != fx.keyRow.Spec.AccountID || s.Requests != 1 {
+		t.Errorf("session %q in account %q with %d requests, want %q in %q with 1", s.ID, s.AccountID, s.Requests, id, fx.keyRow.Spec.AccountID)
+	}
+	if s.Title != "" || s.ParentID != "" || len(s.Metadata) != 0 {
+		t.Errorf("session has title %q, parent %q and metadata %v, want none", s.Title, s.ParentID, s.Metadata)
 	}
 }

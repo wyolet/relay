@@ -19,10 +19,10 @@ Two workflows, so a run lists only the jobs its tier has: `.github/workflows/ci-
 
 | Event | Runs |
 |---|---|
-| PR into `dev` (or any branch other than `main`) | one `dev` job: gofmt, golangci-lint, the codebase-rule checks, the build, unit tests without `-race` |
-| … that touches `migrations/`, `internal/storage/`, `pkg/kv/` or a kv consumer with store tests, `app/pipeline/`, the ClickHouse sinks or `integration/` | the above, plus the integration tests the change can reach |
-| … that touches `chart/` or `versions.env` | the above, plus `helm lint` or the boot smoke |
-| PR into `main`, push to `main`, full run on `dev` | everything: unit tests under `-race` with coverage, Postgres/Dragonfly and ClickHouse integration tests, fuzzing, the allocation gate, govulncheck, trivy, CodeQL |
+| PR into `dev` (or any branch other than `main`) that changes more than [documentation](#documentation) | one `dev` job: gofmt, golangci-lint, the codebase-rule checks, the build, unit tests without `-race` |
+| … from any branch but `ticket/**`, `epic/**` and `batch/**` (theirs run in the full tier, an epic's and a batch's at the [gate](#reviews-and-the-gate)) that touches `migrations/`, `internal/storage/`, `pkg/kv/` or a kv consumer with store tests, `app/pipeline/`, the ClickHouse sinks or `integration/` | the above, plus the integration tests the change can reach |
+| … that touches `chart/` or `versions.env` | the above, plus `helm lint` or the boot smoke (`versions.env` also runs the `dev` job, so a pin is unit-tested before the full run) |
+| PR into `main` that changes more than documentation, push to `main`, full run on `dev` | everything: unit tests under `-race` with coverage, Postgres/Dragonfly and ClickHouse integration tests, fuzzing, the allocation gate, govulncheck, trivy, CodeQL |
 | weekly schedule on `main` | the security scans |
 
 The `dev` job runs its parts in parallel through `scripts/ci-dev.sh`, each part in its own log group, with a summary table at the end; it fails when any part fails. Its integration part runs only the integration-tagged packages (`scripts/integration-pkgs.sh`) whose test binary depends on a changed package, without coverage. A change to migrations, module files, the Makefile, `build.env`, `ci-dev.yml` or those scripts runs all of them. The unit tests are a separate part, so integration doesn't rerun them. Locally: `scripts/ci-dev.sh lint test integration` (integration and ClickHouse need `RELAY_TEST_PG_DSN`, `RELAY_TEST_REDIS_ADDR` and `RELAY_TEST_CH_DSN`; `CHANGED_FROM=<commit>` limits integration to what changed since it).
@@ -31,11 +31,93 @@ On the cluster, PRs into `dev` run the `dev` job on the warm pool `relay-ci-warm
 
 The `changes` job in each workflow decides which of its jobs a run needs. Jobs are gated with `if:` rather than workflow-level `paths`, so every required check reports on every PR; skipped jobs report as passed, so `changes` itself must stay a required check: if it fails, everything behind it is skipped. Both workflows keep the job names the rulesets require (`changes`, `dev`, `boot` in `ci-dev.yml`; the `main` list in `ci.yml`).
 
-Docs and markdown changes run nothing beyond `changes`.
+Every job of these two workflows and of the [review and gate workflows](#reviews-and-the-gate) has a time limit. A job that runs out of time does not let the next stage start.
 
 A newer push to a PR cancels that PR's run in progress, and so does merging or closing it. Pushes to `main`, full runs on `dev` and release runs are never cancelled.
 
-Locally, `make check` runs gofmt, the codebase-rule checks, golangci-lint, the unit tests and `helm lint`; `make vulncheck` runs govulncheck. The ClickHouse tests run locally with `make test-clickhouse-run` against the server `RELAY_TEST_CH_DSN` names.
+Locally, `make check` runs gofmt, the codebase-rule checks, golangci-lint, the unit tests and `helm lint`; `make test-changed` limits the build, the lint and the unit tests to what the branch changed; `make vulncheck` runs govulncheck. The ClickHouse tests run locally with `make test-clickhouse-run` against the server `RELAY_TEST_CH_DSN` names.
+
+### Documentation
+
+Documentation is the `docs/` folder, whatever a file's ending. Every other file is code, also an `*.md` file elsewhere: it runs the checks and the reviewer. `scripts/docs-only.sh` answers for two commits whether only documentation changed between them; the paths are listed there and in the `go` filter of the two `changes` jobs.
+
+- A PR that changes only documentation runs nothing beyond `changes`: no reviewer, and no spec check when an epic or a batch leaves draft.
+- A push keeps the result of the PR's last commit that passed when only documentation changed since: the other checks are skipped, which counts as passed, and no reviewer starts. That commit is the one of the newest finished run of the same workflow. When that run failed, or the PR got another base after it, everything runs.
+- An epic's approval by the bug-reviewer stands when only documentation changed since the approved commit. The push still cancels a gate that runs.
+- One other file among those changes makes all of them code.
+
+Re-running all jobs of a run runs the checks and the reviewer that a kept result left out.
+
+A test that reads documentation, such as `scripts/session_docs_test.go`, first runs in the full run on `dev` after such a change, so `dev` can turn red then.
+
+## Reviews and the gate
+
+Reviewers are agents of the shared `ci` plugin. They run on GitHub-hosted runners, with Postgres, Dragonfly and ClickHouse beside them so a finding can be reproduced, and post on the pull request as the [review app](#the-two-apps). Each one's whole report is its run's summary.
+
+| Event | Runs |
+|---|---|
+| PR from `ticket/**` into any branch but `main`, on opening and each push of more than [documentation](#documentation) | the light tier, then the bug-reviewer |
+| PR from `fix/**` into `main`, on opening and each push of more than documentation | the full tier, then the bug-reviewer |
+| PR from `epic/**` leaving draft | `gate.yml`: the full tier, then the spec check, then the bug, test, performance and cleanup reviewers side by side |
+| PR from `batch/**` leaving draft | `gate.yml`: the full tier, then the test and cleanup reviewers |
+| The label `recheck` on such a PR, once it left draft | `gate.yml` on the newest commit: [what is still due](#running-the-gate-again) |
+| A push to an epic's PR | `approval.yml`: a gate still running is cancelled, and the bug-reviewer's earlier approval is dismissed unless only documentation changed since |
+
+The label `skip-ai-review`, which a maintainer decides to set, keeps the reviewers and the spec check off a pull request, however their run starts; every other check runs as usual, and after taking it off, re-running all jobs brings them back.
+
+Each stage starts only after the one before it passed. The spec check reads the ClickUp Doc on the `Spec:` line of the epic's pull request description. The gate's full tier reports as `check / <job>`, beside the PR's own checks.
+
+### Running the gate again
+
+A push starts no gate. When the findings are fixed and answered, add the label `recheck`:
+
+```sh
+gh pr edit <n> --add-label recheck
+```
+
+The run belongs to the pull request, so its jobs are among the pull request's checks. `scripts/gate-plan.sh` chooses what runs from the reports the reviewers already posted there:
+
+| Branch | Reports on the PR | Runs |
+|---|---|---|
+| `epic/**` | the bug-reviewer's, also when dismissed | the full tier, then the bug-reviewer |
+| `epic/**` | not the bug-reviewer's: the full tier or the spec check failed | everything, as on leaving draft |
+| `batch/**` | the test and the cleanup reviewer's | the full tier |
+| `batch/**` | not both | everything, as on leaving draft |
+
+The run takes the label off when it starts, so adding it again starts the next round and cancels one still running. On a draft, a fork's PR or any other branch the label starts nothing and stays on: take it off before adding it again. GitHub starts no run for a PR that conflicts with its base.
+
+Start the gate by hand only for another choice of stages, such as an epic whose spec holds something private and must run without the spec check:
+
+```sh
+gh workflow run gate.yml --ref epic/<slug> -f pr=<n> -f spec=false
+```
+
+`--ref` is the pull request's own branch; the gate fails on any other. `-f reviewers='["bug-reviewer"]'` names the reviewers; without it the usual ones for the branch run. Such a run is not among the pull request's checks, and GitHub accepts it only for a workflow that `main` has.
+
+The jobs that hold secrets run only for branches of this repository. A pull request from a fork gets the light or the full tier and no review, and the gate refuses its number when started by hand.
+
+Configuration, set by the repository's owner:
+
+| Name | Kind | Holds |
+|---|---|---|
+| `CI_PLUGIN_REPOSITORY` | variable | the plugin's repository, as `owner/name` |
+| `CI_PLUGIN_KEY` | secret | a read-only deploy key of that repository |
+| `ANTHROPIC_BASE_URL` | variable | relay's Anthropic-shape base URL |
+| `RELAY_API_KEY` | secret | the relay key the reviewers use |
+| `CLAUDE_CODE_OAUTH_TOKEN` | secret, optional | a Claude Code token for the review jobs |
+| `CLAUDE_CODE_OAUTH_TOKEN_EXPIRES` | variable, optional | the day it ends, as `YYYY-MM-DD`; with fewer than 30 days left the jobs warn |
+| `CLICKUP_TOKEN` | secret | a token that can read the spec's Doc; the spec check only |
+| `REVIEW_APP_ID` | variable | the review app's ID |
+| `REVIEW_APP_KEY` | secret | the review app's private key |
+
+A job that misses a setting that isn't optional fails and names it.
+
+### The two apps
+
+- The review app posts the reviews and the spec check's report, and dismisses an approval when an epic gets new code; it may write contents and pull requests, and nothing else.
+- The [CI app](#ci-app) starts the full run on `dev`, keeps the release pull request and opens the fixer's pull requests.
+
+Earlier reports are found by their heading and by being a bot's, never by the app's name, so a review posted by another app still counts and its approval is still dismissed.
 
 ## Full run on `dev`
 
@@ -84,18 +166,6 @@ Configuration: the `DEV_FIXER_RELAY_KEY` secret (a relay key dedicated to the fi
 
 `full.yml` dispatches it on `dev` (`--ref dev`), so it runs in dev's context. A workflow file that isn't on `main` can't be dispatched by name; to try a change on another branch, register it there once (a push run whose jobs skip), then dispatch by id: `gh api -X POST repos/{owner}/{repo}/actions/workflows/<id>/dispatches -f ref=<branch> -f 'inputs[sha]=…' -f 'inputs[run_id]=…' -f 'inputs[base]=<branch>'`.
 
-## AI review of `dev`
-
-Every day `.github/workflows/review-dev.yml` reviews the code that changed on `dev` since the `ai-reviewed` tag (or, before the first run, since the latest release). The schedule only dispatches the workflow on `dev`, so the review runs in dev's context.
-
-- `plan` splits the range into units with `scripts/review-units.sh`: one per area (a Go package; the `auth`, `sdk` and `secret` modules as one each; `migrations/`, `.github/` and `chart/`), large areas split by file, and one approach unit per PR that touched reviewed code.
-- `review` runs one unit per matrix job through `scripts/review-run.sh`: a bare `claude -p` with only Read and read-only Bash, no GitHub token, and a final answer validated against `scripts/review-schema.json`. Area units get the changed files, the area's diff and the PRs' descriptions; approach units judge one PR's approach (`fine` unless an alternative wins on a named, concrete criterion). Then `cross` makes one pass over the interactions between areas.
-- `report` (`scripts/review-report.sh`) files the issues. A high- or medium-severity finding with at least medium confidence, or one that needs a design call (`needs-decision`), gets an issue labelled `ai-review` plus `severity:<level>`. If an open `ai-review` issue already covers the same file and kind, it gets a comment instead. Everything else goes into one digest issue per run, along with the approach verdicts and the units that didn't complete. The tag moves only when every unit completed.
-
-To run a review now, or on another range: `gh workflow run review-dev.yml --ref dev [-f from=<sha>] [-f to=<sha>] [-f dry_run=true]`. A dry run prints the issues and the tag move instead of making them.
-
-Configuration: the `AI_REVIEW_RELAY_KEY` secret (a relay key of its own, so review spend shows separately) and the `AI_REVIEW_BASE_URL` variable. `AI_REVIEW_MODEL` (areas and approach) and `AI_REVIEW_CROSS_MODEL` both default to Opus. `AI_REVIEW_MAX_PARALLEL` (default 4) caps the concurrent reviews. Without the key the run plans, says so, and opens nothing.
-
 ## Releasing
 
 `release/next` follows the last `dev` commit whose full run passed, and there is always one open PR `release/next` → `main`. After each green full run, `scripts/release-pr.sh` (from `full.yml`) fast-forwards the branch and rewrites that PR's description: the commits since the latest release grouped as draft release notes, a link to the green run, and a checklist of what needs coordinating (a `versions.env` change, new migrations, control API code changes that may need a UI release). The PR runs no CI of its own: its head already has a green full run, and the required checks match by commit. Nothing merges or tags automatically. `DRY_RUN=1 scripts/release-pr.sh <sha> <run-url>` prints the description without touching anything.
@@ -121,7 +191,7 @@ A hotfix is a PR into `main`, released like any other `main` commit. Afterwards,
 `versions.env` pins the admin UI and the catalog the image bundles.
 
 - `make ui-pin UI_VERSION=vX.Y.Z` downloads the relay-ui release tarball, verifies its signed attestation with `gh attestation verify`, and writes the version and the tarball's sha256. The image build, `make ui-fetch` and the boot smoke refuse a tarball that doesn't match the hash; a bare `docker build` needs both `UI_VERSION` and `UI_SHA256` as build args. `make image-assets-check` shows the check failing on a wrong or empty hash.
-- `make catalog-pin CATALOG_VERSION=vX.Y.Z` downloads the relay-catalog release's data tarball, verifies its signed attestation and its published `.sha256`, and writes the version and the tarball's sha256. The image build and the boot smoke refuse a tarball that doesn't match `CATALOG_SHA256`; a bare `docker build` needs both `CATALOG_REF` and `CATALOG_SHA256` as build args. Only release tags from v0.1.15 publish a data tarball.
+- `make catalog-pin CATALOG_VERSION=vX.Y.Z` downloads the relay-catalog release's data tarball, verifies its signed attestation and its published `.sha256`, and writes the version and the tarball's sha256. The image build and the boot smoke refuse a tarball that doesn't match `CATALOG_SHA256`; a bare `docker build` needs both `CATALOG_REF` and `CATALOG_SHA256` as build args. Only release tags from v0.1.15 publish a data tarball. It then runs `make wire-bodies`, which records the request body of every binding of the new release in `sdk/wirerules/testdata`; commit both, since the unit tests fail while the recording holds another release's bindings.
 - Base images in the `Dockerfile` are pinned as `tag@sha256:digest`; Renovate updates the digests and opens its PRs against `dev`.
 
 ## Branch rules

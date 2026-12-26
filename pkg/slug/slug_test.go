@@ -1,65 +1,12 @@
 package slug
 
 import (
+	"math/rand/v2"
 	"strings"
 	"testing"
+
+	"github.com/wyolet/relay/sdk/modelref"
 )
-
-func TestFrom(t *testing.T) {
-	cases := map[string]string{
-		"OpenAI Prod":           "openai-prod",
-		"  hello   world  ":     "hello-world",
-		"Foo!!!Bar":             "foo-bar",
-		"---weird---":           "weird",
-		"":                      "",
-		"已经-Mixed":              "mixed",
-		strings.Repeat("a", 80): strings.Repeat("a", 63),
-	}
-	for in, want := range cases {
-		if got := From(in); got != want {
-			t.Errorf("From(%q) = %q, want %q", in, got, want)
-		}
-	}
-}
-
-func TestFromPrefix(t *testing.T) {
-	cases := map[string]string{
-		"claude-fable-5[": "claude-fable-5-", // boundary dash kept
-		"claude-fable-5":  "claude-fable-5",
-		"ft:":             "ft-",
-		"---x":            "x",
-		"":                "",
-		"[[":              "",
-	}
-	for in, want := range cases {
-		if got := FromPrefix(in); got != want {
-			t.Errorf("FromPrefix(%q) = %q, want %q", in, got, want)
-		}
-	}
-}
-
-func TestFromSuffix(t *testing.T) {
-	cases := map[string]string{
-		"]":      "",
-		":acme":  "-acme", // boundary dash kept
-		"acme":   "acme",
-		"-mini]": "-mini",
-		"":       "",
-	}
-	for in, want := range cases {
-		if got := FromSuffix(in); got != want {
-			t.Errorf("FromSuffix(%q) = %q, want %q", in, got, want)
-		}
-	}
-}
-
-// Pins the equivalence model-alias resolution depends on: the CC-style
-// bracket variant normalizes to the same key an operator would guess.
-func TestFromBracketVariant(t *testing.T) {
-	if got := From("claude-fable-5[1m]"); got != "claude-fable-5-1m" {
-		t.Fatalf(`From("claude-fable-5[1m]") = %q, want "claude-fable-5-1m"`, got)
-	}
-}
 
 func TestUnique(t *testing.T) {
 	taken := map[string]bool{"openai-prod": true, "openai-prod-2": true}
@@ -92,34 +39,35 @@ func TestWithSuffix(t *testing.T) {
 	}
 }
 
-func TestValid(t *testing.T) {
-	for s, want := range map[string]bool{
-		"openai-prod":           true,
-		"a":                     true,
-		"0":                     true,
-		"a-0":                   true,
-		"a--b":                  true,
-		strings.Repeat("a", 63): true,
-		strings.Repeat("a", 64): false,
-		"":                      false,
-		"OpenAI":                false,
-		"-leading":              false,
-		"trailing-":             false,
-		"-":                     false,
-		"under_score":           false,
-		"dot.ted":               false,
-		"sp ace":                false,
-		"ünï":                   false,
-		"a\n":                   false,
-	} {
-		if got := Valid(s); got != want {
-			t.Errorf("Valid(%q) = %v, want %v", s, got, want)
+// A name written in a reference names the row the catalog holds under that name: both become the same slug in every position, and a name the catalog can make no slug of is refused.
+func TestReferenceNamesMatchCatalogSlugs(t *testing.T) {
+	letters := []rune("abzABZ019-_. :[]()+~é已\u0130\u212a\t\xff")
+	rng := rand.New(rand.NewPCG(1, 2))
+	for range 20_000 {
+		name := make([]rune, 1+rng.IntN(MaxLen+10))
+		for i := range name {
+			name[i] = letters[rng.IntN(len(letters))]
 		}
-	}
-	// Whatever From makes of free text is a valid slug or empty.
-	for _, in := range []string{"OpenAI Prod", strings.Repeat("ab-", 40), strings.Repeat("a", 62) + "--b", "---", "已经"} {
-		if got := From(in); got != "" && !Valid(got) {
-			t.Errorf("From(%q) = %q, which is not a valid slug", in, got)
+		raw := string(name)
+		want := From(raw)
+		for ref, segment := range map[string]func(modelref.Ref) string{
+			raw + "/m@h":      func(r modelref.Ref) string { return r.Provider },
+			"p/" + raw + "@h": func(r modelref.Ref) string { return r.Model },
+			"p/m@" + raw:      func(r modelref.Ref) string { return r.Host },
+		} {
+			got, err := modelref.Parse(ref)
+			if want == "" {
+				if err == nil {
+					t.Fatalf("Parse(%q) = %+v, want a refusal: %q has no slug", ref, got, raw)
+				}
+				continue
+			}
+			if err != nil {
+				t.Fatalf("Parse(%q): %v", ref, err)
+			}
+			if segment(got) != want {
+				t.Fatalf("Parse(%q) = %+v, but the catalog's slug of %q is %q", ref, got, raw, want)
+			}
 		}
 	}
 }

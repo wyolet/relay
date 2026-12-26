@@ -57,6 +57,8 @@ const (
 	FinishReasonLength        FinishReason = "length"
 	FinishReasonContentFilter FinishReason = "content_filter"
 	FinishReasonToolCalls     FinishReason = "tool_calls"
+	// FinishReasonWaiting: the model ended its turn normally while a call of the request runs (RunningCalls), on every model. Response.Output can be empty. The harness sends the next request only when there is news: an output of a call or a message of the user. With no call running the reason is FinishReasonStop; every other reason keeps its meaning while calls run.
+	FinishReasonWaiting FinishReason = "waiting"
 	// FinishReasonRefusal: refusal is a stop reason, not a part type.
 	// The refusal text appears in a normal message item's text content.
 	FinishReasonRefusal FinishReason = "refusal"

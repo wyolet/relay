@@ -5,6 +5,7 @@ import (
 
 	"github.com/wyolet/relay/sdk/adapters/anthropic"
 	"github.com/wyolet/relay/sdk/adapters/openai"
+	"github.com/wyolet/relay/sdk/polyfill"
 	v1 "github.com/wyolet/relay/sdk/v1"
 )
 
@@ -73,13 +74,23 @@ func TestChatCompletions_ByBaseURL(t *testing.T) {
 	}
 }
 
-// A catalog name the table lists wins over the base URL; an unlisted one falls back to it.
-func TestChatCompletions_HostNameBeforeBaseURL(t *testing.T) {
-	if got := ChatCompletions("deepseek", "https://proxy.example", "m"); got != deepseek {
-		t.Errorf("listed name at another URL: rules = %+v, want %+v", got, deepseek)
-	}
-	if got := ChatCompletions("my-deepseek", "https://api.deepseek.com/v1", "m"); got != deepseek {
-		t.Errorf("unlisted name at a listed URL: rules = %+v, want %+v", got, deepseek)
+// Two answers outside the catalog that go by the catalog's names: a model of the operator's own matches by its catalog name whatever it is sent as, and a host named after a listed upstream is that upstream at any address, in every shape.
+func TestFor_CatalogNames(t *testing.T) {
+	houseQwen := polyfill.Target{Providers: []string{"alibaba"}, Model: "qwen3-8b", UpstreamModel: "hf.co/Qwen/Qwen3-8B-GGUF", Host: "ollama-self"}
+	for _, tc := range []struct {
+		name   string
+		shape  polyfill.Shape
+		target polyfill.Target
+		want   v1.WireRules
+	}{
+		{"a qwen model sent under another name", polyfill.ChatCompletions, houseQwen, ollamaQwen},
+		{"the name it is sent under alone", polyfill.ChatCompletions, polyfill.Target{UpstreamModel: houseQwen.UpstreamModel, Host: "ollama-self"}, ollama},
+		{"a host named anthropic at deepseek's address", polyfill.ChatCompletions, polyfill.Target{Host: "anthropic", BaseURL: "https://api.deepseek.com", UpstreamModel: "deepseek-flash"}, v1.WireRules{}},
+		{"a host named deepseek at anthropic's address", polyfill.Messages, polyfill.Target{Host: "deepseek", BaseURL: "https://api.anthropic.com", UpstreamModel: "claude-opus-5"}, v1.WireRules{}},
+	} {
+		if got := For(tc.shape, tc.target); got != tc.want {
+			t.Errorf("%s: rules = %+v, want %+v", tc.name, got, tc.want)
+		}
 	}
 }
 
@@ -96,7 +107,7 @@ func TestChatCompletions_NoAllocs(t *testing.T) {
 	}
 }
 
-// The Messages row is picked by upstream model: the models Anthropic lists take a system message in place, every other Claude model, dated or not, and every other Anthropic-shape upstream get none.
+// The Messages rules are looked up by upstream model: the models Anthropic lists take a system message in place, every other Claude model, dated or not, and every other Anthropic-shape upstream get none.
 func TestMessages_ByModel(t *testing.T) {
 	inPlace := v1.WireRules{SystemInPlace: true}
 	for _, tc := range []struct {
@@ -135,7 +146,7 @@ func TestMessages_ByModel(t *testing.T) {
 	}
 }
 
-// The Messages table is separate from the Chat Completions one: a host listed in one reads the other shape as defined.
+// The two shapes do not share rules: a host with rules for one reads the other as defined.
 func TestMessages_ShapesDoNotMix(t *testing.T) {
 	if got := Messages("deepseek", "https://api.deepseek.com", "m"); got != (v1.WireRules{}) {
 		t.Errorf("deepseek on Messages: rules = %+v, want none", got)
@@ -157,25 +168,28 @@ func TestMessages_NoAllocs(t *testing.T) {
 	}
 }
 
-func TestMessagesRowsSerialize(t *testing.T) {
+// The Messages translator applies the rules of every kind of upstream, so no lookup can hand a caller rules that fail to serialize.
+func TestMessagesRulesSerialize(t *testing.T) {
 	req := &v1.Request{Model: v1.ModelRefs{"m"}, Input: []v1.Item{
 		&v1.Message{Role: v1.RoleUser, Content: []v1.Part{&v1.TextPart{Text: "hi"}}},
 	}}
-	for _, u := range messages {
-		if _, err := (anthropic.AnthropicTranslator{}).SerializeRequestWithRules(req, u.rules); err != nil {
-			t.Errorf("%v: %v", u.hostNames, err)
+	for host, model := range map[string]string{"anthropic": "claude-opus-5", "minimax": "MiniMax-M3", "deepseek": "deepseek-flash"} {
+		if _, err := (anthropic.AnthropicTranslator{}).SerializeRequestWithRules(req, Messages(host, "", model)); err != nil {
+			t.Errorf("%s: %v", host, err)
 		}
 	}
 }
 
-// Every row is one the Chat Completions translator applies, so no lookup can hand a caller rules that fail to serialize.
-func TestChatCompletionsRowsSerialize(t *testing.T) {
+// The Chat Completions translator applies the rules of every listed host, so no lookup can hand a caller rules that fail to serialize.
+func TestChatCompletionsRulesSerialize(t *testing.T) {
 	req := &v1.Request{Model: v1.ModelRefs{"m"}, Input: []v1.Item{
 		&v1.Message{Role: v1.RoleUser, Content: []v1.Part{&v1.TextPart{Text: "hi"}}},
 	}}
-	for _, u := range chatCompletions {
-		if _, err := (openai.CCTranslator{}).SerializeRequestWithRules(req, u.rules); err != nil {
-			t.Errorf("%v: %v", u.hostNames, err)
+	for _, host := range []string{"deepseek", "moonshotai", "ollama-cloud", "ollama-self", "alibaba", "mistral", "xiaomi", "minimax", "google", "anthropic"} {
+		for _, model := range []string{"m", "qwen3.6:27b", "claude-opus-5"} {
+			if _, err := (openai.CCTranslator{}).SerializeRequestWithRules(req, ChatCompletions(host, "", model)); err != nil {
+				t.Errorf("%s, %s: %v", model, host, err)
+			}
 		}
 	}
 }

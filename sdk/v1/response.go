@@ -18,7 +18,8 @@ type Response struct {
 	Model        string       `json:"model"`
 	Status       Status       `json:"status"`
 	FinishReason FinishReason `json:"finish_reason,omitempty"`
-	Output       []Item       `json:"output,omitempty"`
+	// Output is left out of the JSON when nil. An empty one that is not nil is written as [].
+	Output []Item `json:"output,omitzero"`
 
 	// Usage is the orthogonal-meter token map (input, output, cache_read,
 	// cache_creation, reasoning, audio_input, audio_output, …). Keys

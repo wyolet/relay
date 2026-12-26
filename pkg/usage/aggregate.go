@@ -1,6 +1,7 @@
 package usage
 
 import (
+	"cmp"
 	"fmt"
 	"net/http"
 	"sort"
@@ -65,7 +66,7 @@ func SummarizeWithDistinct(events []Event, groupBy, distinct string, refusals bo
 		measurements
 		first, last time.Time
 	}
-	groups := map[string]*bucket{}
+	groups := map[GroupKey]*bucket{}
 	var labels LatestLabels
 	from, to := time.Time{}, time.Time{}
 
@@ -73,8 +74,11 @@ func SummarizeWithDistinct(events []Event, groupBy, distinct string, refusals bo
 		if !ev.Aggregated(refusals) {
 			continue
 		}
-		key := groupKey(ev, groupBy)
-		labels.addEvent(groupBy, key, ev)
+		key, ok := groupOf(ev, groupBy)
+		if !ok {
+			continue
+		}
+		labels.addEvent(groupBy, key.Value, ev)
 		b, ok := groups[key]
 		if !ok {
 			b = &bucket{first: ev.Timestamp, last: ev.Timestamp}
@@ -118,7 +122,7 @@ func SummarizeWithDistinct(events []Event, groupBy, distinct string, refusals bo
 		if rows[i].Requests != rows[j].Requests {
 			return rows[i].Requests > rows[j].Requests
 		}
-		return rows[i].Group[groupBy] < rows[j].Group[groupBy]
+		return compareGroups(rows[i].Group, rows[j].Group, groupBy) < 0
 	})
 	return SummaryResult{Rows: rows, Labels: labels.Map(), From: from, To: to}, nil
 }
@@ -149,9 +153,9 @@ func BucketizeWithDistinct(events []Event, interval time.Duration, groupBy, dist
 		return TimeSeriesResult{}, fmt.Errorf("usage.Bucketize: interval must be >= 1s")
 	}
 
-	// seriesKey -> bucketUnix -> point
-	series := map[string]map[int64]*measurements{}
-	totals := map[string]int64{}
+	// series -> bucketUnix -> point
+	series := map[GroupKey]map[int64]*measurements{}
+	totals := map[GroupKey]int64{}
 	var labels LatestLabels
 	from, to := time.Time{}, time.Time{}
 
@@ -159,8 +163,11 @@ func BucketizeWithDistinct(events []Event, interval time.Duration, groupBy, dist
 		if !ev.Aggregated(refusals) {
 			continue
 		}
-		sk := groupKey(ev, groupBy)
-		labels.addEvent(groupBy, sk, ev)
+		sk, ok := groupOf(ev, groupBy)
+		if !ok {
+			continue
+		}
+		labels.addEvent(groupBy, sk.Value, ev)
 		buckets, ok := series[sk]
 		if !ok {
 			buckets = map[int64]*measurements{}
@@ -237,21 +244,30 @@ func (c *errorCounts) add(status int) {
 
 // SortTimeSeriesRows orders series by total request count desc, with the
 // group value as a stable tiebreak. totals is keyed by the series key
-// (the groupBy dimension value, or "" for the single-series case). Shared
+// (the zero key for the single-series case). Shared
 // by the in-memory Bucketize path and the SQL backends so all readers
 // return series in the same order.
-func SortTimeSeriesRows(rows []TimeSeriesRow, totals map[string]int64, groupBy string) {
-	key := func(r TimeSeriesRow) string {
-		if Grouped(groupBy) && r.Group != nil {
-			return r.Group[groupBy]
-		}
-		return ""
-	}
+func SortTimeSeriesRows(rows []TimeSeriesRow, totals map[GroupKey]int64, groupBy string) {
 	sort.Slice(rows, func(i, j int) bool {
-		ki, kj := key(rows[i]), key(rows[j])
-		if totals[ki] != totals[kj] {
-			return totals[ki] > totals[kj]
+		ti, tj := totals[labeledGroup(rows[i].Group, groupBy)], totals[labeledGroup(rows[j].Group, groupBy)]
+		if ti != tj {
+			return ti > tj
 		}
-		return ki < kj
+		return compareGroups(rows[i].Group, rows[j].Group, groupBy) < 0
 	})
+}
+
+// labeledGroup is the key GroupLabel built label from.
+func labeledGroup(label map[string]string, groupBy string) GroupKey {
+	key := GroupKey{Value: label[groupBy]}
+	if BySession(groupBy) {
+		key.Account = label["lane_account_id"]
+	}
+	return key
+}
+
+// compareGroups orders two groups by value, then by account.
+func compareGroups(a, b map[string]string, groupBy string) int {
+	ka, kb := labeledGroup(a, groupBy), labeledGroup(b, groupBy)
+	return cmp.Or(cmp.Compare(ka.Value, kb.Value), cmp.Compare(ka.Account, kb.Account))
 }

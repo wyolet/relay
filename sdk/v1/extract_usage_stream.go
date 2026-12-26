@@ -12,9 +12,9 @@ package v1
 // Not safe for concurrent use: one stream, one summarizer, one goroutine
 // (the translator closure it holds carries per-stream state).
 type StreamSummarizer struct {
+	tr             Translator
 	toCanon        func([]byte) ([]byte, error)
 	affectsSummary func([]byte) bool
-	hasTranslator  bool
 	found          Summary
 }
 
@@ -29,7 +29,7 @@ func NewStreamSummarizer(tr Translator) *StreamSummarizer {
 	// toCanon may be nil: the translator declares no stream transform, i.e.
 	// the wire IS canonical SSE and frames are harvested directly.
 	toCanon, affects := summaryStream(tr)
-	return &StreamSummarizer{toCanon: toCanon, affectsSummary: affects, hasTranslator: true}
+	return &StreamSummarizer{toCanon: toCanon, affectsSummary: affects, tr: tr}
 }
 
 // summaryStream returns tr's to-canonical transform and, when tr implements
@@ -45,11 +45,13 @@ func summaryStream(tr Translator) (func([]byte) ([]byte, error), func([]byte) bo
 // blank-line separator (it is re-appended internally, mirroring
 // extractSummaryFromSSE which feeds the closure separator-terminated chunks).
 // Each non-empty field of a generation.completed event replaces the retained
-// one (last non-empty field wins), exactly as the batch ExtractSummary does.
+// one (last non-empty field wins), exactly as the batch ExtractSummary does;
+// the response id is the first one a frame carries, completion or not.
 func (s *StreamSummarizer) Observe(frame []byte) {
-	if s == nil || !s.hasTranslator || len(frame) == 0 {
+	if s == nil || s.tr == nil || len(frame) == 0 {
 		return
 	}
+	s.found.readResponseID(s.tr, frame)
 	if s.affectsSummary != nil && !s.affectsSummary(frame) {
 		return
 	}
@@ -68,8 +70,8 @@ func (s *StreamSummarizer) Observe(frame []byte) {
 	s.found.merge(harvestSummaryFromCanonicalSSE(canon))
 }
 
-// Summary returns the Summary harvested so far (zero until a usage-bearing
-// frame is seen). Nil-safe.
+// Summary returns the Summary harvested so far (zero until a frame with a
+// response id or usage is seen). Nil-safe.
 func (s *StreamSummarizer) Summary() Summary {
 	if s == nil {
 		return Summary{}

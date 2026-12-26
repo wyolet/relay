@@ -3,6 +3,7 @@ package openai
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 
 	v1 "github.com/wyolet/relay/sdk/v1"
 )
@@ -23,21 +24,57 @@ func (ResponsesTranslator) ParseRequest(body []byte) (*v1.Request, error) {
 }
 
 // SerializeRequest encodes a canonical *v1.Request to a Responses wire body.
-func (ResponsesTranslator) SerializeRequest(req *v1.Request) ([]byte, error) {
+func (t ResponsesTranslator) SerializeRequest(req *v1.Request) ([]byte, error) {
+	return t.SerializeRequestWithRules(req, v1.WireRules{})
+}
+
+// SerializeRequestWithRules is SerializeRequest for an upstream that reads Responses under rules. The reasoning rules are errors: Responses carries reasoning as items of its own.
+func (ResponsesTranslator) SerializeRequestWithRules(req *v1.Request, rules v1.WireRules) ([]byte, error) {
+	if rules.ReasoningField != "" || rules.EmptyReasoning {
+		return nil, fmt.Errorf("responses serialize_request: wire rules %+v do not apply to Responses", rules)
+	}
+	if rules.SystemInPlace && rules.SystemAsUser {
+		return nil, fmt.Errorf("responses serialize_request: wire rules SystemInPlace and SystemAsUser contradict")
+	}
+	req, rules = v1.ApplyCanonicalRules(req, rules)
+	cacheRetention, cacheOptions, err := openaiCacheLifetime(req.CacheConfig, rules.CacheLifetime, longCacheOption)
+	if err != nil {
+		return nil, fmt.Errorf("responses serialize_request: %w", err)
+	}
+	async := rules.AsyncToolsNative
+	if async {
+		req = responsesAsyncOutputs(req)
+	}
 	rreq, err := canonicalToResponsesRequest(req)
 	if err != nil {
 		return nil, err
 	}
 
+	if async {
+		if err := responsesMarkToolsAsync(rreq.Tools); err != nil {
+			return nil, err
+		}
+	}
+
 	// Serialize Input as a JSON array. Hoist-flagged system items were merged
 	// into instructions by canonicalToResponsesRequest — skip them here.
 	input, _ := v1.SplitHoistedSystem(req.Input)
+	if rules.InstructionsAsMessage && rreq.Instructions != "" {
+		prompt := &v1.Message{Role: v1.RoleDeveloper, Content: []v1.Part{&v1.TextPart{Text: rreq.Instructions}}}
+		input = slices.Concat([]v1.Item{prompt}, input)
+		rreq.Instructions = ""
+	}
 	inputRaws := make([]json.RawMessage, 0, len(input))
 	custom := newResponsesCustomLowering(req)
+	sentIDs := map[string]bool{}
 	for _, item := range input {
 		ritem := responsesInputItemFromCanonical(item, custom)
 		if ritem == nil {
 			continue
+		}
+		responsesDropRepeatedID(ritem, sentIDs)
+		if async {
+			responsesMarkCallAsync(ritem)
 		}
 		b, err := json.Marshal(ritem)
 		if err != nil {
@@ -69,15 +106,16 @@ func (ResponsesTranslator) SerializeRequest(req *v1.Request) ([]byte, error) {
 		Text      *ResponsesTextConfig      `json:"text,omitempty"`
 		Reasoning *ResponsesReasoningConfig `json:"reasoning,omitempty"`
 
-		ParallelToolCalls    *bool             `json:"parallel_tool_calls,omitempty"`
-		Metadata             map[string]string `json:"metadata,omitempty"`
-		User                 string            `json:"user,omitempty"`
-		Stream               *bool             `json:"stream,omitempty"`
-		Store                *bool             `json:"store,omitempty"`
-		Include              []string          `json:"include,omitempty"`
-		PromptCacheKey       string            `json:"prompt_cache_key,omitempty"`
-		PromptCacheRetention string            `json:"prompt_cache_retention,omitempty"`
-		ServiceTier          string            `json:"service_tier,omitempty"`
+		ParallelToolCalls    *bool               `json:"parallel_tool_calls,omitempty"`
+		Metadata             map[string]string   `json:"metadata,omitempty"`
+		User                 string              `json:"user,omitempty"`
+		Stream               *bool               `json:"stream,omitempty"`
+		Store                *bool               `json:"store,omitempty"`
+		Include              []string            `json:"include,omitempty"`
+		PromptCacheKey       string              `json:"prompt_cache_key,omitempty"`
+		PromptCacheRetention string              `json:"prompt_cache_retention,omitempty"`
+		PromptCacheOptions   *PromptCacheOptions `json:"prompt_cache_options,omitempty"`
+		ServiceTier          string              `json:"service_tier,omitempty"`
 	}
 	// Stateless reasoning round-trip: relay's canonical protocol is stateless
 	// (it rejects previous_response_id / store / conversation), so the ONLY way
@@ -106,7 +144,8 @@ func (ResponsesTranslator) SerializeRequest(req *v1.Request) ([]byte, error) {
 		Store:                &storeFalse,
 		Include:              []string{includeEncryptedReasoning},
 		PromptCacheKey:       rreq.PromptCacheKey,
-		PromptCacheRetention: rreq.PromptCacheRetention,
+		PromptCacheRetention: cacheRetention,
+		PromptCacheOptions:   cacheOptions,
 		ServiceTier:          rreq.ServiceTier,
 	})
 }

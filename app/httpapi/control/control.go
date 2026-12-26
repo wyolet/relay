@@ -265,6 +265,7 @@ func Mount(r chi.Router, d Deps) huma.API {
 	registerUsageFacets(api, d, protect)
 	registerLogs(api, d, protect)
 	registerLogsErase(api, d, protect)
+	registerSessions(api, d, protect)
 	registerAudit(api, d, protect)
 	registerApply(api, d, protect)
 	registerExport(api, d, protect)

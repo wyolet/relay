@@ -17,7 +17,8 @@ type Rows interface {
 // Both aggregate queries select the same measures. Series add a bucket
 // and, for labeled dimensions, the timestamp of the latest non-empty label.
 type aggregateRow struct {
-	group, label           string
+	group                  usage.GroupKey
+	label                  string
 	labelTime, first, last time.Time
 	point                  usage.TimeSeriesPoint
 }
@@ -29,7 +30,10 @@ func (d Dialect) scanner(rows Rows, groupBy, distinct string, series bool) func(
 	var pgLabelTime *time.Time
 	dest := make([]any, 0, 28)
 	if usage.Grouped(groupBy) {
-		dest = append(dest, &r.group)
+		dest = append(dest, &r.group.Value)
+		if usage.BySession(groupBy) {
+			dest = append(dest, &r.group.Account)
+		}
 		if _, ok := usage.LabelColumn(groupBy); ok {
 			dest = append(dest, &r.label)
 			if series {
@@ -122,7 +126,7 @@ func (d Dialect) ReadSummary(rows Rows, groupBy, distinct string) (usage.Summary
 			}
 			return usage.SummaryResult{}, nil, fmt.Errorf("usage/clickhouse: scan summary: %w", err)
 		}
-		labels.Add(r.group, r.label, r.last)
+		labels.Add(r.group.Value, r.label, r.last)
 		r.extend(&result.From, &result.To)
 		p := r.point
 		if index != nil {
@@ -149,8 +153,8 @@ func (d Dialect) ReadSeries(rows Rows, q usage.TimeSeriesQuery) (usage.TimeSerie
 	if d == Postgres {
 		index = newTokenIndex(q.GroupBy, true)
 	}
-	byGroup := map[string]int{}
-	totals := map[string]int64{}
+	byGroup := map[usage.GroupKey]int{}
+	totals := map[usage.GroupKey]int64{}
 	var labels usage.LatestLabels
 	scan := d.scanner(rows, q.GroupBy, q.Distinct, true)
 	for rows.Next() {
@@ -161,7 +165,7 @@ func (d Dialect) ReadSeries(rows Rows, q usage.TimeSeriesQuery) (usage.TimeSerie
 			}
 			return usage.TimeSeriesResult{}, nil, fmt.Errorf("usage/clickhouse: scan timeseries: %w", err)
 		}
-		labels.Add(r.group, r.label, r.labelTime)
+		labels.Add(r.group.Value, r.label, r.labelTime)
 		r.extend(&result.From, &result.To)
 		i, ok := byGroup[r.group]
 		if !ok {
@@ -188,33 +192,38 @@ func (d Dialect) ReadSeries(rows Rows, q usage.TimeSeriesQuery) (usage.TimeSerie
 // Postgres sums JSONB tokens in a second query. Index the maps themselves
 // so reordering the series cannot change which point receives each sum.
 type pointKey struct {
-	group string
+	group usage.GroupKey
 	unix  int64
 }
 
 // TokenIndex joins Postgres token sums to the groups from the first query.
 type TokenIndex struct {
-	byPoint         map[pointKey]map[string]int64
-	grouped, series bool
+	byPoint map[pointKey]map[string]int64
+	groupBy string
+	series  bool
 }
 
 func newTokenIndex(groupBy string, series bool) *TokenIndex {
-	return &TokenIndex{byPoint: make(map[pointKey]map[string]int64), grouped: usage.Grouped(groupBy), series: series}
+	return &TokenIndex{byPoint: make(map[pointKey]map[string]int64), groupBy: groupBy, series: series}
 }
 
-func (idx *TokenIndex) track(group string, bucket time.Time) map[string]int64 {
+func (idx *TokenIndex) track(group usage.GroupKey, bucket time.Time) map[string]int64 {
 	tokens := make(map[string]int64)
 	idx.byPoint[pointKey{group, bucket.Unix()}] = tokens
 	return tokens
 }
 
 func (idx *TokenIndex) Merge(rows Rows) error {
-	var group, key string
+	var group usage.GroupKey
+	var key string
 	var bucket time.Time
 	var total int64
 	var dest []any
-	if idx.grouped {
-		dest = append(dest, &group)
+	if usage.Grouped(idx.groupBy) {
+		dest = append(dest, &group.Value)
+	}
+	if usage.BySession(idx.groupBy) {
+		dest = append(dest, &group.Account)
 	}
 	if idx.series {
 		dest = append(dest, &bucket)

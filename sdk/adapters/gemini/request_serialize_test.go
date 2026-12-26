@@ -86,9 +86,12 @@ func TestSerializeRequest_Contents(t *testing.T) {
 				{"role":"user","parts":[{"functionResponse":{"id":"c1","name":"read","response":{"output":"ok"}}}]}]`,
 		},
 		{
-			name:     "synthesized call id sends the bare name and no id",
-			items:    []v1.Item{&v1.FunctionCallOutput{CallID: geminiCallID("search", 1), Output: `{"result":"ok"}`}},
-			contents: `[{"role":"user","parts":[{"functionResponse":{"name":"search","response":{"result":"ok"}}}]}]`,
+			name: "a result with a made-up call id, random or numbered, sends the bare name and no id",
+			items: []v1.Item{
+				&v1.FunctionCallOutput{CallID: "search__relay_call_K7QZ2MXA", Output: `{"result":"ok"}`},
+				&v1.FunctionCallOutput{CallID: "search__relay_call_1", Output: `{"result":"ok"}`},
+			},
+			contents: `[{"role":"user","parts":[{"functionResponse":{"name":"search","response":{"result":"ok"}}},{"functionResponse":{"name":"search","response":{"result":"ok"}}}]}]`,
 		},
 		{
 			// A call id minted by another vendor carries no function name.

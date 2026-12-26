@@ -557,15 +557,15 @@ UPDATE secrets SET status = $2 WHERE id = $1;
 INSERT INTO audit_events (
     id, ts, actor_kind, actor_id, actor_name, session_id, ip,
     action, resource_kind, resource_id, resource_name, owner_kind, owner_id,
-    scope, status, code, request_id, method, path, changed_fields
+    scope, status, code, request_id, method, path, changed_fields, counts
 ) VALUES (
-    $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20
+    $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21
 );
 
 -- name: ListAuditEvents :many
 SELECT id, ts, actor_kind, actor_id, actor_name, session_id, ip,
        action, resource_kind, resource_id, resource_name, owner_kind, owner_id,
-       scope, status, code, request_id, method, path, changed_fields
+       scope, status, code, request_id, method, path, changed_fields, counts
 FROM audit_events
 WHERE (sqlc.narg('actor_id')::text IS NULL OR actor_id = sqlc.narg('actor_id')::text)
   AND (sqlc.narg('actor_name')::text IS NULL OR actor_name = sqlc.narg('actor_name')::text)

@@ -121,7 +121,7 @@ func withUnreportedFloor(t sdkusage.Tokens, requestBytes, frames int) sdkusage.T
 	for k, v := range t {
 		out[k] = v
 	}
-	if out["input"] == 0 {
+	if out.PromptTokens() == 0 {
 		out["input"] = int64(requestBytes / bytesPerEstimatedToken)
 	}
 	if n := int64(frames); out["output"] < n {

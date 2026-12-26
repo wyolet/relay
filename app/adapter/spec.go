@@ -21,6 +21,7 @@ import (
 	"github.com/wyolet/relay/pkg/adapters"
 	"github.com/wyolet/relay/pkg/catalogkind/binding"
 	"github.com/wyolet/relay/pkg/catalogkind/host"
+	"github.com/wyolet/relay/sdk/polyfill"
 	pkgusage "github.com/wyolet/relay/sdk/usage"
 	v1 "github.com/wyolet/relay/sdk/v1"
 )
@@ -126,6 +127,9 @@ type Spec struct {
 	// If nil, the adapter returns nil tokens (no usage tracking).
 	ExtractTokens func(body []byte) pkgusage.Tokens
 
+	// CacheWritesInInput marks an upstream that counts the tokens written to its prompt cache inside its input count: token rate limits on input then count them too.
+	CacheWritesInInput bool
+
 	// StreamUsage is set for shapes whose streams report token usage only
 	// when the request asks for it. Nil when the stream always carries usage.
 	StreamUsage *StreamUsageOptIn
@@ -162,8 +166,14 @@ type Spec struct {
 	// Embeddings), this field is nil — the standard Name-equality check handles it.
 	IsNativePath func(b *binding.Binding, h *host.Host) bool
 
-	// WireRules returns how host h reads this shape for upstreamModel, applied when a request is serialized from canonical for that host (v1.WireRulesSerializer); its Translator must implement v1.WireRulesSerializer. Nil applies none to any host.
-	WireRules func(h *host.Host, upstreamModel string) v1.WireRules
+	// Shape is the name the polyfill lists have for the body this spec sends upstream; empty when no list covers it.
+	Shape polyfill.Shape
+
+	// WireRules returns how target t reads this shape, applied when a request is serialized from canonical for it (v1.WireRulesSerializer); its Translator must implement v1.WireRulesSerializer. Nil applies none to any target.
+	WireRules func(t polyfill.Target) v1.WireRules
+
+	// AsyncTools is set for a shape whose vendor has async tool calls of its own, which have no translation: a request that uses them goes only to hosts that get its body untouched and whose model takes them (polyfill.AsyncToolsAccepted for Shape). Nil means a request is never searched for them.
+	AsyncTools *AsyncTools
 
 	// Overloaded is how this shape's callers expect to be told the server is overloaded, sent when relay refuses a request for its own lack of capacity (the in-flight cap, an unreachable state store). Nil means 503 in relay's error envelope.
 	Overloaded *ErrorResponse
@@ -179,6 +189,14 @@ type Spec struct {
 	// orgHeader and orgNameHeader are Org's header names in canonical form, so a response's header map is indexed without canonicalizing per call; empty without Org.
 	orgHeader     string
 	orgNameHeader string
+}
+
+// AsyncTools is a shape's own form of async tool calls.
+type AsyncTools struct {
+	// Used reports whether a request body in this shape uses the form.
+	Used func(body []byte) bool
+	// Refusal is how this shape's callers expect to be told, in msg, that the model does not take the form. code is relay's name for the refusal, for a shape whose errors carry one.
+	Refusal func(code, msg string) ErrorResponse
 }
 
 // InboundPath describes one inbound HTTP route for a spec.
@@ -226,6 +244,20 @@ func (s *Spec) RequestKeys() v1.RequestKeys {
 		return p.RequestKeys()
 	}
 	return v1.RequestKeys{}
+}
+
+// ComparableMessage returns one spelling for every way the shape has to send message, which is decoded from JSON and may be changed in place; for a shape with one way only, message itself.
+func (s *Spec) ComparableMessage(message any) any {
+	if c, ok := s.Translator.(v1.MessageComparer); ok {
+		return c.ComparableMessage(message)
+	}
+	return message
+}
+
+// HoldsUntranslated reports whether message, one of the model's in a request body, holds a block the shape's translator gives no canonical item for.
+func (s *Spec) HoldsUntranslated(message []byte) bool {
+	r, ok := s.Translator.(v1.UntranslatedReporter)
+	return ok && r.HoldsUntranslated(message)
 }
 
 // ErrorResponse is a complete error answer, written as is.

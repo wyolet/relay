@@ -18,6 +18,8 @@ Relay reads a small set of `X-WR-*` request headers to control routing and recor
 | `X-WR-Usage` | `full` adds a `relay_usage` block (request id, tokens, attempts, timing) to the response. Canonical-shape requests only. |
 | `X-WR-Request-Tags` | Tags recorded on the usage event: a flat JSON object of strings, for example `{"team":"search","job":"nightly"}`. At most 16 keys, keys up to 64 characters, values up to 256, the whole header up to 2,048 bytes. A value that breaks any rule is dropped whole and the request proceeds. Query them with the `tag` filter and `tags.<key>` grouping of the [usage API](/concepts/usage#request-tags). |
 | `X-WR-Client` | Names the calling client (`claude-code`, `codex`, `opencode`) when it uses neither the client's path prefix nor its usual `User-Agent`. The client is recorded on the usage event. An unknown value is ignored. |
+| `X-WR-Session` | The [session](/reference/inference-api#sessions-from-headers) the request belongs to, for example `01a2b0c4-8f1e-7b52-9c3d-5e6f70819a2b`: 1 to 256 bytes, a unique id made once per session. It wins over the session headers of Claude Code, Codex and OpenCode; a `session_config` in the body wins over it. A longer value, or one that is not valid UTF-8, makes no session and the request proceeds. |
+| `X-WR-Parent-Session` | The session that `X-WR-Session` was started from, for example `01a2b073-3cd3-7aaa-b43f-7bed65f0006b`. Ignored without `X-WR-Session`, over 256 bytes, or when it is not valid UTF-8. |
 | `X-Request-ID` | Your own correlation id (printable ASCII, 1 to 128 characters; otherwise ignored). Relay echoes it and records it on the usage event as `extras.client_request_id`. It never replaces the id Relay generates. |
 
 ### How Relay finds your relay key
@@ -42,7 +44,7 @@ In proxy mode `Authorization` belongs to the upstream, so the relay key goes in 
 | `X-WR-Upstream-Status` | On an error that reports an upstream failure: the provider's HTTP status. |
 | `X-Should-Retry` | `true` or `false` on errors Relay writes: whether repeating the identical request can succeed (`true` for `408`, `429` and `5xx`). An upstream's own value is kept. |
 | `Retry-After` | Seconds to wait, on Relay's `429` (rate limit or in-flight cap) and `503` while the catalog loads. An upstream's value is forwarded, rewritten to whole seconds when it was a date. |
-| `X-WR-Warnings` | Non-fatal changes Relay made to the request, for example `dropped_params=temperature; reason=unsupported_by_model` when the catalog marks a parameter unsupported for the routed model. |
+| `X-WR-Warnings` | Non-fatal changes Relay made to the request, for example `dropped_params=temperature; reason=unsupported_by_model` when the catalog marks a parameter unsupported for the routed model, or `async_tools=fallback; reason=unsupported_by_shape` when the request asked for [native async tool calls](/reference/inference-api#native-async-tool-calls) and there is no native form. |
 | `X-WR-Token-Count` | On `/claude-code/v1/messages/count_tokens`: `exact` (the upstream counted), `calibrated` (from the ratio Relay measured on earlier requests of the session or model) or `estimated` (from the body size). |
 | `X-WR-Content-Capture` | On accepted OTLP exports (`/otlp/v1/traces`, `/otlp/v1/logs`): `store`, `drop` or `client`, whether Relay stores the message content this credential reports. See [Message content](/concepts/otlp-receiver#message-content). |
 

@@ -16,7 +16,7 @@ type PolicySpec struct {
 	// an earlier one. Host-owned (tier) policies list none.
 	Pools []string `json:"pools,omitempty" yaml:"pools,omitempty"`
 	// Models holds model refs ("provider", "provider/model"), not bare model
-	// names; see pkg/modelref. Empty allows every model the pools serve.
+	// names; see sdk/modelref. Empty allows every model the pools serve.
 	Models     []string             `json:"models,omitempty"     yaml:"models,omitempty"`
 	RateLimits []PolicyRateLimitDTO `json:"rateLimits,omitempty" yaml:"rateLimits,omitempty"`
 	Budgets    []PolicyBudgetDTO    `json:"budgets,omitempty"    yaml:"budgets,omitempty"`

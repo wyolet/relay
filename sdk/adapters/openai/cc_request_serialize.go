@@ -22,6 +22,13 @@ func (CCTranslator) SerializeRequestWithRules(req *v1.Request, rules v1.WireRule
 	if rules.SystemInPlace && rules.SystemAsUser {
 		return nil, fmt.Errorf("cc serialize_request: wire rules SystemInPlace and SystemAsUser contradict")
 	}
+	if rules.AsyncToolsNative {
+		return nil, fmt.Errorf("cc serialize_request: Chat Completions has no form of its own for async tool calls")
+	}
+	if rules.InstructionsAsMessage {
+		return nil, fmt.Errorf("cc serialize_request: wire rule InstructionsAsMessage does not apply to Chat Completions")
+	}
+	req, rules = v1.ApplyCanonicalRules(req, rules)
 	if len(req.Model) == 0 {
 		return nil, fmt.Errorf("cc serialize_request: model is required")
 	}
@@ -34,10 +41,15 @@ func (CCTranslator) SerializeRequestWithRules(req *v1.Request, rules v1.WireRule
 	}
 	if req.CacheConfig != nil {
 		out.PromptCacheKey = req.CacheConfig.Key
-		out.PromptCacheRetention = openaiCacheRetention(req.CacheConfig)
 		// canonical: CacheConfig.Instructions/Tools/History dropped — OpenAI
 		// caches prefixes automatically; the breakpoint flags have no wire form.
 	}
+	// canonical: RequestConfig dropped — it tells the translating side what to do, not the model.
+	var err error
+	if out.PromptCacheRetention, out.PromptCacheOptions, err = openaiCacheLifetime(req.CacheConfig, rules.CacheLifetime, shortCacheOption); err != nil {
+		return nil, fmt.Errorf("cc serialize_request: %w", err)
+	}
+	// canonical: SessionConfig dropped — it names the session in relay's records and never reaches a provider.
 	// canonical: Extensions keys outside the "openai." prefix dropped — rule 7:
 	// an adapter ignores keys it does not own.
 	if err := ccApplyExtensions(out, req.Extensions); err != nil {
@@ -125,8 +137,7 @@ func (CCTranslator) SerializeRequestWithRules(req *v1.Request, rules v1.WireRule
 
 	// Messages: instructions (+ hoist-flagged system items) → leading system
 	// message; other items → messages. Non-hoisted system items stay
-	// positional — CC supports the system role anywhere natively, and
-	// rules.SystemAsUser wraps them for an upstream that does not.
+	// positional — CC supports the system role anywhere natively.
 	input, hoistedSys := v1.SplitHoistedSystem(req.Input)
 	instructions := req.Instructions
 	if hoistedSys != "" {
@@ -169,14 +180,6 @@ func canonicalItemsToCC(instructions string, items []v1.Item, rules v1.WireRules
 	for _, item := range items {
 		switch v := item.(type) {
 		case *v1.Message:
-			if rules.SystemAsUser && len(msgs) > 0 && (v.Role == v1.RoleSystem || v.Role == v1.RoleDeveloper) {
-				// canonical: Message.ID/Status/ProviderData and ItemCacheConfig.Anchor dropped — as for any CC message (canonicalMessageToCC).
-				reasoning = reasoning[:0]
-				if text := ccSystemText(v); text != "" {
-					msgs = append(msgs, ccWrappedSystem(text))
-				}
-				continue
-			}
 			msg, err := canonicalMessageToCC(v)
 			if err != nil {
 				return nil, err
@@ -213,8 +216,9 @@ func canonicalItemsToCC(instructions string, items []v1.Item, rules v1.WireRules
 			reasoning = reasoning[:0]
 
 		case *v1.FunctionCallOutput:
+			// canonical: FunctionCallOutput.Status/RunningSeconds/SilentSeconds dropped — a CC tool message has no field for them; v1.FailureAsText writes StatusFailed out as text, polyfill.AsyncToolsFallback the others.
 			// canonical: ItemCacheConfig.Anchor dropped — OpenAI caches prefixes automatically; a per-item breakpoint has no wire form.
-			content := ccSerializeFunctionCallOutput(v)
+			content := ccSerializeFunctionCallOutput(v1.FailureAsText(v))
 			reasoning = reasoning[:0]
 			msgs = append(msgs, ChatMessage{
 				Role:       "tool",
@@ -241,42 +245,7 @@ func canonicalItemsToCC(instructions string, items []v1.Item, rules v1.WireRules
 		}
 	}
 
-	if rules.UserTurnRequired && ccOnlySystem(msgs) {
-		msgs = append(msgs, ccWrappedSystem(ccContentToText(msgs[len(msgs)-1].Content)))
-	}
-
 	return msgs, nil
-}
-
-// ccSystemText is a system message's text parts concatenated.
-func ccSystemText(m *v1.Message) string {
-	// canonical: non-text parts of a system message sent as a user turn dropped — the WrapSystemMarker form holds text only.
-	var text string
-	for _, p := range m.Content {
-		switch tp := p.(type) {
-		case *v1.TextPart:
-			text += tp.Text
-		case *v1.OutputTextPart:
-			text += tp.Text
-		}
-	}
-	return text
-}
-
-// ccWrappedSystem is the user turn carrying system text in the WrapSystemMarker form.
-func ccWrappedSystem(text string) ChatMessage {
-	content, _ := json.Marshal(v1.WrapSystemMarker(text))
-	return ChatMessage{Role: "user", Content: content}
-}
-
-// ccOnlySystem reports whether msgs holds messages and every one is a system message.
-func ccOnlySystem(msgs []ChatMessage) bool {
-	for _, m := range msgs {
-		if m.Role != "system" {
-			return false
-		}
-	}
-	return len(msgs) > 0
 }
 
 // ccAttachReasoning adds the reasoning texts to msg under field, after any it already carries, joined in order by newlines. A text-less reasoning item still sets the field, to "". No-op when field is empty or there is no reasoning.

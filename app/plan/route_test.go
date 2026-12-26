@@ -8,6 +8,7 @@ import (
 	"github.com/wyolet/relay/app/limits"
 	"github.com/wyolet/relay/pkg/catalogkind/model"
 	"github.com/wyolet/relay/pkg/catalogkind/policy"
+	"github.com/wyolet/relay/pkg/catalogkind/policy/policytest"
 	"github.com/wyolet/relay/pkg/catalogkind/pricing"
 	"github.com/wyolet/relay/pkg/catalogkind/ratelimit"
 	"github.com/wyolet/relay/pkg/meta"
@@ -690,4 +691,23 @@ func TestIssues_ParentMissingParksTheRow(t *testing.T) {
 	}
 	h.wantIssue(KindCredential, b.a1.Meta.ID, IssueRefMissing, true)
 	wantHops(t, h.route(b.key, "m1"), ids(b.a2), ids(b.b1))
+}
+
+// A stored policy whose only reference is one no policy accepts grants nothing: the caller is refused every model.
+func TestRoute_RefusedModelRefGrantsNothing(t *testing.T) {
+	refs := policytest.Malformed()
+	// The same strings over names the fixture serves, so a wider reading of them would grant m1.
+	for _, ref := range []string{"acme/*1", "acme/m*", "acme/m*@host-a", "ac*", "acme/m1@host-*"} {
+		refs = append(refs, policytest.RefusedRef{Ref: ref})
+	}
+	for _, tc := range refs {
+		t.Run(tc.Ref, func(t *testing.T) {
+			b := newBasic()
+			p := b.w.policy("p", policy.Spec{Models: []string{tc.Ref}})
+			b.w.bindPolicy(p, b.w.projectAccount(b.proj))
+			h := b.w.start(t)
+			_ = wantRefused(t, h.route(b.key, "m1"), CodeModelNotAllowed, limits.RungProject)
+			h.wantIssue(KindPolicy, p.Meta.ID, IssueModelRefInvalid, true)
+		})
+	}
 }

@@ -13,6 +13,11 @@ import (
 
 // ParseResponse decodes an Anthropic /v1/messages response body into canonical *v1.Response.
 func (AnthropicTranslator) ParseResponse(body []byte) (*v1.Response, error) {
+	return parseResponse(body, false)
+}
+
+// parseResponse is ParseResponse, without the calls of waitTool when dropWait is set.
+func parseResponse(body []byte, dropWait bool) (*v1.Response, error) {
 	var ar anthropicFullResp
 	if err := json.Unmarshal(body, &ar); err != nil {
 		return nil, fmt.Errorf("anthropic parse_response: %w", err)
@@ -44,6 +49,10 @@ func (AnthropicTranslator) ParseResponse(body []byte) (*v1.Response, error) {
 
 	// Build output items from content blocks.
 	outputIndex := 0
+	var calls callsSeen
+	if dropWait {
+		resp.Output = []v1.Item{}
+	}
 	for _, block := range ar.Content {
 		switch block.Type {
 		case "text":
@@ -61,6 +70,9 @@ func (AnthropicTranslator) ParseResponse(body []byte) (*v1.Response, error) {
 			outputIndex++
 
 		case "tool_use":
+			if calls.add(block.Name, dropWait) {
+				continue
+			}
 			args := "{}"
 			if len(block.Input) > 0 {
 				args = string(block.Input)
@@ -117,6 +129,8 @@ func (AnthropicTranslator) ParseResponse(body []byte) (*v1.Response, error) {
 			// Unknown block types dropped for forward compatibility.
 		}
 	}
+
+	resp.FinishReason = calls.finishReason(resp.FinishReason)
 
 	// Usage: each dimension Anthropic prices distinctly gets its own key;
 	// cache_creation_1h is a part of cache_creation (see usage.Tokens).
