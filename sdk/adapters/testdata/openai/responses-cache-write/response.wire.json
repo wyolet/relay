@@ -10,6 +10,7 @@
       "id": "msg_write",
       "status": "completed",
       "role": "assistant",
+      "phase": "final_answer",
       "content": [
         {
           "type": "output_text",
