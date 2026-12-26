@@ -211,14 +211,14 @@ func (r *reloadableReader) Facet(ctx context.Context, q FacetQuery) ([]FacetValu
 	return cur.Facet(ctx, q)
 }
 
-func (r *reloadableReader) Session(ctx context.Context, accountID, id string) (*Session, error) {
+func (r *reloadableReader) Sessions(ctx context.Context, q SessionQuery) ([]Session, error) {
 	r.mu.RLock()
 	cur := r.cur
 	r.mu.RUnlock()
 	if cur == nil {
 		return nil, nil
 	}
-	return cur.Session(ctx, accountID, id)
+	return cur.Sessions(ctx, q)
 }
 
 // errNoBackend keeps an erase from reading as done before a backend is there to do it.

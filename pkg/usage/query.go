@@ -65,8 +65,8 @@ type Reader interface {
 	// Facet returns the most frequent values of q.Dim over the filtered set with their request counts, requests desc then value asc, capped at FacetLimit(q.Limit). It counts what Summary counts (LogOnly excluded) and nothing else; the empty value is a value like any other.
 	Facet(ctx context.Context, q FacetQuery) ([]FacetValue, error)
 
-	// Session returns the session id of the account over every record still kept, nil when it has none.
-	Session(ctx context.Context, accountID, id string) (*Session, error)
+	// Sessions returns the sessions with a request matching q, log-only requests included, the one with the newest matching request first. One session alone is the query for its account and its id.
+	Sessions(ctx context.Context, q SessionQuery) ([]Session, error)
 
 	// EraseSessions clears what e reaches and returns how many of those sessions had a title or metadata. A backend that cannot returns ErrSessionEraseUnsupported when there is something to clear.
 	EraseSessions(ctx context.Context, e SessionErase) (int64, error)

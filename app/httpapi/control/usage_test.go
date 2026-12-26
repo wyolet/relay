@@ -502,11 +502,12 @@ func (f *fakeUsageReader) Facet(_ context.Context, q usagelog.FacetQuery) ([]usa
 	return usage.TopValues(usage.FilterEvents(f.events, q.EventQuery), q.Dim, q.Limit, usage.CountsRefused(q.EventQuery, q.Dim))
 }
 
-func (f *fakeUsageReader) Session(_ context.Context, accountID, id string) (*usagelog.Session, error) {
+func (f *fakeUsageReader) Sessions(_ context.Context, q usagelog.SessionQuery) ([]usagelog.Session, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls++
-	return usage.SessionOf(f.events, accountID, id)
+	f.last = q.EventQuery
+	return usage.Sessions(f.events, q)
 }
 
 func (f *fakeUsageReader) EraseSessions(_ context.Context, e usagelog.SessionErase) (int64, error) {

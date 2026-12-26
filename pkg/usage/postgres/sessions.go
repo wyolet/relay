@@ -2,9 +2,9 @@ package postgres
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -167,63 +167,80 @@ WHERE s.lane_account_id = e.lane_account_id AND s.session_id = e.session_id`, se
 	return nil
 }
 
-// The last condition repeats the partial index's own, so the planner can use the index whatever the parameters are.
-const sessionWhere = ` WHERE lane_account_id = $1 AND session_id = $2 AND session_id <> ''`
+// sessionsSQL reads the numbers, the token sums and the stored entries of a page in one statement, so they cover the same records. Names compare bytewise in the order and the cursor; a comparison with the events table keeps that table's own collation, without which its index on a session could not serve it.
+const sessionsSQL = `
+WITH page AS (
+    SELECT
+        lane_account_id COLLATE "C" AS account,
+        session_id COLLATE "C" AS id,
+        min(ts) AS first_seen,
+        max(ts) AS last_seen,
+        count(*) FILTER (WHERE {counted}) AS requests,
+        count(*) FILTER (WHERE {counted} AND status >= 400) AS error_count,
+        COALESCE(sum(cost_nanos) FILTER (WHERE {counted}), 0)::bigint AS cost,
+        count(*) FILTER (WHERE {counted} AND cost_nanos IS NULL) AS unpriced,
+        COALESCE(array_agg(DISTINCT model) FILTER (WHERE {counted} AND model <> ''), '{}') AS models
+    FROM {events}{where}
+    GROUP BY lane_account_id, session_id{after}
+    ORDER BY max(ts) DESC, account DESC, id DESC
+    LIMIT {limit}
+), sums AS (
+    SELECT lane_account_id AS account, session_id AS id, kv.key AS kind, sum(kv.value::bigint)::bigint AS total
+    FROM {events} CROSS JOIN LATERAL jsonb_each_text(tokens) AS kv{where}
+        AND {counted}
+        AND (lane_account_id, session_id) IN (SELECT account COLLATE "default", id COLLATE "default" FROM page)
+    GROUP BY lane_account_id, session_id, kv.key
+), tokens AS (
+    SELECT account COLLATE "C" AS account, id COLLATE "C" AS id, jsonb_object_agg(kind, total) AS sums
+    FROM sums GROUP BY sums.account, sums.id
+)
+SELECT account, id, page.first_seen, page.last_seen, requests, error_count, cost, unpriced, models,
+    COALESCE(tokens.sums, '{}'), COALESCE(stored.title, ''), COALESCE(stored.metadata, ''), COALESCE(stored.parent_id, '')
+FROM page
+LEFT JOIN tokens USING (account, id)
+LEFT JOIN {sessions} AS stored ON stored.lane_account_id = account AND stored.session_id = id
+ORDER BY page.last_seen DESC, account DESC, id DESC`
 
-var sessionNumbersSQL = strings.ReplaceAll(`
-SELECT
-    count(*),
-    COALESCE(min(ts), 'epoch'),
-    COALESCE(max(ts), 'epoch'),
-    count(*) FILTER (WHERE {counted}),
-    count(*) FILTER (WHERE {counted} AND status >= 400),
-    COALESCE(sum(cost_nanos) FILTER (WHERE {counted}), 0)::bigint,
-    count(*) FILTER (WHERE {counted} AND cost_nanos IS NULL),
-    COALESCE(array_agg(DISTINCT model) FILTER (WHERE {counted} AND model <> ''), '{}')
-FROM %s`+sessionWhere, "{counted}", querysql.SessionCounted)
-
-const sessionTokensSQL = `
-SELECT kv.key, sum(kv.value::bigint)::bigint
-FROM %s CROSS JOIN LATERAL jsonb_each_text(tokens) AS kv` + sessionWhere + ` AND ` + querysql.SessionCounted + `
-GROUP BY kv.key`
-
-// Session returns the account's session over every record still kept, nil when it has none.
-func (s *Sink) Session(ctx context.Context, accountID, id string) (*usage.Session, error) {
-	out := &usage.Session{AccountID: accountID, ID: id}
-	var records int64
-	if err := s.pool.QueryRow(ctx, fmt.Sprintf(sessionNumbersSQL, s.cfg.Table), accountID, id).Scan(
-		&records, &out.FirstSeen, &out.LastSeen,
-		&out.Requests, &out.ErrorCount, &out.CostNanos, &out.Unpriced, &out.Models,
-	); err != nil {
-		return nil, fmt.Errorf("usage/postgres: session query: %w", err)
+// Sessions returns a page of the sessions with a matching request.
+func (s *Sink) Sessions(ctx context.Context, q usage.SessionQuery) ([]usage.Session, error) {
+	where, counted, args := s.query().SessionEvents(q.EventQuery)
+	after := ""
+	if c := q.After; c != nil {
+		n := len(args)
+		after = fmt.Sprintf(`
+    HAVING (max(ts), lane_account_id COLLATE "C", session_id COLLATE "C") < ($%d, $%d, $%d)`, n+1, n+2, n+3)
+		args = append(args, c.LastSeen, c.AccountID, c.ID)
 	}
-	if records == 0 || accountID == "" {
-		return nil, nil
-	}
-	out.FirstSeen, out.LastSeen = out.FirstSeen.UTC(), out.LastSeen.UTC()
-	slices.Sort(out.Models)
-
-	rows, err := s.pool.Query(ctx, fmt.Sprintf(sessionTokensSQL, s.cfg.Table), accountID, id)
+	rows, err := s.pool.Query(ctx, strings.NewReplacer(
+		"{events}", s.cfg.Table, "{sessions}", sessionsTable(s.cfg.Table),
+		"{counted}", counted, "{where}", where, "{after}", after, "{limit}", strconv.Itoa(usage.SessionLimit(q.Limit)),
+	).Replace(sessionsSQL), args...)
 	if err != nil {
-		return nil, fmt.Errorf("usage/postgres: session token query: %w", err)
+		return nil, fmt.Errorf("usage/postgres: sessions query: %w", err)
 	}
-	tokens := map[string]int64{}
-	var kind string
-	var sum int64
-	if _, err := pgx.ForEachRow(rows, []any{&kind, &sum}, func() error { tokens[kind] = sum; return nil }); err != nil {
-		return nil, fmt.Errorf("usage/postgres: session token query: %w", err)
+	defer rows.Close()
+	var out []usage.Session
+	for rows.Next() {
+		var row usage.Session
+		var tokens map[string]int64
+		var title, metadata, parentID string
+		if err := rows.Scan(&row.AccountID, &row.ID, &row.FirstSeen, &row.LastSeen,
+			&row.Requests, &row.ErrorCount, &row.CostNanos, &row.Unpriced, &row.Models,
+			&tokens, &title, &metadata, &parentID); err != nil {
+			return nil, fmt.Errorf("usage/postgres: scan session: %w", err)
+		}
+		row.FirstSeen, row.LastSeen = row.FirstSeen.UTC(), row.LastSeen.UTC()
+		slices.Sort(row.Models)
+		row.SetTokens(tokens)
+		if err := row.SetStored(title, metadata, parentID); err != nil {
+			return nil, err
+		}
+		out = append(out, row)
 	}
-	out.SetTokens(tokens)
-
-	var title, metadata, parentID string
-	err = s.pool.QueryRow(ctx,
-		"SELECT title, metadata, parent_id FROM "+sessionsTable(s.cfg.Table)+" WHERE lane_account_id = $1 AND session_id = $2",
-		accountID, id,
-	).Scan(&title, &metadata, &parentID)
-	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return nil, fmt.Errorf("usage/postgres: session entry query: %w", err)
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("usage/postgres: sessions query: %w", err)
 	}
-	return out, out.SetStored(title, metadata, parentID)
+	return out, nil
 }
 
 // EraseSessions stores an empty title and metadata, sent at e.At, for every session it reaches.

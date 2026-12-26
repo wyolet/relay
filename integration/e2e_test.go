@@ -32,6 +32,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -71,6 +72,7 @@ import (
 	"github.com/wyolet/relay/pkg/catalogkind/model"
 	"github.com/wyolet/relay/pkg/catalogkind/policy"
 	"github.com/wyolet/relay/pkg/catalogkind/provider"
+	"github.com/wyolet/relay/pkg/clientprofile"
 	"github.com/wyolet/relay/pkg/engine"
 	"github.com/wyolet/relay/pkg/engine/cell"
 	"github.com/wyolet/relay/pkg/ids"
@@ -78,6 +80,7 @@ import (
 	"github.com/wyolet/relay/pkg/lifecycle"
 	"github.com/wyolet/relay/pkg/meta"
 	pkgratelimit "github.com/wyolet/relay/pkg/ratelimit"
+	usagefile "github.com/wyolet/relay/pkg/usage/file"
 	relayv1 "github.com/wyolet/relay/sdk/v1"
 )
 
@@ -100,6 +103,7 @@ type stack struct {
 	inference  *httptest.Server
 	adminToken string
 	audit      *audit.Store
+	usageLog   string // the usage records the control plane reads; empty until recordUsage
 	lifecycle  *lifecycle.Registry
 	engine     *engine.Engine
 	plans      *plan.Holder
@@ -278,6 +282,7 @@ func newStackAuthz(t *testing.T, mode string, identityDir ...string) *stack {
 	signer.SetSeed(seed)
 	verifier.SetKey(signer.PublicKey())
 
+	usageLog := filepath.Join(t.TempDir(), "usage.jsonl")
 	ctrlRouter := chi.NewRouter()
 	ctrlDeps := control.Deps{
 		Identity:      idStore,
@@ -291,6 +296,7 @@ func newStackAuthz(t *testing.T, mode string, identityDir ...string) *stack {
 		PlanView:      eng.View,
 		Audit:         auditEmitter,
 		AuditReader:   auditStore,
+		UsageReader:   usagefile.NewReader(usageLog),
 		TokenSigner:   signer,
 		TokenDenylist: revoked,
 	}
@@ -298,6 +304,10 @@ func newStackAuthz(t *testing.T, mode string, identityDir ...string) *stack {
 	ctrlRouter.Route("/api", func(r chi.Router) { control.Mount(r, ctrlDeps) })
 	control.MountSCIM(ctrlRouter, ctrlDeps)
 
+	profiles := clientprofile.New()
+	if err := profiles.Register(clientprofile.ClaudeCode()); err != nil {
+		t.Fatalf("register client profile: %v", err)
+	}
 	inferRouter := chi.NewRouter()
 	inference.Mount(inferRouter, inference.Deps{
 		Pinger:        st,
@@ -309,6 +319,7 @@ func newStackAuthz(t *testing.T, mode string, identityDir ...string) *stack {
 		Proxy:         proxyPipeline,
 		Adapters:      specRegistry.AdapterMap(),
 		Specs:         specRegistry,
+		Profiles:      profiles,
 		RouteMounters: []inference.RouteMounter{inference.MountRegistry(specRegistry)},
 	})
 
@@ -327,6 +338,7 @@ func newStackAuthz(t *testing.T, mode string, identityDir ...string) *stack {
 		inference:  infSrv,
 		adminToken: adminToken,
 		audit:      auditStore,
+		usageLog:   usageLog,
 		lifecycle:  lifecycleReg,
 		engine:     eng,
 		plans:      plans,

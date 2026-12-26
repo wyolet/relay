@@ -2,6 +2,7 @@ package usage
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -10,15 +11,15 @@ import (
 	sdkusage "github.com/wyolet/relay/sdk/usage"
 )
 
-// Session is what is kept of one session: the usage records with one account and one session id, with the title, metadata and parent their requests sent. The numbers are worked out from the records; requests that only count tokens and requests that never reached an upstream are left out of them.
+// Session is one session as a SessionQuery finds it: the matching usage records with one account and one session id, with the title, metadata and parent any of the session's requests sent. The numbers are worked out from the matching records; requests that only count tokens and requests that never reached an upstream are left out of them.
 type Session struct {
 	AccountID     string            `json:"account_id"                doc:"Id of the account the session's requests ran in."`
 	ID            string            `json:"id"                        doc:"The session's id as the caller sent it, unique within the account."`
 	ParentID      string            `json:"parent_id,omitempty"       doc:"Id of the session this one was started from, in the same account. It need not exist."`
 	Title         string            `json:"title,omitempty"           doc:"The title the newest request that carried one sent; absent when none did or it was cleared."`
 	Metadata      map[string]string `json:"metadata,omitempty"        doc:"The metadata the newest request that carried any sent; absent when none did or it was cleared."`
-	FirstSeen     time.Time         `json:"first_seen"                doc:"Start of the session's earliest request still kept, refused and token-counting ones included."`
-	LastSeen      time.Time         `json:"last_seen"                 doc:"Start of the session's latest request, refused and token-counting ones included."`
+	FirstSeen     time.Time         `json:"first_seen"                doc:"Start of the earliest of the session's requests this answer covers, refused and token-counting ones included."`
+	LastSeen      time.Time         `json:"last_seen"                 doc:"Start of the latest of the session's requests this answer covers, refused and token-counting ones included."`
 	Requests      int64             `json:"requests"                  doc:"Requests of the session, without token-counting ones and ones that never reached an upstream."`
 	ErrorCount    int64             `json:"error_count"               doc:"Counted requests with status 400 or above."`
 	Tokens        map[string]int64  `json:"tokens"                    doc:"Token sums by kind."`
@@ -26,6 +27,41 @@ type Session struct {
 	CostNanos     int64             `json:"cost_nanos"                doc:"Cost of the priced requests, in nano-USD."`
 	Unpriced      int64             `json:"unpriced"                  doc:"Counted requests with no cost, left out of cost_nanos."`
 	Models        []string          `json:"models"                    doc:"Slugs of the models the counted requests used, sorted."`
+}
+
+// SessionQuery selects the sessions with a request matching EventQuery, whose Limit caps them as SessionLimit says and whose event cursor is not used. A request without an account or a session id is in no session.
+type SessionQuery struct {
+	EventQuery
+	// After is the last session of the page before; nil reads the first page.
+	After *SessionCursor
+}
+
+// SessionCursor is a session's place in the order of Reader.Sessions: newest activity first, then the greater account, then the greater id.
+type SessionCursor struct {
+	LastSeen      time.Time
+	AccountID, ID string
+}
+
+func (c SessionCursor) compare(o SessionCursor) int {
+	return cmp.Or(c.LastSeen.Compare(o.LastSeen), cmp.Compare(c.AccountID, o.AccountID), cmp.Compare(c.ID, o.ID))
+}
+
+// Cursor is the session's own place in that order.
+func (s Session) Cursor() SessionCursor {
+	return SessionCursor{LastSeen: s.LastSeen, AccountID: s.AccountID, ID: s.ID}
+}
+
+const (
+	defaultSessionLimit = 100
+	maxSessionLimit     = 1000
+)
+
+// SessionLimit is the page size a limit asks for: 100 when it is not positive, at most 1000.
+func SessionLimit(limit int) int {
+	if limit <= 0 {
+		return defaultSessionLimit
+	}
+	return min(limit, maxSessionLimit)
 }
 
 // SetTokens sets the token sums and the cache hit share that follows from them.
@@ -120,25 +156,57 @@ func SessionEntries(events []Event) []SessionEntry {
 	return entries
 }
 
-// SessionOf builds one session from the events of a scan-style backend, nil when none of them is in it.
-func SessionOf(events []Event, accountID, id string) (*Session, error) {
-	var kept []Event
-	for _, ev := range events {
-		if ev.LaneAccountID == accountID && ev.SessionID == id {
-			kept = append(kept, ev)
+// ReadSession returns the account's session over the records matching q, nil when it has none.
+func ReadSession(ctx context.Context, r Reader, accountID, id string, q EventQuery) (*Session, error) {
+	q.LaneAccountID, q.SessionID, q.Limit = []string{accountID}, []string{id}, 1
+	found, err := r.Sessions(ctx, SessionQuery{EventQuery: q})
+	if err != nil || len(found) == 0 {
+		return nil, err
+	}
+	return &found[0], nil
+}
+
+// Sessions evaluates q over the events of a scan-style backend. events must be everything the store holds: a session's title may come from an event q itself leaves out.
+func Sessions(events []Event, q SessionQuery) ([]Session, error) {
+	matching := map[GroupKey][]Event{}
+	for _, ev := range FilterEvents(events, q.EventQuery) {
+		if key, ok := groupOf(ev, sessionDim); ok {
+			matching[key] = append(matching[key], ev)
 		}
 	}
-	entries := SessionEntries(kept)
-	if len(entries) == 0 {
-		return nil, nil
+	refusals := CountsRefused(q.EventQuery, sessionDim)
+	var out []Session
+	for _, e := range SessionEntries(events) {
+		evs := matching[GroupKey{Value: e.ID, Account: e.AccountID}]
+		if len(evs) == 0 {
+			continue
+		}
+		s := sessionOf(evs, refusals)
+		if q.After != nil && s.Cursor().compare(*q.After) >= 0 {
+			continue
+		}
+		if err := s.SetStored(e.Title.Value, e.Metadata.Value, e.ParentID.Value); err != nil {
+			return nil, err
+		}
+		out = append(out, s)
 	}
-	s := &Session{AccountID: accountID, ID: id, FirstSeen: kept[0].Timestamp, LastSeen: entries[0].LastSeen, Models: []string{}}
+	slices.SortFunc(out, func(a, b Session) int { return b.Cursor().compare(a.Cursor()) })
+	return out[:min(len(out), SessionLimit(q.Limit))], nil
+}
+
+// sessionOf works out the numbers of one session from its matching events, of which there is at least one.
+func sessionOf(events []Event, refusals bool) Session {
+	first := events[0]
+	s := Session{AccountID: first.LaneAccountID, ID: first.SessionID, FirstSeen: first.Timestamp, LastSeen: first.Timestamp, Models: []string{}}
 	tokens := sdkusage.Tokens{}
-	for _, ev := range kept {
+	for _, ev := range events {
 		if ev.Timestamp.Before(s.FirstSeen) {
 			s.FirstSeen = ev.Timestamp
 		}
-		if ev.LogOnly() || ev.Source == sourceCount {
+		if ev.Timestamp.After(s.LastSeen) {
+			s.LastSeen = ev.Timestamp
+		}
+		if !ev.Aggregated(refusals) || ev.Source == sourceCount {
 			continue
 		}
 		s.Requests++
@@ -158,8 +226,7 @@ func SessionOf(events []Event, accountID, id string) (*Session, error) {
 	s.SetTokens(tokens)
 	slices.Sort(s.Models)
 	s.Models = slices.Compact(s.Models)
-	e := entries[0]
-	return s, s.SetStored(e.Title.Value, e.Metadata.Value, e.ParentID.Value)
+	return s
 }
 
 // WithoutSessionFields clears the fields an event only carries to storage, so a backend that keeps whole events lists the same records as one that keeps the fields apart.

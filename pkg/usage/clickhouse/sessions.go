@@ -4,9 +4,11 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
+	"github.com/ClickHouse/clickhouse-go/v2"
 	"github.com/wyolet/relay/pkg/usage"
 	"github.com/wyolet/relay/pkg/usage/internal/querysql"
 )
@@ -51,50 +53,95 @@ func (s *Sink) insertSessions(ctx context.Context, entries []usage.SessionEntry)
 	return nil
 }
 
-var sessionNumbersSQL = strings.ReplaceAll(`
+// sessionsSQL compares the cursor in nanoseconds because the driver binds a time.Time in whole seconds.
+const sessionsSQL = `
 SELECT
-    toInt64(count()),
+    lane_account_id,
+    session_id,
     min(ts),
-    max(ts),
+    max(ts) AS last_seen,
     toInt64(countIf({counted})),
     toInt64(countIf({counted} AND status >= 400)),
     sumMapIf(tokens, {counted}),
     toInt64(sumIf(cost_nanos, {counted} AND cost_nanos >= 0)),
     toInt64(countIf({counted} AND cost_nanos < 0)),
     arraySort(groupUniqArrayIf(toString(model), {counted} AND model != ''))
-FROM `+chTable+`
-WHERE lane_account_id = ? AND session_id = ?`, "{counted}", querysql.SessionCounted)
+FROM ` + chTable + `{where}
+GROUP BY lane_account_id, session_id{after}
+ORDER BY last_seen DESC, lane_account_id DESC, session_id DESC
+LIMIT {limit}`
 
-// Session returns the account's session over every record still kept, nil when it has none.
-func (s *Sink) Session(ctx context.Context, accountID, id string) (*usage.Session, error) {
-	if accountID == "" || id == "" {
-		return nil, nil
+// Sessions returns a page of the sessions with a matching request.
+func (s *Sink) Sessions(ctx context.Context, q usage.SessionQuery) ([]usage.Session, error) {
+	where, counted, args := chQuery.SessionEvents(q.EventQuery)
+	after := ""
+	if c := q.After; c != nil {
+		after = "\nHAVING (last_seen, lane_account_id, session_id) < (fromUnixTimestamp64Nano(?), ?, ?)"
+		args = append(args, c.LastSeen.UnixNano(), c.AccountID, c.ID)
 	}
-	out := &usage.Session{AccountID: accountID, ID: id}
-	var records int64
-	var tokens map[string]int64
-	if err := s.conn.QueryRow(ctx, sessionNumbersSQL, accountID, id).Scan(
-		&records, &out.FirstSeen, &out.LastSeen,
-		&out.Requests, &out.ErrorCount, &tokens, &out.CostNanos, &out.Unpriced, &out.Models,
-	); err != nil {
-		return nil, fmt.Errorf("usage/clickhouse: session query: %w", err)
+	rows, err := s.conn.Query(ctx, strings.NewReplacer(
+		"{counted}", counted, "{where}", where, "{after}", after, "{limit}", strconv.Itoa(usage.SessionLimit(q.Limit)),
+	).Replace(sessionsSQL), args...)
+	if err != nil {
+		return nil, fmt.Errorf("usage/clickhouse: sessions query: %w", err)
 	}
-	if records == 0 {
-		return nil, nil
+	defer rows.Close()
+	var out []usage.Session
+	for rows.Next() {
+		var row usage.Session
+		var tokens map[string]int64
+		if err := rows.Scan(&row.AccountID, &row.ID, &row.FirstSeen, &row.LastSeen,
+			&row.Requests, &row.ErrorCount, &tokens, &row.CostNanos, &row.Unpriced, &row.Models); err != nil {
+			return nil, fmt.Errorf("usage/clickhouse: scan session: %w", err)
+		}
+		row.SetTokens(tokens)
+		if row.Models == nil {
+			row.Models = []string{}
+		}
+		out = append(out, row)
 	}
-	out.SetTokens(tokens)
-	if out.Models == nil {
-		out.Models = []string{}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("usage/clickhouse: sessions query: %w", err)
 	}
+	// The ids are part of the query's text, which the server caps at 256 KiB.
+	for some := range slices.Chunk(out, 100) {
+		if err := s.setStored(ctx, some); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
 
-	var title, metadata, parentID string
-	if err := s.conn.QueryRow(ctx,
-		"SELECT max(title).3, max(metadata).3, max(parent_id).3 FROM "+chSessionsTable+" WHERE lane_account_id = ? AND session_id = ?",
-		accountID, id,
-	).Scan(&title, &metadata, &parentID); err != nil {
-		return nil, fmt.Errorf("usage/clickhouse: session entry query: %w", err)
+// setStored fills in the title, metadata and parent of sessions.
+func (s *Sink) setStored(ctx context.Context, sessions []usage.Session) error {
+	type key struct{ account, id string }
+	index := make(map[key]*usage.Session, len(sessions))
+	keys := make([]clickhouse.GroupSet, len(sessions))
+	for i := range sessions {
+		k := key{sessions[i].AccountID, sessions[i].ID}
+		index[k] = &sessions[i]
+		keys[i] = clickhouse.GroupSet{Value: []any{k.account, k.id}}
 	}
-	return out, out.SetStored(title, metadata, parentID)
+	rows, err := s.conn.Query(ctx, "SELECT lane_account_id, session_id, max(title).3, max(metadata).3, max(parent_id).3 FROM "+chSessionsTable+
+		" WHERE (lane_account_id, session_id) IN (?) GROUP BY lane_account_id, session_id", keys)
+	if err != nil {
+		return fmt.Errorf("usage/clickhouse: session entries query: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var k key
+		var title, metadata, parentID string
+		if err := rows.Scan(&k.account, &k.id, &title, &metadata, &parentID); err != nil {
+			return fmt.Errorf("usage/clickhouse: scan session entry: %w", err)
+		}
+		if err := index[k].SetStored(title, metadata, parentID); err != nil {
+			return err
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return fmt.Errorf("usage/clickhouse: session entries query: %w", err)
+	}
+	return nil
 }
 
 // EraseSessions stores an empty title and metadata, sent at e.At, for every session it reaches.

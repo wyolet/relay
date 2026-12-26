@@ -1,17 +1,60 @@
-// Sessions read-side endpoint: one session of the usage records that carry its id, with the title, metadata and parent its requests sent.
+// Sessions read-side endpoints: the usage records that share an account and a session id, with the title, metadata and parent their requests sent. A caller reads the sessions of the records /usage/events shows them.
 //
+//	GET /sessions                             sessions with a matching request, newest activity first
 //	GET /sessions/{account_id}/{session_id}
 
 package control
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"net/http"
+	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/wyolet/relay/app/usagelog"
+	"github.com/wyolet/relay/pkg/usage"
 )
+
+type sessionListInput struct {
+	UsageFilterInput
+	Limit  int    `query:"limit" doc:"Cap on returned sessions (page size). Default 100, max 1000."`
+	Cursor string `query:"cursor" doc:"Opaque pagination cursor from a previous response's next_cursor. Returns the next page; repeat the filters with it."`
+}
+
+type sessionListOutput struct {
+	Body struct {
+		Sessions   []usagelog.Session `json:"sessions" doc:"Matching sessions, the one with the newest matching request first."`
+		NextCursor string             `json:"next_cursor,omitempty" doc:"Pass back as ?cursor= for the next page; absent on the last page."`
+	}
+}
+
+// sessionCursor is a usagelog.SessionCursor as the opaque token spells it.
+type sessionCursor struct {
+	At        int64  `json:"at"`
+	AccountID string `json:"account_id"`
+	ID        string `json:"id"`
+}
+
+func encodeSessionCursor(c usagelog.SessionCursor) string {
+	raw, _ := json.Marshal(sessionCursor{At: c.LastSeen.UnixNano(), AccountID: c.AccountID, ID: c.ID}) // strings and a number always encode
+	return base64.RawURLEncoding.EncodeToString(raw)
+}
+
+// decodeSessionCursor reverses encodeSessionCursor: nil for no cursor, a 400 for a malformed one.
+func decodeSessionCursor(s string) (*usagelog.SessionCursor, error) {
+	if s == "" {
+		return nil, nil
+	}
+	var c sessionCursor
+	raw, err := base64.RawURLEncoding.DecodeString(s)
+	if err != nil || json.Unmarshal(raw, &c) != nil || c.AccountID == "" || c.ID == "" {
+		return nil, huma.Error400BadRequest("invalid cursor")
+	}
+	return &usagelog.SessionCursor{LastSeen: time.Unix(0, c.At).UTC(), AccountID: c.AccountID, ID: c.ID}, nil
+}
 
 type sessionGetInput struct {
 	AccountID string `path:"account_id" doc:"Id of the account the session's requests ran in, percent-encoded."`
@@ -28,17 +71,67 @@ func registerSessions(api huma.API, d Deps, protect huma.Middlewares) {
 	}
 
 	huma.Register(api, huma.Operation{
+		OperationID: "sessions_list",
+		Method:      http.MethodGet,
+		Path:        "/sessions",
+		Summary:     "List sessions, newest activity first, filterable",
+		Description: "Returns the sessions with at least one request matching the " +
+			"filters and the time window of the usage endpoints; without since or " +
+			"from the window is the last hour. first_seen, last_seen and the numbers " +
+			"of a row cover the matching requests only. The numbers are those of " +
+			"/usage/summary for the same filters grouped by session_id, without the " +
+			"requests that only count tokens; a session whose every matching request " +
+			"is left out of them is listed with 0 requests. The title, metadata and " +
+			"parent are the session's own. A request without an account or a session " +
+			"id is in no session. Lists what the caller may read in /usage/events.",
+		Tags:        []string{"sessions"},
+		Middlewares: protect,
+		Errors:      []int{400, 401, 500},
+	}, func(ctx context.Context, in *sessionListInput) (*sessionListOutput, error) {
+		q, err := in.toEventQuery()
+		if err != nil {
+			return nil, err
+		}
+		q.Limit = usage.SessionLimit(in.Limit)
+		after, err := decodeSessionCursor(in.Cursor)
+		if err != nil {
+			return nil, err
+		}
+		sc, err := scopeOf(ctx, d.Authz, d.Catalog, "usage")
+		if err != nil {
+			return nil, err
+		}
+		out := &sessionListOutput{}
+		out.Body.Sessions = []usagelog.Session{}
+		if !scopeEventQuery(&q, sc) {
+			return out, nil
+		}
+		found, err := d.UsageReader.Sessions(ctx, usagelog.SessionQuery{EventQuery: q, After: after})
+		if err != nil {
+			return nil, huma.Error500InternalServerError(err.Error())
+		}
+		if len(found) > 0 {
+			out.Body.Sessions = found
+		}
+		if len(found) == q.Limit {
+			out.Body.NextCursor = encodeSessionCursor(found[len(found)-1].Cursor())
+		}
+		return out, nil
+	})
+
+	huma.Register(api, huma.Operation{
 		OperationID: "sessions_get",
 		Method:      http.MethodGet,
 		Path:        "/sessions/{account_id}/{session_id}",
 		Summary:     "Fetch one session with its title and its numbers",
 		Description: "Returns the session a caller named with session_config, or a known " +
-			"client named in its headers, over every usage record still kept: its " +
+			"client named in its headers, over every usage record still kept that the " +
+			"caller may read in /usage/events: its " +
 			"title, metadata and parent, and the requests, errors, tokens and cost " +
 			"worked out from the records. Requests " +
 			"that only count tokens and requests that never reached an upstream are " +
-			"not in the numbers. 404 when no record of the session is left, and for " +
-			"a caller who may not read all usage.",
+			"not in the numbers. 404 when no record of the session is left or the " +
+			"caller may read none of them.",
 		Tags:        []string{"sessions"},
 		Middlewares: protect,
 		Errors:      []int{401, 404, 500},
@@ -48,11 +141,11 @@ func registerSessions(api huma.API, d Deps, protect huma.Middlewares) {
 			return nil, err
 		}
 		notFound := huma.Error404NotFound("no session " + in.SessionID + " in account " + in.AccountID)
-		// The numbers cover the whole session, so a reader of part of the stream gets none of it.
-		if !sc.unrestricted {
+		var q usagelog.EventQuery
+		if !scopeEventQuery(&q, sc) {
 			return nil, notFound
 		}
-		s, err := d.UsageReader.Session(ctx, in.AccountID, in.SessionID)
+		s, err := usage.ReadSession(ctx, d.UsageReader, in.AccountID, in.SessionID, q)
 		if err != nil {
 			return nil, huma.Error500InternalServerError(err.Error())
 		}

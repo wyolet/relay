@@ -34,17 +34,21 @@ func (s Store) Events(q usage.EventQuery) (string, []any) {
 // Aggregate mirrors Event.Aggregated. A refusal filter or grouping opts
 // into counting refusals, even when no provider was reached.
 func (s Store) Aggregate(q usage.EventQuery, groupBy string) (string, []any) {
-	if usage.CountsRefused(q, groupBy) {
-		return s.where(q, "NOT (status = 0 AND error_kind != '' AND refusal = '')")
-	}
-	return s.where(q, served)
+	return s.where(q, aggregated(q, groupBy))
 }
 
-// served mirrors !Event.LogOnly.
-const served = "refusal = '' AND NOT (status = 0 AND error_kind != '')"
+func aggregated(q usage.EventQuery, groupBy string) string {
+	if usage.CountsRefused(q, groupBy) {
+		return "NOT (status = 0 AND error_kind != '' AND refusal = '')"
+	}
+	return "refusal = '' AND NOT (status = 0 AND error_kind != '')"
+}
 
-// SessionCounted matches the records a session's numbers cover, as usage.SessionOf picks them.
-const SessionCounted = "(" + served + " AND source != 'count')"
+// SessionEvents selects the events of the sessions q finds, and counted those of them the numbers cover, as usage.Sessions picks both.
+func (s Store) SessionEvents(q usage.EventQuery) (where, counted string, args []any) {
+	where, args = s.where(q, inSession)
+	return where, "(" + aggregated(q, "session_id") + " AND source != 'count')", args
+}
 
 type predicate struct {
 	dialect Dialect
