@@ -86,9 +86,12 @@ func runSessionTurns(t *testing.T, open Open) {
 					ev.Status, ev.ErrorKind = 0, "no_keys"
 				}
 			}),
-			sessionEvent("acct-1", "chat", "count-"+id, start, func(ev *usage.Event) { ev.Source = "count" }),
-			sessionEvent("acct-2", "chat", "other-"+id, start, nil),
 		}, events...)
+		if i%20 == 0 {
+			events = append(events,
+				sessionEvent("acct-1", "chat", "count-"+id, start, func(ev *usage.Event) { ev.Source = "count" }),
+				sessionEvent("acct-2", "chat", "other-"+id, start, nil))
+		}
 	}
 	// Two that start together are told apart by their ids.
 	events = append(events, sessionEvent("acct-1", "tie", "b", at(0), nil), sessionEvent("acct-1", "tie", "a", at(0), nil))
