@@ -112,6 +112,9 @@ type harness struct {
 // converse sends requests until the model has ended its turn and no call runs.
 func (h *harness) converse(ctx context.Context) error {
 	for {
+		for len(h.news) > 0 {
+			h.history = append(h.history, <-h.news)
+		}
 		resp, err := h.client.Generate(ctx, &v1.Request{
 			Model:        v1.ModelRefs{h.model},
 			Instructions: "You are a coding agent.\n\n" + v1.AsyncToolsPlaceholder,
@@ -140,9 +143,6 @@ func (h *harness) converse(ctx context.Context) error {
 			case <-ctx.Done():
 				return ctx.Err()
 			}
-		}
-		for len(h.news) > 0 {
-			h.history = append(h.history, <-h.news)
 		}
 	}
 }
@@ -179,7 +179,7 @@ func (h *harness) firstOutputs(ctx context.Context, calls []*v1.FunctionCall) []
 }
 ```
 
-A message of the user goes on `news` too. So does progress: send it from the goroutine that sends the final output, so that none can follow it. `model` can change between any two requests, also while calls run.
+A message of the user goes on `news` too, and so does progress: send it from the goroutine that sends the final output, so that none can follow it. `converse` returns when the turn is over and nothing runs; call it again once the next message of the user is on `news`. `model` can change between any two requests, also while calls run.
 
 A request that failed can be sent again as it is, because relay keeps nothing between requests.
 

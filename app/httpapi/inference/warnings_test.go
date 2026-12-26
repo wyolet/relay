@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -119,5 +120,60 @@ func TestAsyncToolsNotice_SameOnEveryPath(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// The notice also comes with a status relay fails over on, and is about the last host called.
+func TestAsyncToolsNotice_UpstreamFailure(t *testing.T) {
+	native := hopFixture{host: "openai", adapter: adapters.OpenAIResponses, upstreamName: "gpt-6-astra"}
+	fallback := hopFixture{host: "gateway", adapter: adapters.OpenAIResponses, upstreamName: "gpt-6-astra"}
+	notice := []client.Warning{{Name: "async_tools", Value: "fallback", Reason: "not_known_on_host", Text: "async_tools=fallback; reason=not_known_on_host"}}
+	for _, tc := range []struct {
+		name   string
+		status int
+		hops   []hopFixture
+		want   []client.Warning
+	}{
+		{"refused request", http.StatusBadRequest, []hopFixture{fallback}, notice},
+		{"refused key", http.StatusUnauthorized, []hopFixture{fallback}, notice},
+		{"rate limit", http.StatusTooManyRequests, []hopFixture{fallback}, notice},
+		{"server error", http.StatusInternalServerError, []hopFixture{fallback}, notice},
+		{"last host got the fallback", http.StatusInternalServerError, []hopFixture{native, fallback}, notice},
+		{"last host got the native form", http.StatusInternalServerError, []hopFixture{fallback, native}, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			calls := 0
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				calls++
+				w.WriteHeader(tc.status)
+				_, _ = io.WriteString(w, `{"error":{"message":"no"}}`)
+			}))
+			t.Cleanup(upstream.Close)
+			hops := slices.Clone(tc.hops)
+			for i := range hops {
+				hops[i].url = upstream.URL
+			}
+			d, pr := buildHopsDeps(t, hops...)
+			useSpecs(&d, productionSpecs())
+			relayURL := relayServer(t, d, pr)
+
+			req, err := v1.Parse(askingFor("native").Body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			c := client.Relay(relayURL, "rk-secret")
+			defer c.Close()
+			_, err = c.Generate(t.Context(), req)
+			refused, ok := errors.AsType[*client.APIError](err)
+			if !ok || refused.StatusCode != tc.status {
+				t.Fatalf("got error %v, want an APIError with status %d", err, tc.status)
+			}
+			if calls != len(hops) {
+				t.Fatalf("%d upstream calls, want %d", calls, len(hops))
+			}
+			if diff := cmp.Diff(tc.want, refused.Warnings); diff != "" {
+				t.Errorf("(-want +got):\n%s", diff)
+			}
+		})
 	}
 }

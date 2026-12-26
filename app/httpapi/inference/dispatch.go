@@ -473,6 +473,9 @@ func serveResponse(d Deps, w http.ResponseWriter, r *http.Request, in DispatchIn
 	spec := d.Specs.Spec(in.Inbound)
 	result, err := d.Pipeline.Run(r.Context(), req)
 	if err != nil {
+		if refused, ok := errors.AsType[*pipeline.UpstreamFailureError](err); ok && in.Inbound == adapters.Canonical {
+			surfaceAsyncToolsFallback(w, d.Specs, refused.Hop, canon)
+		}
 		mapRunErr(w, spec, err)
 		return
 	}

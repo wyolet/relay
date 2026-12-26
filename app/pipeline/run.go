@@ -117,6 +117,7 @@ func (p *Pipeline) Run(ctx context.Context, req *Request) (res *Result, err erro
 		lastHeader http.Header
 		lastBody   []byte
 		lastCut    bool // lastBody is not all the upstream sent
+		lastHop    *plan.RouteHop
 		connected  bool // a candidate accepted a connection
 	)
 hops:
@@ -195,7 +196,7 @@ hops:
 				return rerr.result, nil
 			}
 			if rerr.status != 0 {
-				lastStatus, lastHeader, lastBody, lastCut = rerr.status, rerr.header, rerr.body, rerr.bodyTruncated
+				lastStatus, lastHeader, lastBody, lastCut, lastHop = rerr.status, rerr.header, rerr.body, rerr.bodyTruncated, hop
 			}
 			connected = connected || action != actNextHop
 			switch action {
@@ -234,7 +235,7 @@ hops:
 		err = ErrAllKeysExhausted
 	}
 	if errors.Is(err, ErrAllKeysExhausted) && lastStatus != 0 {
-		err = &UpstreamFailureError{Status: lastStatus, Header: lastHeader, Body: lastBody, BodyTruncated: lastCut, Cause: err}
+		err = &UpstreamFailureError{Status: lastStatus, Header: lastHeader, Body: lastBody, BodyTruncated: lastCut, Hop: lastHop, Cause: err}
 	}
 	var unreachable *UpstreamUnreachableError
 	if errors.As(err, &unreachable) {

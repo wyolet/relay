@@ -251,6 +251,7 @@ type UpstreamFailureError struct {
 	Body   []byte
 	// BodyTruncated is set when the upstream sent more than Body retains.
 	BodyTruncated bool
+	Hop           *plan.RouteHop // the hop whose upstream answered
 	Cause         error
 }
 
