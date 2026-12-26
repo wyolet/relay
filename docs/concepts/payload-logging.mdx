@@ -66,7 +66,7 @@ Message content reported over OpenTelemetry follows its own switch; see [Message
 
 ## What is stored with capture off
 
-Every request leaves a [usage event](/concepts/usage) with its ids, numbers and timing, whether or not its bodies are captured. With it Relay stores what the caller says about the session in [`session_config`](/reference/inference-api#sessions): its id and parent, `last_message_id`, `seq`, the title and the metadata. The caller's [request tags](/concepts/usage#request-tags) are stored too. So nothing sensitive belongs in any of them: turning capture off does not keep them out, and everyone who can see a part of a session can read its title and metadata.
+Every request leaves a [usage event](/concepts/usage) with its ids, numbers and timing, whether or not its bodies are captured. With it Relay stores what the caller says about the session in [`session_config`](/reference/inference-api#sessions): its id and parent, `last_message_id`, `seq`, the title and the metadata. A session named by [headers](/reference/inference-api#sessions-from-headers) has its id and parent stored. The caller's [request tags](/concepts/usage#request-tags) are stored too. So nothing sensitive belongs in any of them: turning capture off does not keep them out, and everyone who can see a part of a session can read its title and metadata.
 
 Relay stores no message text, tool arguments or tool output outside a captured body.
 
