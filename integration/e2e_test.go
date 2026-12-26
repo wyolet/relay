@@ -81,6 +81,7 @@ import (
 	"github.com/wyolet/relay/pkg/meta"
 	"github.com/wyolet/relay/pkg/payload"
 	pkgratelimit "github.com/wyolet/relay/pkg/ratelimit"
+	"github.com/wyolet/relay/pkg/reqid"
 	usagefile "github.com/wyolet/relay/pkg/usage/file"
 	relayv1 "github.com/wyolet/relay/sdk/v1"
 )
@@ -314,6 +315,7 @@ func newStackAuthz(t *testing.T, mode string, identityDir ...string) *stack {
 		t.Fatalf("register client profile: %v", err)
 	}
 	inferRouter := chi.NewRouter()
+	inferRouter.Use(reqid.Middleware(slog.Default()))
 	inference.Mount(inferRouter, inference.Deps{
 		Pinger:        st,
 		Catalog:       cat,
