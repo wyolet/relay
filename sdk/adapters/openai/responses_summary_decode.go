@@ -117,8 +117,19 @@ func responsesScanUsage(r *jsonscan.Reader, u *ResponsesUsage) bool {
 		case jsonscan.KeyIs(key, "input_tokens_details"):
 			first := !seenInput
 			seenInput = true
+			seenWrites := false
 			return first && r.StructField(func(k []byte) bool {
-				return !jsonscan.KeyIs(k, "cached_tokens") || r.IntField(&u.InputTokensDetails.CachedTokens)
+				switch {
+				case jsonscan.KeyIs(k, "cached_tokens"):
+					return r.IntField(&u.InputTokensDetails.CachedTokens)
+				case jsonscan.KeyIs(k, "cache_write_tokens"):
+					return r.IntField(&u.InputTokensDetails.CacheWriteTokens)
+				case jsonscan.KeyIs(k, "cache_write_tokens_details"):
+					first := !seenWrites
+					seenWrites = true
+					return first && scanCacheWrites(r, &u.InputTokensDetails.CacheWriteDetails)
+				}
+				return true
 			})
 		case jsonscan.KeyIs(key, "output_tokens_details"):
 			first := !seenOutput

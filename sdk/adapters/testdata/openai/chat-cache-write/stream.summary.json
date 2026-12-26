@@ -1,0 +1,10 @@
+{
+  "tokens": {
+    "cache_creation": 7000,
+    "cache_read": 4000,
+    "input": 1000,
+    "output": 100
+  },
+  "finish_reason": "stop",
+  "service_tier": ""
+}

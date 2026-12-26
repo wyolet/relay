@@ -277,8 +277,16 @@ type Usage struct {
 }
 
 type PromptTokenDetails struct {
-	CachedTokens int `json:"cached_tokens,omitempty"`
-	AudioTokens  int `json:"audio_tokens,omitempty"`
+	CachedTokens      int                `json:"cached_tokens,omitempty"`
+	CacheWriteTokens  int                `json:"cache_write_tokens,omitempty"`
+	CacheWriteDetails *CacheWriteDetails `json:"cache_write_tokens_details,omitempty"`
+	AudioTokens       int                `json:"audio_tokens,omitempty"`
+}
+
+// CacheWriteDetails splits cache_write_tokens by the lifetime of the write.
+type CacheWriteDetails struct {
+	TTL30mTokens int `json:"ttl_30m_tokens"`
+	TTL12hTokens int `json:"ttl_12h_tokens"`
 }
 
 type CompletionTokenDetails struct {

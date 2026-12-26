@@ -189,6 +189,9 @@ func (a *specAdapter) ExtractTokens(body []byte) pkgusage.Tokens {
 	return a.spec.ExtractTokens(body)
 }
 
+// CacheWritesInInput implements lifecycle.CacheWritesInInput.
+func (a *specAdapter) CacheWritesInInput() bool { return a.spec.CacheWritesInInput }
+
 // SummarizeResponse decodes a buffered upstream body's Summary with the spec's translator. false means the spec has no translator to read it with, or the translator panicked on the body: post-flight runs on its own goroutine, so a panic there would take the process down for one malformed response.
 func (a *specAdapter) SummarizeResponse(body []byte) (sum v1.Summary, ok bool) {
 	if a.spec.Translator == nil {

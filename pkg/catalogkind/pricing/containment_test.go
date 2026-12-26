@@ -1,6 +1,8 @@
 package pricing
 
 import (
+	"maps"
+	"math"
 	"testing"
 
 	"github.com/wyolet/relay/sdk/usage"
@@ -152,5 +154,38 @@ func TestCostNanos_Allocations(t *testing.T) {
 	withoutParts := testing.AllocsPerRun(100, func() { _, _, _ = p.CostNanos(plain) })
 	if withParts > withoutParts {
 		t.Errorf("allocations: %v with rated parts, %v without", withParts, withoutParts)
+	}
+}
+
+// Cache writes without a rate cost what the same tokens cost as input, tier and rated audio included, on both cost paths and under the input meter.
+func TestCostNanos_UnratedCacheWritesCostAsInput(t *testing.T) {
+	p := &Pricing{Spec: Spec{Rates: []Rate{
+		// 37.5 nanos per token: charging input and writes apart would floor twice.
+		perMillion(MeterTokensInput, 0.0375), {Meter: MeterTokensInput, Unit: UnitPerMillion, Amount: 2, AboveTokens: 10_000},
+		perMillion(MeterTokensAudioInput, 5), perMillion(MeterTokensOutput, 10),
+	}}}
+	for name, tc := range map[string]struct{ written, asInput usage.Tokens }{
+		"flooring":              {usage.Tokens{"input": 1, "cache_creation": 1}, usage.Tokens{"input": 2}},
+		"no input left":         {usage.Tokens{"cache_creation": 1000, "output": 5}, usage.Tokens{"input": 1000, "output": 5}},
+		"12-hour part":          {usage.Tokens{"input": 100, "cache_creation": 1000, "cache_creation_12h": 400}, usage.Tokens{"input": 1100}},
+		"written audio":         {usage.Tokens{"input": 100, "audio_input": 800, "cache_creation": 900}, usage.Tokens{"input": 1000, "audio_input": 800}},
+		"upper tier by writes":  {usage.Tokens{"input": 1000, "cache_creation": 9000}, usage.Tokens{"input": 10_000}},
+		"one below that tier":   {usage.Tokens{"input": 1000, "cache_creation": 8999}, usage.Tokens{"input": 9999}},
+		"tier reached by reads": {usage.Tokens{"input": 1000, "cache_read": 9000, "cache_creation": 1000}, usage.Tokens{"input": 2000, "cache_read": 9000}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, gotBreakdown, ok := p.CostNanos(tc.written)
+			want, wantBreakdown, _ := p.CostNanos(tc.asInput)
+			if !ok || got != want || !maps.Equal(gotBreakdown, wantBreakdown) {
+				t.Errorf("CostNanos = %d %v, want %d %v", got, gotBreakdown, want, wantBreakdown)
+			}
+			if got, want := p.Cost(tc.written), p.Cost(tc.asInput); math.Abs(got-want) > 1e-15 || got == 0 {
+				t.Errorf("Cost = %v, want %v", got, want)
+			}
+		})
+	}
+	noInput := &Pricing{Spec: Spec{Rates: []Rate{perMillion(MeterTokensOutput, 10)}}}
+	if _, breakdown, _ := noInput.CostNanos(usage.Tokens{"cache_creation": 100, "output": 1}); len(breakdown) != 1 {
+		t.Errorf("writes charged without an input rate: %v", breakdown)
 	}
 }
