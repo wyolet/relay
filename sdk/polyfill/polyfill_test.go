@@ -53,6 +53,11 @@ func TestDefine_RefusesListsWithAMistake(t *testing.T) {
 	if _, err := define(definition{name: "test", versions: []Version{"on"}, def: "off"}); err == nil {
 		t.Error("a default that is no version is accepted")
 	}
+	for _, name := range []Version{"", "auto"} {
+		if _, err := define(definition{name: "test", versions: []Version{"off", name}, def: "off"}); err == nil {
+			t.Errorf("a version named %q is accepted", name)
+		}
+	}
 }
 
 func TestVersion_MostSpecificEntryWins(t *testing.T) {
@@ -157,6 +162,39 @@ func TestVersion_OtherShapeGetsTheDefault(t *testing.T) {
 	}
 }
 
+func TestVersion_EveryShape(t *testing.T) {
+	p, err := define(definition{
+		name:     "test",
+		shapes:   []Shape{ChatCompletions, Responses, Messages, Gemini},
+		versions: []Version{"off", "one", "two", "three", "four"},
+		def:      "off",
+		list: []listed{
+			{"@deepseek", "one"},
+			{"openai/gpt-5*@openai", "two"},
+			{"anthropic/claude-opus-5", "three"},
+			{"google", "four"},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		shape  Shape
+		target Target
+		want   Version
+	}{
+		{ChatCompletions, Target{Providers: []string{"deepseek"}, Model: "deepseek-flash", UpstreamModel: "deepseek-flash", Host: "deepseek"}, "one"},
+		{Responses, Target{Providers: []string{"openai"}, Model: "gpt-5-5", UpstreamModel: "gpt-5.5", Host: "openai"}, "two"},
+		{Messages, Target{Providers: []string{"anthropic"}, Model: "claude-opus-5", UpstreamModel: "claude-opus-5", Host: "anthropic"}, "three"},
+		{Gemini, Target{Providers: []string{"google"}, Model: "gemini-3-6-flash", UpstreamModel: "gemini-3.6-flash", Host: "google"}, "four"},
+		{Responses, Target{Providers: []string{"acme"}, Model: "m", UpstreamModel: "m", Host: "openai"}, "off"},
+	} {
+		if got := p.Version(tc.shape, tc.target); got != tc.want {
+			t.Errorf("%s to %s: version %q, want %q", tc.shape, tc.target.Host, got, tc.want)
+		}
+	}
+}
+
 // The server looks a version up on every request it serializes from canonical.
 func TestVersion_NoAllocs(t *testing.T) {
 	p := testPolyfill(t, "@deepseek", "alibaba/qwen3-coder*", "alibaba/qwen3-coder-next-480b-instruct-preview*@ollama-cloud", "acme", "acme/house-model")
@@ -179,5 +217,57 @@ func TestVersion_NoAllocs(t *testing.T) {
 		if got != tc.want {
 			t.Errorf("%s: version %q, want %q", name, got, tc.want)
 		}
+	}
+}
+
+func TestChoose(t *testing.T) {
+	offered, err := define(definition{
+		name:     "test",
+		shapes:   []Shape{ChatCompletions, Responses},
+		versions: []Version{"off", "on", "strict"},
+		def:      "off",
+		offered:  true,
+		list:     []listed{{"@deepseek", "on"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name  string
+		p     *Polyfill
+		shape Shape
+		host  string
+		asked Version
+		want  Version
+		err   string // "" = no error
+	}{
+		{"no value, listed", offered, ChatCompletions, "deepseek", "", "on", ""},
+		{"no value, not listed", offered, ChatCompletions, "openai", "", "off", ""},
+		{"auto, listed", offered, ChatCompletions, "deepseek", "auto", "on", ""},
+		{"auto, not listed", offered, Responses, "openai", "auto", "off", ""},
+		{"the default over the list", offered, ChatCompletions, "deepseek", "off", "off", ""},
+		{"the listed version elsewhere", offered, Responses, "openai", "on", "on", ""},
+		{"a version no entry has", offered, ChatCompletions, "deepseek", "strict", "strict", ""},
+		{"a version it does not have", offered, ChatCompletions, "deepseek", "maybe", "on", `version "maybe" is not one of`},
+		{"another letter case", offered, ChatCompletions, "deepseek", "Strict", "on", `version "Strict" is not one of`},
+		{"a shape it is not written for", offered, Gemini, "deepseek", "on", "off", `does not apply to the "gemini" shape`},
+		{"auto in a shape it is not written for", offered, Gemini, "deepseek", "auto", "off", ""},
+		{"not offered, a version it has", ReasoningField, ChatCompletions, "deepseek", ReasoningNone, ReasoningContentAlways, "cannot choose"},
+		{"not offered, a version it does not have", ReasoningField, ChatCompletions, "deepseek", "maybe", ReasoningContentAlways, "cannot choose"},
+		{"not offered, no value", ReasoningField, ChatCompletions, "deepseek", "", ReasoningContentAlways, ""},
+		{"not offered, auto", ReasoningField, ChatCompletions, "deepseek", "auto", ReasoningContentAlways, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := tc.p.Choose(tc.shape, Target{Host: tc.host, UpstreamModel: "m"}, tc.asked)
+			if got != tc.want {
+				t.Errorf("version %q, want %q", got, tc.want)
+			}
+			switch {
+			case tc.err == "" && err != nil:
+				t.Errorf("err = %v, want none", err)
+			case tc.err != "" && (err == nil || !strings.Contains(err.Error(), tc.err)):
+				t.Errorf("err = %v, want one with %q", err, tc.err)
+			}
+		})
 	}
 }
