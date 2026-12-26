@@ -129,7 +129,8 @@ Once a session runs through Relay:
 
 - **Usage**: every Claude Code request appears in `GET /api/logs` and the `/api/usage/*` endpoints of the control API, attributed to your relay key, with token counts, cost and timing.
 - **Payloads**: with payload logging enabled, the full prompts and completions are captured and readable at `GET /api/logs/{request_id}`: what Claude Code sent and what the model returned.
-- **Attribution**: the client's own `x-claude-code-session-id`, `x-claude-code-agent-id` and `x-claude-code-parent-agent-id` headers, plus `x-claude-code-request-class`, `-agent-type`, `-compaction` and `-context-compacted` when `CLAUDE_CODE_GATEWAY_HINT_HEADERS=1`, are recorded on the usage event as `extras`, alongside `client=claude-code`. That is what lets you group and cost a whole session, or one subagent inside it.
+- **Attribution**: the client's own `x-claude-code-session-id`, `x-claude-code-agent-id` and `x-claude-code-parent-agent-id` headers, plus `x-claude-code-request-class`, `-agent-type`, `-compaction` and `-context-compacted` when `CLAUDE_CODE_GATEWAY_HINT_HEADERS=1`, are recorded on the usage event as `extras`, alongside `client=claude-code`.
+- **Sessions**: each conversation, and each subagent in it, is a session with its own cost, cache hit share and turns. See [Sessions](#sessions).
 
 See [Usage](/concepts/usage) for reading it back and [Payload logging](/concepts/payload-logging) for capture.
 
@@ -138,6 +139,17 @@ On the routed path, Relay emits the Anthropic shape's own `ping` frame while an 
 <Warning>
 Keep your relay key out of shared dotfiles and version control; treat the wrapper script or `settings.json` as secret-bearing. Payload capture records prompt and completion text, so scope it to the accounts or keys you mean to debug.
 </Warning>
+
+## Sessions
+
+Relay reads the session from the headers Claude Code sends, in routed and in proxy mode, with nothing to configure:
+
+| Requests of | Session id | Parent |
+| --- | --- | --- |
+| The main conversation | `x-claude-code-session-id` | none |
+| A subagent | `<x-claude-code-session-id>/<x-claude-code-agent-id>` | `<x-claude-code-session-id>/<x-claude-code-parent-agent-id>`, or the main conversation when the last header is missing |
+
+The two ids are joined because a named teammate has the same agent id in every session. Read them with [`GET /api/sessions`](/reference/control-api#sessions); in a path, encode the `/` of a subagent's id as `%2F`. A subagent's numbers are not part of its parent's: the usage filter `parent_id` finds every request of the subagents a session started, and `extras.session_id` groups a conversation with all of its subagents.
 
 ## Notes
 

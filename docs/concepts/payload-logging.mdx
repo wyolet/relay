@@ -64,6 +64,14 @@ The settings write replaces the whole section: `enabled`, `backend`, `maxBytes`,
 
 Message content reported over OpenTelemetry follows its own switch; see [Message content](/concepts/otlp-receiver#message-content).
 
+## What is stored with capture off
+
+Every request leaves a [usage event](/concepts/usage) with its ids, numbers and timing, whether or not its bodies are captured. With it Relay stores what the caller says about the session in [`session_config`](/reference/inference-api#sessions): its id and parent, `last_message_id`, `seq`, the title and the metadata. The caller's [request tags](/concepts/usage#request-tags) are stored too. So nothing sensitive belongs in any of them: turning capture off does not keep them out, and everyone who can see a part of a session can read its title and metadata.
+
+Relay stores no message text, tool arguments or tool output outside a captured body. A provider can still quote them in an error: when a request failed on every key, the event's `error_message` holds up to 512 bytes of the provider's last error answer.
+
+The title and metadata of a session can be [erased](#erasing-captured-bodies); the ids, `seq` and the tags stay with the usage event.
+
 ## Backends
 
 ### File
@@ -144,6 +152,7 @@ Bodies:
 
 Session titles and metadata:
 
+- The call does not name a session: to clear one, erase the principal that used it.
 - A session is cleared when at least one of its stored usage events matches the selection, also when others took part in it. Its numbers, ids and parent stay.
 - A request that started before the erase cannot set a title again, even when it is recorded later; one that starts afterwards can.
 - Sessions whose first events are not yet delivered to the usage backend are not reached; repeat the call after the traffic has stopped.

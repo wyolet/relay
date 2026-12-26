@@ -199,6 +199,38 @@ ic, err := catalogsource.Latest().Catalog(ctx)
 c, err := client.ForFrom(ic, "gpt-4o", os.Getenv("OPENAI_API_KEY"))
 ```
 
+## Sessions
+
+`SessionConfig` names the [session](/reference/inference-api#sessions) a request belongs to, so Relay can tell what a conversation cost and return its turns. Make the id once per session with `client.NewSessionID`, store it with the conversation, and send it with every request:
+
+```go
+sessionID := client.NewSessionID() // once per session; store it with the conversation
+
+req := &v1.Request{
+	Model: v1.ModelRefs{"claude-sonnet-4-6"},
+	Input: []v1.Item{&v1.Message{Role: v1.RoleUser, Content: []v1.Part{&v1.TextPart{Text: "Hello"}}}},
+	SessionConfig: &v1.SessionConfig{
+		ID:    sessionID,
+		Title: new("Greetings"), // nil leaves the stored title as it is
+	},
+}
+resp, err := c.Generate(ctx, req)
+if err != nil {
+	log.Fatal(err)
+}
+
+req.Input = append(req.Input, resp.Output...)
+req.Input = append(req.Input, &v1.Message{Role: v1.RoleUser, Content: []v1.Part{&v1.TextPart{Text: "And in French?"}}})
+req.SessionConfig = &v1.SessionConfig{ID: sessionID, LastMessageID: resp.ID}
+resp, err = c.Generate(ctx, req)
+```
+
+- The client never sets an id by itself: a request without `SessionConfig` is in no session. An id used before continues the old session.
+- The same id in another account is another session. A relay key and an inference token of one user can run in different accounts, so a program that moves from one to the other gets two sessions.
+- Send `LastMessageID`. Without it, Relay looks for the turn a request continues from among the 20 turns before it, and returns the whole history again when it lies further back.
+- `SessionConfig` is stored with payload logging off too, so put nothing sensitive in it. See [What is stored with capture off](/concepts/payload-logging#what-is-stored-with-capture-off) and [how to erase it](/concepts/payload-logging#erasing-captured-bodies).
+- Nothing of it reaches the provider. In `telemetry` mode the id is reported to Relay as the conversation id, and nothing else of it is.
+
 ## Telemetry mode
 
 Each call becomes one OpenTelemetry span in the [GenAI semantic conventions](https://github.com/open-telemetry/semantic-conventions-genai), exported as OTLP/HTTP JSON with gzip. Token counts come from the SDK's own translators, the same counts Relay stores for a call routed through it, including cache reads and writes, reasoning and audio, and streams. A call made through `client.For` or `ForMode` also carries `wyolet.relay.host`, the catalog host it was resolved to, so Relay [prices it at that host](/concepts/otlp-receiver#pricing-and-provider-names).
@@ -254,9 +286,4 @@ ctx = telemetry.ContextWithConversation(ctx, sessionID)                // gen_ai
 
 Without a traceparent, each call starts a trace of its own.
 
-A request's `SessionConfig.ID` is reported as the conversation id and wins over the one in the context; nothing else of `SessionConfig` is reported, and none of it reaches the provider. `client.NewSessionID()` makes a unique id. The client never sets one by itself.
-
-```go
-session := client.NewSessionID() // once per session, reused by its requests
-req.SessionConfig = &v1.SessionConfig{ID: session}
-```
+A request's [`SessionConfig.ID`](#sessions) is reported as the conversation id and wins over the one in the context, so set the context's only for requests without one. Relay records a reported conversation id as the call's session.
