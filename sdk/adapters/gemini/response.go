@@ -55,7 +55,7 @@ func (GeminiTranslator) ParseResponse(body []byte) (*v1.Response, error) {
 					}
 					callID := p.FunctionCall.ID
 					if callID == "" {
-						callID = geminiCallID(p.FunctionCall.Name, outputIndex)
+						callID = newGeminiCallID(p.FunctionCall.Name)
 					}
 					fc := &v1.FunctionCall{
 						ID:        fmt.Sprintf("fc_%d", outputIndex),

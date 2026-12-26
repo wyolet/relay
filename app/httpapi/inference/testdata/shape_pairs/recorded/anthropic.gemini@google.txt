@@ -153,7 +153,7 @@ POST /v1beta/models/gemini-3-1-pro-preview:generateContent
 {"contents":[{"role":"user","parts":[{"text":"Weather in Oslo?"}]},{"role":"model","parts":[{"thoughtSignature":"skip_thought_signature_validator","functionCall":{"id":"toolu_oslo","name":"get_weather","args":{"city":"Oslo"}}}]},{"role":"user","parts":[{"functionResponse":{"id":"toolu_oslo","name":"get_weather","response":{"output":"4 C"}}}]}],"systemInstruction":{"parts":[{"text":"Be brief."}]},"generationConfig":{"maxOutputTokens":1024},"tools":[{"functionDeclarations":[{"name":"get_weather","description":"Current weather for a city.","parametersJsonSchema":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}}]}]}
 === request tool_call, reply tool_calls_without_ids, buffered: client response
 200; Content-Type: application/json; X-Wr-Origin: upstream
-{"content":[{"id":"get_weather__relay_call_0","input":{"city":"Lima"},"name":"get_weather","type":"tool_use"},{"id":"get_weather__relay_call_1","input":{"city":"Quito"},"name":"get_weather","type":"tool_use"}],"id":"gemini-{now}","model":"gemini-2.5-flash","role":"assistant","stop_reason":"tool_use","type":"message","usage":{"input_tokens":90,"output_tokens":20}}
+{"content":[{"id":"get_weather__relay_call_{random 1}","input":{"city":"Lima"},"name":"get_weather","type":"tool_use"},{"id":"get_weather__relay_call_{random 2}","input":{"city":"Quito"},"name":"get_weather","type":"tool_use"}],"id":"gemini-{now}","model":"gemini-2.5-flash","role":"assistant","stop_reason":"tool_use","type":"message","usage":{"input_tokens":90,"output_tokens":20}}
 === request tool_call, reply tool_calls_without_ids, streamed: upstream body
 POST /v1beta/models/gemini-3-1-pro-preview:streamGenerateContent?alt=sse
 {"contents":[{"role":"user","parts":[{"text":"Weather in Oslo?"}]},{"role":"model","parts":[{"thoughtSignature":"skip_thought_signature_validator","functionCall":{"id":"toolu_oslo","name":"get_weather","args":{"city":"Oslo"}}}]},{"role":"user","parts":[{"functionResponse":{"id":"toolu_oslo","name":"get_weather","response":{"output":"4 C"}}}]}],"systemInstruction":{"parts":[{"text":"Be brief."}]},"generationConfig":{"maxOutputTokens":1024},"tools":[{"functionDeclarations":[{"name":"get_weather","description":"Current weather for a city.","parametersJsonSchema":{"type":"object","properties":{"city":{"type":"string"}},"required":["city"]}}]}]}
@@ -166,7 +166,7 @@ event: ping
 data: {"type":"ping"}
 
 event: content_block_start
-data: {"content_block":{"id":"get_weather__relay_call_0","input":{},"name":"get_weather","type":"tool_use"},"index":0,"type":"content_block_start"}
+data: {"content_block":{"id":"get_weather__relay_call_{random 1}","input":{},"name":"get_weather","type":"tool_use"},"index":0,"type":"content_block_start"}
 
 event: content_block_delta
 data: {"delta":{"partial_json":"{\"city\":\"Lima\"}","type":"input_json_delta"},"index":0,"type":"content_block_delta"}
@@ -175,7 +175,7 @@ event: content_block_stop
 data: {"index":0,"type":"content_block_stop"}
 
 event: content_block_start
-data: {"content_block":{"id":"get_weather__relay_call_1","input":{},"name":"get_weather","type":"tool_use"},"index":1,"type":"content_block_start"}
+data: {"content_block":{"id":"get_weather__relay_call_{random 2}","input":{},"name":"get_weather","type":"tool_use"},"index":1,"type":"content_block_start"}
 
 event: content_block_delta
 data: {"delta":{"partial_json":"{\"city\":\"Quito\"}","type":"input_json_delta"},"index":1,"type":"content_block_delta"}

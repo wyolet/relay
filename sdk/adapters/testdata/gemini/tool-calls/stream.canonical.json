@@ -13,7 +13,7 @@
       "item_type": "function_call",
       "index": 0,
       "name": "get_weather",
-      "call_id": "get_weather__relay_call_0"
+      "call_id": "get_weather__relay_call_<random 1>"
     }
   },
   {
@@ -33,7 +33,7 @@
       "item": {
         "type": "function_call",
         "id": "fc_0",
-        "call_id": "get_weather__relay_call_0",
+        "call_id": "get_weather__relay_call_<random 1>",
         "name": "get_weather",
         "arguments": "{\"city\":\"Lima\"}",
         "status": "completed"
@@ -47,7 +47,7 @@
       "item_type": "function_call",
       "index": 1,
       "name": "get_weather",
-      "call_id": "get_weather__relay_call_1"
+      "call_id": "get_weather__relay_call_<random 2>"
     }
   },
   {
@@ -67,7 +67,7 @@
       "item": {
         "type": "function_call",
         "id": "fc_1",
-        "call_id": "get_weather__relay_call_1",
+        "call_id": "get_weather__relay_call_<random 2>",
         "name": "get_weather",
         "arguments": "{\"city\":\"Quito\"}",
         "status": "completed"

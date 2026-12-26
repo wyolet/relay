@@ -205,7 +205,7 @@ func TestSerializeResponse_KeepsThoughtSignatures(t *testing.T) {
 		{"type":"message","id":"msg_2","status":"completed","role":"assistant","content":[{"type":"output_text","text":"a"}],"provider_data":{"thoughtSignature":"sig-a"}},
 		{"type":"message","id":"msg_3","status":"completed","role":"assistant","content":[{"type":"output_text","text":"b"}],"provider_data":{"emptyTextPart":true,"thoughtSignature":"sig-tail"}},
 		{"type":"reasoning","id":"rs_4","status":"completed","provider_data":{"emptyTextPart":true,"thoughtSignature":"sig-alone"}},
-		{"type":"function_call","id":"fc_5","call_id":"f__relay_call_5","name":"f","arguments":"{}","status":"completed","provider_data":{"thoughtSignature":"sig-fc"}}]`)
+		{"type":"function_call","id":"fc_5","call_id":"f__relay_call_<random>","name":"f","arguments":"{}","status":"completed","provider_data":{"thoughtSignature":"sig-fc"}}]`)
 	out, err := tr.SerializeResponse(resp, nil)
 	if err != nil {
 		t.Fatal(err)

@@ -251,7 +251,7 @@ func runPair(t *testing.T, inbound *adapter.Spec, up pairUpstream, requests []pa
 				out = append(out, upstream, pairSection{
 					name: exchange + ": client response",
 					meta: responseMeta(w),
-					body: maskRunTime(w.Body.String(), start),
+					body: maskMadeUpCallIDs(maskRunTime(w.Body.String(), start)),
 				})
 			}
 		}
@@ -307,6 +307,21 @@ func maskRunTime(body string, start time.Time) string {
 			return m[1] + "{now}"
 		}
 		return field
+	})
+}
+
+// madeUpCallID is a call id relay made up because the upstream sent none; its suffix is random.
+var madeUpCallID = regexp.MustCompile(`(__relay_call_)([A-Z2-7]{8})\b`)
+
+// maskMadeUpCallIDs replaces each random suffix with its number in order of first appearance, so equal ids stay equal.
+func maskMadeUpCallIDs(body string) string {
+	numbers := map[string]int{}
+	return madeUpCallID.ReplaceAllStringFunc(body, func(id string) string {
+		m := madeUpCallID.FindStringSubmatch(id)
+		if numbers[m[2]] == 0 {
+			numbers[m[2]] = len(numbers) + 1
+		}
+		return fmt.Sprintf("%s{random %d}", m[1], numbers[m[2]])
 	})
 }
 
