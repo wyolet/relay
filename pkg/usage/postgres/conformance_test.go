@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/wyolet/relay/pkg/usage"
 	"github.com/wyolet/relay/pkg/usage/usagetest"
@@ -100,5 +101,86 @@ func TestIntegration_ConcurrentSessionWrites(t *testing.T) {
 	got, err := s.Session(t.Context(), "acct", "s-07")
 	if err != nil || got == nil || got.Requests != writers*rounds || got.Title != fmt.Sprintf("round %d", rounds-1) {
 		t.Fatalf("session = %+v, %v", got, err)
+	}
+}
+
+// While the session index cannot finish, a sink starts, a second one starts beside it, and both store and read records. A build that was cut short is made good by a later sink.
+func TestIntegration_SessionIndexBuildHoldsNothingBack(t *testing.T) {
+	dsn := os.Getenv("RELAY_TEST_PG_DSN")
+	if dsn == "" {
+		t.Skip("RELAY_TEST_PG_DSN unset; skipping live PostgreSQL index check")
+	}
+	ctx := t.Context()
+	table := fmt.Sprintf("usage_events_index_%d", time.Now().UnixNano())
+	pool, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	t.Cleanup(func() { dropTables(pool, table) })
+	open := func() *Sink {
+		t.Helper()
+		s, err := New(ctx, Config{DSN: dsn, Table: table, FlushInterval: time.Hour})
+		if err != nil {
+			t.Fatalf("New: %v", err)
+		}
+		return s
+	}
+	indexState := func() (exists, valid bool) {
+		t.Helper()
+		if err := pool.QueryRow(ctx, "SELECT count(*) > 0, COALESCE(bool_and(indisvalid), false) FROM pg_index WHERE indexrelid = to_regclass($1)", table+"_session_idx").Scan(&exists, &valid); err != nil {
+			t.Fatal(err)
+		}
+		return exists, valid
+	}
+
+	// A concurrent build waits for every older snapshot.
+	reader, err := pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = reader.Rollback(context.Background()) }()
+	if _, err := reader.Exec(ctx, "SELECT count(*) FROM pg_class"); err != nil {
+		t.Fatal(err)
+	}
+
+	first := open()
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+		if started, _ := indexState(); started {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the index build did not start")
+		}
+	}
+	second := open()
+	for i, s := range []*Sink{first, second} {
+		ev := usage.Event{RequestID: fmt.Sprint(i), Timestamp: time.Now().UTC(), Status: 200, LaneAccountID: "acct", SessionID: "s"}
+		if err := s.insertBatch([]usage.Event{ev}); err != nil {
+			t.Fatalf("insertBatch during the build: %v", err)
+		}
+		if got, err := s.Session(ctx, "acct", "s"); err != nil || got == nil || got.Requests != int64(i+1) {
+			t.Fatalf("session during the build = %+v, %v", got, err)
+		}
+	}
+	if _, valid := indexState(); valid {
+		t.Fatal("the build finished while it was held back: this test shows nothing")
+	}
+	_ = first.Close()
+	_ = second.Close()
+	if err := reader.Rollback(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	for deadline := time.Now().Add(20 * time.Second); ; {
+		if _, valid := indexState(); valid {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("no later sink completed the index")
+		}
+		s := open()
+		time.Sleep(200 * time.Millisecond)
+		_ = s.Close()
 	}
 }

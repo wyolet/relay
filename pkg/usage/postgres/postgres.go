@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"log/slog"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -176,54 +177,35 @@ var alterTableSQL = []string{
 	`ALTER TABLE %s ADD COLUMN IF NOT EXISTS request_shape text NOT NULL DEFAULT ''`,
 }
 
-const createIndexSQL = `
-CREATE INDEX IF NOT EXISTS %s_ts_idx ON %s (ts DESC);
-CREATE INDEX IF NOT EXISTS %s_model_idx ON %s (model_id, ts DESC);
-CREATE INDEX IF NOT EXISTS %s_policy_idx ON %s (policy_id, ts DESC);
-CREATE INDEX IF NOT EXISTS %s_project_idx ON %s (project_id, ts DESC);
-`
+// createIndexSQL maps an index's name suffix to its columns.
+var createIndexSQL = []struct{ suffix, columns string }{
+	{"_ts_idx", "(ts DESC)"},
+	{"_model_idx", "(model_id, ts DESC)"},
+	{"_policy_idx", "(policy_id, ts DESC)"},
+	{"_project_idx", "(project_id, ts DESC)"},
+}
 
-// ensureSchema creates the table + indexes if absent, then validates columns.
+// ensureSchema creates the tables and what they lack, then validates the columns. DDL on an existing table runs only when something is missing: even a no-op ALTER waits for a session index build another pod may be running.
 func ensureSchema(ctx context.Context, pool *pgxpool.Pool, table string) error {
-	ddl := fmt.Sprintf(createTableSQL, table)
-	if _, err := pool.Exec(ctx, ddl); err != nil {
+	if _, err := pool.Exec(ctx, fmt.Sprintf(createTableSQL, table)); err != nil {
 		return fmt.Errorf("usage/postgres: create table: %w", err)
 	}
-
-	for _, stmt := range alterTableSQL {
-		if _, err := pool.Exec(ctx, fmt.Sprintf(stmt, table)); err != nil {
-			return fmt.Errorf("usage/postgres: alter table: %w", err)
-		}
+	if _, err := pool.Exec(ctx, fmt.Sprintf(createSessionsSQL, sessionsTable(table))); err != nil {
+		return fmt.Errorf("usage/postgres: create sessions table: %w", err)
 	}
 
-	idx := fmt.Sprintf(createIndexSQL, table, table, table, table, table, table, table, table)
-	if _, err := pool.Exec(ctx, idx); err != nil {
-		return fmt.Errorf("usage/postgres: create indexes: %w", err)
-	}
-
-	rows, err := pool.Query(ctx,
-		`SELECT column_name FROM information_schema.columns WHERE table_name = $1`, table)
+	missing, err := missingColumns(ctx, pool, table)
 	if err != nil {
-		return fmt.Errorf("usage/postgres: describe %s: %w", table, err)
-	}
-	defer rows.Close()
-
-	have := map[string]bool{}
-	for rows.Next() {
-		var name string
-		if err := rows.Scan(&name); err != nil {
-			return fmt.Errorf("usage/postgres: scan column: %w", err)
-		}
-		have[name] = true
-	}
-	if err := rows.Err(); err != nil {
 		return err
 	}
-
-	var missing []string
-	for _, c := range expectedColumns {
-		if !have[c] {
-			missing = append(missing, c)
+	if len(missing) > 0 {
+		for _, stmt := range alterTableSQL {
+			if _, err := pool.Exec(ctx, fmt.Sprintf(stmt, table)); err != nil {
+				return fmt.Errorf("usage/postgres: alter table: %w", err)
+			}
+		}
+		if missing, err = missingColumns(ctx, pool, table); err != nil {
+			return err
 		}
 	}
 	if len(missing) > 0 {
@@ -231,7 +213,40 @@ func ensureSchema(ctx context.Context, pool *pgxpool.Pool, table string) error {
 			"usage/postgres: table %q exists with an incompatible schema (missing columns: %s) — drop or rename it so relay can create the current schema",
 			table, strings.Join(missing, ", "))
 	}
+
+	for _, idx := range createIndexSQL {
+		var exists bool
+		if err := pool.QueryRow(ctx, "SELECT to_regclass($1) IS NOT NULL", table+idx.suffix).Scan(&exists); err != nil {
+			return fmt.Errorf("usage/postgres: describe index: %w", err)
+		}
+		if exists {
+			continue
+		}
+		if _, err := pool.Exec(ctx, fmt.Sprintf("CREATE INDEX IF NOT EXISTS %s ON %s %s", table+idx.suffix, table, idx.columns)); err != nil {
+			return fmt.Errorf("usage/postgres: create index: %w", err)
+		}
+	}
 	return nil
+}
+
+// missingColumns returns the expectedColumns table does not have.
+func missingColumns(ctx context.Context, pool *pgxpool.Pool, table string) ([]string, error) {
+	rows, err := pool.Query(ctx,
+		`SELECT attname::text FROM pg_attribute WHERE attrelid = to_regclass($1) AND attnum > 0 AND NOT attisdropped`, table)
+	if err != nil {
+		return nil, fmt.Errorf("usage/postgres: describe %s: %w", table, err)
+	}
+	have, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, fmt.Errorf("usage/postgres: describe %s: %w", table, err)
+	}
+	var missing []string
+	for _, c := range expectedColumns {
+		if !slices.Contains(have, c) {
+			missing = append(missing, c)
+		}
+	}
+	return missing, nil
 }
 
 // Sink is the PostgreSQL-backed implementation of usage.Sink, usage.Reader,
@@ -246,6 +261,9 @@ type Sink struct {
 	buf    []usage.Event
 	stopCh chan struct{}
 	doneCh chan struct{}
+
+	stopIndexing context.CancelFunc
+	indexingDone chan struct{}
 }
 
 // New opens a pgxpool connection, validates the table name, ensures the
@@ -280,10 +298,6 @@ func New(ctx context.Context, cfg Config) (*Sink, error) {
 		pool.Close()
 		return nil, err
 	}
-	if err := ensureSessionSchema(pingCtx, pool, cfg.Table); err != nil {
-		pool.Close()
-		return nil, err
-	}
 
 	s := &Sink{
 		pool:   pool,
@@ -292,8 +306,13 @@ func New(ctx context.Context, cfg Config) (*Sink, error) {
 		buf:    make([]usage.Event, 0, cfg.BatchSize),
 		stopCh: make(chan struct{}),
 		doneCh: make(chan struct{}),
+
+		indexingDone: make(chan struct{}),
 	}
 
+	indexCtx, stopIndexing := context.WithCancel(context.Background())
+	s.stopIndexing = stopIndexing
+	go s.keepIndexing(indexCtx)
 	go s.flushLoop()
 	return s, nil
 }
@@ -325,6 +344,8 @@ func (s *Sink) Write(ev usage.Event) error {
 func (s *Sink) Close() error {
 	close(s.stopCh)
 	<-s.doneCh
+	s.stopIndexing()
+	<-s.indexingDone
 	pool := s.pool
 	pool.Close()
 	return nil

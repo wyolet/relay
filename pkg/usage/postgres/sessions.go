@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/wyolet/relay/pkg/usage"
 	"github.com/wyolet/relay/pkg/usage/internal/querysql"
 )
@@ -18,7 +17,7 @@ func sessionsTable(eventsTable string) string { return eventsTable + "_sessions"
 
 // createSessionsSQL holds one usage.SessionEntry per session. A field's _at is the start of the request that sent it in Unix nanoseconds, finer than timestamptz, and 0 when none did. Text compares bytewise, as usage.SessionEntries does.
 const createSessionsSQL = `
-CREATE TABLE IF NOT EXISTS %[2]s (
+CREATE TABLE IF NOT EXISTS %s (
     lane_account_id  text COLLATE "C"  NOT NULL,
     session_id       text COLLATE "C"  NOT NULL,
     last_seen        timestamptz       NOT NULL,
@@ -32,15 +31,64 @@ CREATE TABLE IF NOT EXISTS %[2]s (
     parent_at        bigint            NOT NULL DEFAULT 0,
     parent_request   text COLLATE "C"  NOT NULL DEFAULT '',
     PRIMARY KEY (lane_account_id, session_id)
-);
-CREATE INDEX IF NOT EXISTS %[1]s_session_idx ON %[1]s (lane_account_id, session_id, ts) WHERE session_id <> '';
-`
+)`
 
-func ensureSessionSchema(ctx context.Context, pool *pgxpool.Pool, table string) error {
-	if _, err := pool.Exec(ctx, fmt.Sprintf(createSessionsSQL, table, sessionsTable(table))); err != nil {
-		return fmt.Errorf("usage/postgres: create sessions table: %w", err)
+const indexRetryInterval = 10 * time.Minute
+
+// keepIndexing builds the index a session is read by, trying again until it stands. It runs in the background because the build scans the whole table: on a large one it outlasts any startup timeout, and records must be written meanwhile.
+func (s *Sink) keepIndexing(ctx context.Context) {
+	defer close(s.indexingDone)
+	ticker := time.NewTicker(indexRetryInterval)
+	defer ticker.Stop()
+	for {
+		done, err := s.buildSessionIndex(ctx)
+		if done || ctx.Err() != nil {
+			return
+		}
+		if err != nil {
+			s.log.Warn("usage/postgres: build session index", "err", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
 	}
-	return nil
+}
+
+// buildSessionIndex reports whether the index stands. It builds without blocking writes, and leaves the build to the pod that holds the lock. Under the lock an invalid index is what an interrupted build left.
+func (s *Sink) buildSessionIndex(ctx context.Context) (bool, error) {
+	conn, err := s.pool.Acquire(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer conn.Release()
+
+	index := s.cfg.Table + "_session_idx"
+	var locked bool
+	if err := conn.QueryRow(ctx, "SELECT pg_try_advisory_lock(hashtextextended($1, 0))", index).Scan(&locked); err != nil || !locked {
+		return false, err
+	}
+	// The context ends only when the sink closes, and closing its pool releases the lock too.
+	defer func() { _, _ = conn.Exec(ctx, "SELECT pg_advisory_unlock(hashtextextended($1, 0))", index) }()
+
+	var exists, valid bool
+	if err := conn.QueryRow(ctx,
+		"SELECT count(*) > 0, COALESCE(bool_and(indisvalid), false) FROM pg_index WHERE indexrelid = to_regclass($1)", index,
+	).Scan(&exists, &valid); err != nil {
+		return false, err
+	}
+	if valid {
+		return true, nil
+	}
+	if exists {
+		if _, err := conn.Exec(ctx, "DROP INDEX CONCURRENTLY IF EXISTS "+index); err != nil {
+			return false, err
+		}
+	}
+	_, err = conn.Exec(ctx, fmt.Sprintf(
+		"CREATE INDEX CONCURRENTLY %s ON %s (lane_account_id, session_id, ts) WHERE session_id <> ''", index, s.cfg.Table))
+	return err == nil, err
 }
 
 const upsertSessionsSQL = `
@@ -111,7 +159,7 @@ WHERE s.lane_account_id = e.lane_account_id AND s.session_id = e.session_id`, se
 	return nil
 }
 
-// The literal session_id <> ” lets the planner use the partial index whatever the parameters are.
+// The last condition repeats the partial index's own, so the planner can use the index whatever the parameters are.
 const sessionWhere = ` WHERE lane_account_id = $1 AND session_id = $2 AND session_id <> ''`
 
 var sessionNumbersSQL = strings.ReplaceAll(`
