@@ -74,7 +74,7 @@ func TestChatCompletions_ByBaseURL(t *testing.T) {
 	}
 }
 
-// A catalog name the table lists wins over the base URL; an unlisted one falls back to it.
+// The catalog name of a known upstream wins over the base URL; any other falls back to it.
 func TestChatCompletions_HostNameBeforeBaseURL(t *testing.T) {
 	if got := ChatCompletions("deepseek", "https://proxy.example", "m"); got != deepseek {
 		t.Errorf("listed name at another URL: rules = %+v, want %+v", got, deepseek)
@@ -117,7 +117,7 @@ func TestChatCompletions_NoAllocs(t *testing.T) {
 	}
 }
 
-// The Messages row is picked by upstream model: the models Anthropic lists take a system message in place, every other Claude model, dated or not, and every other Anthropic-shape upstream get none.
+// The Messages rules are looked up by upstream model: the models Anthropic lists take a system message in place, every other Claude model, dated or not, and every other Anthropic-shape upstream get none.
 func TestMessages_ByModel(t *testing.T) {
 	inPlace := v1.WireRules{SystemInPlace: true}
 	for _, tc := range []struct {
@@ -156,7 +156,7 @@ func TestMessages_ByModel(t *testing.T) {
 	}
 }
 
-// The Messages table is separate from the Chat Completions one: a host listed in one reads the other shape as defined.
+// The two shapes do not share rules: a host with rules for one reads the other as defined.
 func TestMessages_ShapesDoNotMix(t *testing.T) {
 	if got := Messages("deepseek", "https://api.deepseek.com", "m"); got != (v1.WireRules{}) {
 		t.Errorf("deepseek on Messages: rules = %+v, want none", got)
