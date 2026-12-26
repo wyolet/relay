@@ -78,6 +78,7 @@ type ResponsesCustomToolCall struct {
 	Name   string          `json:"name"`
 	Input  string          `json:"input"`
 	Status ResponsesStatus `json:"status,omitempty"`
+	Async  bool            `json:"async,omitempty"` // the call may run in the background
 }
 
 func (*ResponsesCustomToolCall) isResponsesItem() {}
@@ -94,6 +95,7 @@ func (c *ResponsesCustomToolCall) MarshalJSON() ([]byte, error) {
 		Name   string            `json:"name"`
 		Input  string            `json:"input"`
 		Status ResponsesStatus   `json:"status,omitempty"`
+		Async  bool              `json:"async,omitempty"`
 	}
 	return json.Marshal(wire{
 		Type:   ResponsesItemTypeCustomToolCall,
@@ -102,6 +104,7 @@ func (c *ResponsesCustomToolCall) MarshalJSON() ([]byte, error) {
 		Name:   c.Name,
 		Input:  c.Input,
 		Status: c.Status,
+		Async:  c.Async,
 	})
 }
 

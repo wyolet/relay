@@ -44,6 +44,8 @@ type WireRules struct {
 	UserTurnRequired bool
 	// SystemInPlace sends every system or developer message past the start of the conversation as the shape's own system message where it stands, for an upstream model that takes one in a shape whose definition has none: Anthropic Messages without it sends the message as a user turn in the WrapSystemMarker form. The form depends only on the upstream model, so it never changes for a message already sent; a position the upstream refuses is its error to return. Chat Completions keeps such a message in place without it. Contradicts SystemAsUser.
 	SystemInPlace bool
+	// AsyncToolsNative writes tool calls and their outputs in the vendor's own form for calls that run in the background. A shape without one refuses it. Unlike the other rules it can follow from the request (TranslationConfig.AsyncTools) and not only from the upstream.
+	AsyncToolsNative bool
 }
 
 // WireRulesSerializer is an optional companion to Translator for shapes whose request rendering depends on WireRules. A rule the shape cannot apply is an error, never ignored. SerializeRequestWithRules with zero rules equals SerializeRequest.

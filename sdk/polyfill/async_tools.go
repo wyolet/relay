@@ -6,13 +6,14 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/wyolet/relay/sdk/internal/calltext"
 	v1 "github.com/wyolet/relay/sdk/v1"
 )
 
 const (
 	// AsyncToolsText is the form AsyncToolsFallback writes.
 	AsyncToolsText Version = Version(v1.AsyncToolsFallback)
-	// AsyncToolsNative is the vendor's own form. No shape has one yet, so it is sent as AsyncToolsText.
+	// AsyncToolsNative is the vendor's own form, written by its adapter (v1.WireRules.AsyncToolsNative) for the models that have one, see AsyncToolsForm.
 	AsyncToolsNative Version = Version(v1.AsyncToolsNative)
 )
 
@@ -52,6 +53,16 @@ var (
 //
 // Each text depends only on the items up to its own, so it stays the same in every later request. Outputs before the first one with a status are left alone, where they are and as they are. req is never modified, and is returned itself when no output has a status.
 func AsyncToolsFallback(req *v1.Request) *v1.Request {
+	return orderHarnessTurns(req, outputItem)
+}
+
+// DirectOutputsFirst returns req with the first outputs of calls at the start of the harness turn they came in, where AsyncToolsFallback puts them, and nothing else changed. It is for a form whose late outputs are tool results too.
+func DirectOutputsFirst(req *v1.Request) *v1.Request {
+	return orderHarnessTurns(req, func(out *v1.FunctionCallOutput, _ *toolCall, _ bool, _ *toolCalls) v1.Item { return out })
+}
+
+// orderHarnessTurns puts the outputs of req, each as write returns it, in the order AsyncToolsFallback describes.
+func orderHarnessTurns(req *v1.Request, write func(out *v1.FunctionCallOutput, call *toolCall, late bool, calls *toolCalls) v1.Item) *v1.Request {
 	from := slices.IndexFunc(req.Input, func(it v1.Item) bool {
 		out, ok := it.(*v1.FunctionCallOutput)
 		return ok && out.Status != ""
@@ -78,9 +89,9 @@ func AsyncToolsFallback(req *v1.Request) *v1.Request {
 		case i < from:
 			turn.add(out)
 		case direct:
-			turn.addDirect(outputItem(out, call, late, &calls))
+			turn.addDirect(write(out, call, late, &calls))
 		default:
-			turn.add(outputItem(out, call, late, &calls))
+			turn.add(write(out, call, late, &calls))
 		}
 	}
 	changed := *req
@@ -197,7 +208,7 @@ func (c *toolCalls) running() []string {
 }
 
 func outputItem(out *v1.FunctionCallOutput, call *toolCall, late bool, calls *toolCalls) v1.Item {
-	printed, media := splitOutput(out)
+	printed, media := calltext.Split(out)
 	text := quoteImitation(printed)
 	switch {
 	case !late && !call.running:
@@ -206,12 +217,12 @@ func outputItem(out *v1.FunctionCallOutput, call *toolCall, late bool, calls *to
 			return out
 		}
 		quoted := *out
-		setOutput(&quoted, text, media)
+		calltext.Set(&quoted, text, media)
 		return &quoted
 	case !late:
 		// canonical: RunningSeconds and SilentSeconds of a call's first output dropped — the note only says that the call runs; how long follows with the progress.
 		result := &v1.FunctionCallOutput{CallID: out.CallID, CacheConfig: out.CacheConfig}
-		setOutput(result, startedText(call, text), media)
+		calltext.Set(result, startedText(call, text), media)
 		return result
 	}
 	if text == "" && len(media) > 0 && !call.running {
@@ -223,15 +234,7 @@ func outputItem(out *v1.FunctionCallOutput, call *toolCall, late bool, calls *to
 	} else {
 		message = finalText(call, out, text, calls.running())
 	}
-	return &v1.Message{Role: v1.RoleUser, Content: withText(message, media), CacheConfig: out.CacheConfig}
-}
-
-// setOutput replaces out's output with text and media. With media the text stands in both forms, because some shapes' results take a string only.
-func setOutput(out *v1.FunctionCallOutput, text string, media []v1.Part) {
-	out.Output, out.Content = text, nil
-	if len(media) > 0 {
-		out.Content = withText(text, media)
-	}
+	return &v1.Message{Role: v1.RoleUser, Content: calltext.WithText(message, media), CacheConfig: out.CacheConfig}
 }
 
 func startedText(call *toolCall, output string) string {
@@ -243,7 +246,7 @@ func progressText(call *toolCall, out *v1.FunctionCallOutput, output string) str
 	var b strings.Builder
 	fmt.Fprintf(&b, "<call_time id=\"%s\">\n%s%s ", call.id, fromTools, call.label)
 	if out.RunningSeconds != nil {
-		b.WriteString("has been running for " + duration(*out.RunningSeconds) + " and has not finished. ")
+		b.WriteString("has been running for " + calltext.Seconds(*out.RunningSeconds) + " and has not finished. ")
 	} else {
 		b.WriteString("is still running and has not finished. ")
 	}
@@ -251,9 +254,9 @@ func progressText(call *toolCall, out *v1.FunctionCallOutput, output string) str
 	case silent == nil:
 		b.WriteString("Leave it running, say so in one short line and end your turn.")
 	case *silent < silentLimit:
-		b.WriteString("It printed something " + duration(*silent) + " ago, so it is still active. Leave it running, say so in one short line and end your turn.")
+		b.WriteString("It printed something " + calltext.Seconds(*silent) + " ago, so it is still active. Leave it running, say so in one short line and end your turn.")
 	default:
-		b.WriteString("It has printed nothing for the last " + duration(*silent) + ". If that fits how long this call should take, leave it running, say so in one short line and end your turn. If it looks stuck and you have a tool that stops a call, stop " + call.id + ".")
+		b.WriteString("It has printed nothing for the last " + calltext.Seconds(*silent) + ". If that fits how long this call should take, leave it running, say so in one short line and end your turn. If it looks stuck and you have a tool that stops a call, stop " + call.id + ".")
 	}
 	b.WriteString(outputSoFar(output) + "\n</call_time>")
 	return b.String()
@@ -268,7 +271,7 @@ func finalText(call *toolCall, out *v1.FunctionCallOutput, output string, runnin
 		ended, use = "was stopped", ". Run it again only if its output is still needed. What it printed before it was stopped:"
 	}
 	if out.RunningSeconds != nil {
-		ended += " after " + duration(*out.RunningSeconds)
+		ended += " after " + calltext.Seconds(*out.RunningSeconds)
 	}
 	if output == "" {
 		output = "(no output)"
@@ -309,49 +312,4 @@ func describeCall(call *v1.FunctionCall) string {
 		n++
 	}
 	return call.CallID + " (" + strings.TrimSpace(call.Name+" "+arguments) + ")"
-}
-
-// splitOutput returns out's text and its other parts.
-func splitOutput(out *v1.FunctionCallOutput) (text string, media []v1.Part) {
-	var b strings.Builder
-	for _, p := range out.Content {
-		switch p := p.(type) {
-		case *v1.TextPart:
-			b.WriteString(p.Text)
-		case *v1.OutputTextPart:
-			b.WriteString(p.Text)
-		default:
-			media = append(media, p)
-		}
-	}
-	if out.Output != "" {
-		return out.Output, media
-	}
-	return b.String(), media
-}
-
-func withText(text string, media []v1.Part) []v1.Part {
-	return append([]v1.Part{&v1.TextPart{Text: text}}, media...)
-}
-
-// duration writes seconds in whole units, leaving out those that are zero.
-func duration(seconds int) string {
-	var parts []string
-	for _, unit := range []struct {
-		name    string
-		seconds int
-	}{{"hour", 3600}, {"minute", 60}, {"second", 1}} {
-		n := seconds / unit.seconds
-		seconds %= unit.seconds
-		switch {
-		case n == 1:
-			parts = append(parts, "1 "+unit.name)
-		case n > 1:
-			parts = append(parts, fmt.Sprintf("%d %ss", n, unit.name))
-		}
-	}
-	if len(parts) == 0 {
-		return "0 seconds"
-	}
-	return strings.Join(parts, " ")
 }

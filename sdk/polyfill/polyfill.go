@@ -125,7 +125,7 @@ func ambiguous(a, b modelref.Ref) bool {
 //
 // An entry matches by the catalog's names (provider, model, host) or by the upstream model name in slug form, which has no provider: then the provider of an entry naming a model is ignored and an entry naming only a provider does not match. At equal rank the catalog's names win over the upstream name, the host's own name over the one its address stands for (ListedHost), and an earlier provider over a later one.
 func (p *Polyfill) Version(shape Shape, t Target) Version {
-	if !slices.Contains(p.shapes, shape) {
+	if len(p.entries) == 0 || !slices.Contains(p.shapes, shape) {
 		return p.def
 	}
 	var modelBuf, upstreamBuf [slug.MaxLen]byte

@@ -31,6 +31,7 @@ func responsesItemToCanonical(item ResponsesItem) (v1.Item, error) {
 		}, nil
 
 	case *ResponsesFunctionCall:
+		// canonical: async dropped, here and on a custom_tool_call — any canonical call can run in the background, and whoever runs it says so with the status of its outputs.
 		return &v1.FunctionCall{
 			ID:        v.ID,
 			CallID:    v.CallID,
@@ -207,7 +208,7 @@ func responsesItemFromCanonical(item v1.Item, custom *responsesCustomLowering) R
 		}
 
 	case *v1.FunctionCallOutput:
-		// canonical: FunctionCallOutput.Status/RunningSeconds/SilentSeconds dropped — a Responses function_call_output has no field for them; v1.FailureAsText writes StatusFailed out as text, polyfill.AsyncToolsFallback the others.
+		// canonical: FunctionCallOutput.Status/RunningSeconds/SilentSeconds dropped — a Responses function_call_output has no field for them; v1.FailureAsText writes StatusFailed out as text, polyfill.AsyncToolsFallback or responsesOutputWithState the others.
 		// canonical: ItemCacheConfig.Anchor dropped — OpenAI caches prefixes automatically; a per-item breakpoint has no wire form.
 		v = v1.FailureAsText(v)
 		// A tool result carries neither name nor provider data, so its call id — recorded when the matching call was emitted just above — is the only thing that pairs it with a custom tool.
