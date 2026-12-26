@@ -170,9 +170,23 @@ A red full run on `dev` also starts `.github/workflows/fix-dev.yml`, once per fa
 
 It never merges. A failure on a commit that came from a `dev-fix` PR is not retried; the guard opens a `needs-decision` issue for a human instead. A run is skipped when `fix/dev-<sha>`, an open `dev-fix` PR or an open `needs-decision` issue already names the commit. Its tokens have contents, pull-request and issue write and at most `actions` read: no `actions` write and no `workflows` permission, so it can neither start runs nor change `.github/workflows/`.
 
-Claude Code runs as a plain `claude -p --bare` at a pinned version (`CLAUDE_CODE_VERSION` in the workflow): only the Bash, Read and Edit tools, no MCP servers, hooks or plugins, no settings or `CLAUDE.md` picked up from the checked-out branch, and one model for every call. Bash is unrestricted, since the job runs on a throwaway GitHub-hosted runner and the token's scope is the boundary; the few denies (merging, starting workflows, force pushes, edits under `.github/` and `.claude/`) encode policy. Limits: 30 minutes, 80 turns, $5 per run, 16000 output tokens per request. With `CI_POOL=cluster` the fix job runs on the `relay-ci-integration` pool: Postgres, Valkey and ClickHouse come from the pod's sidecars, Node and `gh` are installed by the job, and the CI egress proxy allows the relay host in `DEV_FIXER_BASE_URL`.
+Claude Code runs as a plain `claude -p` at a pinned version (`CLAUDE_CODE_VERSION` in the workflow), started by `scripts/fixer-claude.sh`: only the Bash, Read and Edit tools, no MCP servers, hooks or plugins, no settings or `CLAUDE.md` picked up from the checked-out branch, and one model for every call. Bash is unrestricted, since the job runs on a throwaway GitHub-hosted runner and the token's scope is the boundary; the few denies (merging, starting workflows, force pushes, edits under `.github/` and `.claude/`) encode policy. Limits: 30 minutes, 80 turns, $5 per run, 16000 output tokens per request. With `CI_POOL=cluster` the fix job runs on the `relay-ci-integration` pool: Postgres, Valkey and ClickHouse come from the pod's sidecars, Node and `gh` are installed by the job, and the CI egress proxy allows the relay host in `DEV_FIXER_BASE_URL`.
 
-Configuration: the `DEV_FIXER_RELAY_KEY` secret (a relay key dedicated to the fixer, on a policy with a tight token rate limit), the `DEV_FIXER_BASE_URL` variable (relay's Anthropic-shape base URL), and optionally `DEV_FIXER_MODEL` and `DEV_FIXER_MAX_OUTPUT_TOKENS`. Without the key, the run reports that and stops. Every outcome goes to the run summary, and to Telegram when `RELEASE_TELEGRAM_TOKEN` (secret) and `RELEASE_TELEGRAM_CHAT` (variable) are set at repository level.
+When Claude ends with an error or without a result, the `Claude` step fails and shows the reason in the log and the run summary, with keys and tokens removed. The outcome then says that the fixer itself failed, and why. Every outcome goes to the run summary, and to Telegram when it is configured.
+
+Configuration, set by the repository's owner:
+
+| Name | Kind | Holds |
+|---|---|---|
+| `DEV_FIXER_BASE_URL` | variable | relay's Anthropic-shape base URL |
+| `DEV_FIXER_RELAY_KEY` | secret | a relay key dedicated to the fixer, on a policy with a tight token rate limit |
+| `CLAUDE_CODE_OAUTH_TOKEN` | secret, optional | the Claude Code token the [review jobs](#reviews-and-the-gate) use too |
+| `DEV_FIXER_MODEL` | variable, optional | the model, `claude-sonnet-5-5` by default |
+| `DEV_FIXER_MAX_OUTPUT_TOKENS` | variable, optional | the output tokens per request, 16000 by default |
+| `RELAY_CI_APP_ID`, `RELAY_CI_APP_KEY` | variable, secret, optional | the [CI app](#ci-app) that opens the pull request |
+| `RELEASE_TELEGRAM_TOKEN`, `RELEASE_TELEGRAM_CHAT` | secret, variable, optional | where the outcome is sent, set at repository level |
+
+Without the token, Claude Code signs in to relay with the key, in `--bare` mode. With it, Claude Code signs in with the token, relay passes the token on, and the key, still required, only names the caller. Bare mode never reads the token, so that run uses `--safe-mode`, with the same limits. A run without `DEV_FIXER_RELAY_KEY` or `DEV_FIXER_BASE_URL` reports which one is missing and stops.
 
 `full.yml` dispatches it on `dev` (`--ref dev`), so it runs in dev's context. A workflow file that isn't on `main` can't be dispatched by name; to try a change on another branch, register it there once (a push run whose jobs skip), then dispatch by id: `gh api -X POST repos/{owner}/{repo}/actions/workflows/<id>/dispatches -f ref=<branch> -f 'inputs[sha]=…' -f 'inputs[run_id]=…' -f 'inputs[base]=<branch>'`.
 
