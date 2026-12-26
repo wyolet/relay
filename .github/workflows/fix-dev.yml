@@ -49,6 +49,7 @@ env:
   # A pull request opened with the CI app's token starts its own CI; one opened
   # with the workflow token starts none.
   HAS_APP: ${{ vars.RELAY_CI_APP_ID != '' && secrets.RELAY_CI_APP_KEY != '' }}
+  HAS_NOTIFICATION: ${{ secrets.RELEASE_TELEGRAM_TOKEN != '' && vars.RELEASE_TELEGRAM_CHAT != '' }}
 
 jobs:
   guard:
@@ -161,16 +162,17 @@ jobs:
       RELAY_TEST_CH_DSN: clickhouse://relay:relay@127.0.0.1:9000/default
       SHORT: ${{ needs.guard.outputs.short }}
     outputs:
-      reason: ${{ steps.claude.outputs.reason }}
+      failed: ${{ steps.claude.outputs.failed }}
+      notified: ${{ steps.notify.outputs.notified }}
     steps:
-      # The failing commit may not have the script, or have another version of it.
+      # The failing commit may not have the scripts, or have other versions of them.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           sparse-checkout: scripts
           path: .fixer
           persist-credentials: false
 
-      - run: mv .fixer/scripts/fixer-claude.sh "$RUNNER_TEMP/"
+      - run: mv .fixer/scripts/fixer-claude.sh .fixer/scripts/fixer-notify.sh "$RUNNER_TEMP/"
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -278,6 +280,7 @@ jobs:
           GOOD_SHA: ${{ inputs.good }}
           LOG: ${{ runner.temp }}/failed.log
           OUT: ${{ runner.temp }}/claude.jsonl
+          REASON_FILE: ${{ runner.temp }}/fixer-reason
         run: |
           cat > "$RUNNER_TEMP/prompt.md" <<EOF
           The full CI run on \`$TARGET\` failed at commit $SHA. The last commit whose full run passed is \`$GOOD_SHA\` (empty means unknown: bisect from the commit before the failing one backwards, at most 20 commits). The failing jobs' logs are in $LOG.
@@ -300,7 +303,10 @@ jobs:
         if: always() && steps.claude.outcome != 'skipped'
         env:
           OUT: ${{ runner.temp }}/claude.jsonl
+          OUTCOME: ${{ steps.claude.outcome }}
+          FAILED: ${{ steps.claude.outputs.failed }}
         run: |
+          [ "$OUTCOME" = success ] || { echo "${FAILED:-the Claude step did not finish}"; exit 0; }
           [ -s "$OUT" ] || { echo "no output from claude"; exit 0; }
           jq -c 'select(.type == "system" and .subtype == "init") | {claude_code_version, model, tools, mcp_servers}' "$OUT"
           jq -s -r '[.[] | select(.type == "assistant") | .message.content[]? | select(.type == "text") | .text] | last // "no text"' "$OUT" | head -c 2000; echo
@@ -309,6 +315,17 @@ jobs:
           jq -c 'select(.type == "result") | .permission_denials[]? | {tool_name, tool_input}' "$OUT" | head -20 | cut -c1-300
           echo "failed tool results:"
           jq -c 'select(.type == "user") | .message.content[]? | select(.type == "tool_result" and .is_error == true) | .content' "$OUT" | head -10 | cut -c1-300
+
+      - name: Notify why Claude could not run
+        id: notify
+        if: always() && steps.claude.outputs.failed != '' && env.HAS_NOTIFICATION == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REASON_FILE: ${{ runner.temp }}/fixer-reason
+          TELEGRAM_TOKEN: ${{ secrets.RELEASE_TELEGRAM_TOKEN }}
+          TELEGRAM_CHAT: ${{ vars.RELEASE_TELEGRAM_CHAT }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: '"$RUNNER_TEMP/fixer-notify.sh"'
 
   # Without the CI app, the PR is opened with the workflow token and starts no
   # CI. The full tier dispatched on its branch tests the fix; ci-dev.yml puts
@@ -343,32 +360,20 @@ jobs:
       pull-requests: read
       issues: read
     steps:
-      - env:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: scripts
+          persist-credentials: false
+
+      - name: Notify
+        env:
           GH_TOKEN: ${{ github.token }}
           GUARD_OUTCOME: ${{ needs.guard.outputs.outcome }}
           SHORT: ${{ needs.guard.outputs.short }}
           FIX_RESULT: ${{ needs.fix.result }}
-          REASON: ${{ needs.fix.outputs.reason }}
+          FAILED: ${{ needs.fix.outputs.failed }}
+          NOTIFIED: ${{ needs.fix.outputs.notified }}
           TELEGRAM_TOKEN: ${{ secrets.RELEASE_TELEGRAM_TOKEN }}
           TELEGRAM_CHAT: ${{ vars.RELEASE_TELEGRAM_CHAT }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: |
-          R="$GITHUB_REPOSITORY"
-          if [ -n "$GUARD_OUTCOME" ]; then
-            outcome=$GUARD_OUTCOME
-          elif pr=$(gh pr list --repo "$R" --state open --head "fix/dev-$SHORT" --json url --jq '.[0].url // empty') && [ -n "$pr" ]; then
-            outcome="fix PR opened: $pr"
-          elif issue=$(gh issue list --repo "$R" --state open --label needs-decision --search "$SHORT in:title" --json url --jq '.[0].url // empty') && [ -n "$issue" ]; then
-            outcome="needs-decision issue opened: $issue"
-          else
-            outcome="no PR or issue"
-          fi
-          if [ -z "$GUARD_OUTCOME" ] && [ "$FIX_RESULT" != success ]; then
-            outcome+="; the fixer itself failed: ${REASON:-see the run}"
-          fi
-          echo "$outcome" | tee -a "$GITHUB_STEP_SUMMARY"
-          [ -n "$TELEGRAM_TOKEN" ] && [ -n "$TELEGRAM_CHAT" ] || exit 0
-          curl -fsS "https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendMessage" \
-            --data-urlencode "chat_id=${TELEGRAM_CHAT}" \
-            --data-urlencode "text=relay dev ${SHORT:-${SHA::12}} red: ${outcome}
-          ${RUN_URL}" >/dev/null
+        run: scripts/fixer-notify.sh

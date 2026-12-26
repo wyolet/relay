@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
 # Runs the Claude of fix-dev.yml on a prompt and leaves its transcript, as JSON lines without credentials,
-# in OUT. When Claude ends with an error or without a result, writes the reason to the log, the run's
-# summary and the step output `reason`, and fails.
+# in OUT. When Claude ends with an error or without a result, writes the reason to REASON_FILE only, and one
+# line without it to the log, the run's summary and the step output `failed`, and fails. HAS_NOTIFICATION=true
+# says that a notification with the reason follows.
 #
 # RELAY_API_KEY signs in to the relay at ANTHROPIC_BASE_URL. With CLAUDE_CODE_OAUTH_TOKEN Claude Code signs
 # in with that token, which the relay passes on, and the key only names the caller.
 #
-#   MODEL=<model> OUT=<file> scripts/fixer-claude.sh PROMPT.md
+#   MODEL=<model> OUT=<file> REASON_FILE=<file> scripts/fixer-claude.sh PROMPT.md
 set -euo pipefail
-: "${ANTHROPIC_BASE_URL:?}" "${RELAY_API_KEY:?}" "${MODEL:?}" "${OUT:?}" "${RUNNER_TEMP:?}" "${GITHUB_OUTPUT:?}" "${GITHUB_STEP_SUMMARY:?}"
+: "${ANTHROPIC_BASE_URL:?}" "${RELAY_API_KEY:?}" "${MODEL:?}" "${OUT:?}" "${REASON_FILE:?}" "${RUNNER_TEMP:?}" "${GITHUB_OUTPUT:?}" "${GITHUB_STEP_SUMMARY:?}"
 prompt=$(<"$1")
 limit=30m
 stdout=$RUNNER_TEMP/claude.stdout stderr=$RUNNER_TEMP/claude.stderr
@@ -71,11 +72,11 @@ case $status in
   *) reason="claude exited $status: ${text:0:600}" ;;
 esac
 
-if [ -s "$stderr" ]; then
-  echo "stderr of claude:"
-  redact "$stderr" | tail -n 50 | sed 's/^/| /'
-fi
-echo "::error title=The fixer itself failed::${reason//%/%25}"
-printf 'The fixer itself failed:\n\n    %s\n\n' "$reason" >>"$GITHUB_STEP_SUMMARY"
-echo "reason=$reason" >>"$GITHUB_OUTPUT"
+printf '%s\n' "$reason" >"$REASON_FILE"
+
+line="the fixer could not run; no notification is configured"
+[ "${HAS_NOTIFICATION:-}" != true ] || line="the fixer could not run; the reason is in the notification"
+echo "::error::$line"
+echo "$line" >>"$GITHUB_STEP_SUMMARY"
+echo "failed=$line" >>"$GITHUB_OUTPUT"
 exit 1
