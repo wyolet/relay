@@ -40,6 +40,25 @@ func TestTranslatorFor_AFailedTurnIsNotWaiting(t *testing.T) {
 	}
 }
 
+// A session's turns are linked by response id, so a reader made for the request keeps it.
+func TestTranslatorFor_KeepsTheResponseID(t *testing.T) {
+	const reply = `{"id":"msg_1","type":"message","role":"assistant","content":[{"type":"tool_use","id":"toolu_w","name":"wait","input":{}}],"stop_reason":"tool_use","usage":{"input_tokens":3,"output_tokens":2}}`
+	req := &v1.Request{Tools: &v1.ToolsConfig{Definitions: v1.Tools{&v1.FunctionTool{Name: "shell"}}}}
+	messages := shapeByName("anthropic").tr
+	for name, tr := range map[string]v1.Translator{
+		"while a call runs":  whileRunning(messages),
+		"with the wait tool": v1.TranslatorFor(messages, req, v1.WireRules{AsyncToolsNative: true}),
+	} {
+		sum, err := v1.ExtractSummary(tr, []byte(reply))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if sum.ResponseID != "msg_1" {
+			t.Errorf("%s: response id %q, want msg_1", name, sum.ResponseID)
+		}
+	}
+}
+
 // The usage of a response that does not parse is still recorded and charged.
 func TestTranslatorFor_KeepsTheUsageOfAnUnreadableResponse(t *testing.T) {
 	tr := shapeByName("openai-responses").tr

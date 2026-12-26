@@ -13,6 +13,7 @@ import (
 	"github.com/wyolet/relay/app/payloadlog"
 	"github.com/wyolet/relay/app/usagelog"
 	"github.com/wyolet/relay/pkg/adapters"
+	"github.com/wyolet/relay/sdk/polyfill"
 	v1 "github.com/wyolet/relay/sdk/v1"
 )
 
@@ -42,7 +43,7 @@ type capturedReply struct {
 
 func readCapturedTurn(specs *adapter.Registry, digests messageDigests, ev usagelog.Event, stored payloadlog.BatchResult) *capturedTurn {
 	c := &capturedTurn{event: ev, record: stored.Record, spec: specs.Spec(adapters.Name(ev.RequestShape))}
-	c.reply = sync.OnceValue(func() capturedReply { return replyOf(specs, ev, stored.Record.ResponseBody) })
+	c.reply = sync.OnceValue(func() capturedReply { return replyOf(specs, ev, stored.Record) })
 	switch {
 	case stored.Err != nil:
 		c.content = contentUnreadable
@@ -67,14 +68,44 @@ func readCapturedTurn(specs *adapter.Registry, digests messageDigests, ev usagel
 	return c
 }
 
-func replyOf(specs *adapter.Registry, ev usagelog.Event, body []byte) capturedReply {
+func replyOf(specs *adapter.Registry, ev usagelog.Event, stored payloadlog.Record) capturedReply {
 	// The answer is stored as the upstream sent it.
 	spec := specs.Spec(adapters.Name(cmp.Or(ev.Extras[usagelog.ExtrasKeyResponseShape], ev.RequestShape)))
 	if spec == nil || spec.Translator == nil {
 		return capturedReply{}
 	}
-	items, complete := v1.ExtractOutput(spec.Translator, body)
+	items, complete := v1.ExtractOutput(spec.Translator, stored.ResponseBody)
+	if ev.RequestShape == string(adapters.Canonical) && spec.Shape == polyfill.Messages {
+		items = withoutWaitCalls(items, stored.RequestBody)
+	}
 	return capturedReply{items: items, complete: complete, decodable: true}
+}
+
+// withoutWaitCalls drops the calls of the wait tool that relay added to a canonical request, which its caller never got. A tool of that name in the request is the caller's own, and relay adds none beside it.
+func withoutWaitCalls(items []v1.Item, request []byte) []v1.Item {
+	isWait := func(item v1.Item) bool {
+		call, ok := item.(*v1.FunctionCall)
+		return ok && call.Name == polyfill.WaitTool
+	}
+	if !slices.ContainsFunc(items, isWait) {
+		return items
+	}
+	var sent struct {
+		Tools struct {
+			Definitions []struct {
+				Name string `json:"name"`
+			} `json:"definitions"`
+		} `json:"tools"`
+	}
+	if json.Unmarshal(request, &sent) != nil {
+		return items
+	}
+	for _, tool := range sent.Tools.Definitions {
+		if tool.Name == polyfill.WaitTool {
+			return items
+		}
+	}
+	return slices.DeleteFunc(items, isWait)
 }
 
 // withoutSystemPrompt drops the system and developer messages at the head of the list, and those a request asks to be moved there.

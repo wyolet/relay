@@ -269,6 +269,16 @@ func (e *UpstreamFailureError) statusText() string {
 
 func (e *UpstreamFailureError) Unwrap() error { return e.Cause }
 
+// UnwritableBodyRecord is what a stored record says of a request that could not be written for its upstream. The cause can quote values of the request, so it is for the caller and the log only.
+const UnwritableBodyRecord = "the request could not be written in the upstream's wire shape"
+
+// UnwritableBodyError ends a Run that called no upstream because HopBody failed for the hops it could have called.
+type UnwritableBodyError struct{ Cause error }
+
+func (e *UnwritableBodyError) Error() string { return e.Cause.Error() }
+
+func (e *UnwritableBodyError) Unwrap() error { return e.Cause }
+
 // bodyExcerpt trims b to a short summary for logs and error strings, leaving the retained body itself untouched so it can still be forwarded verbatim.
 func bodyExcerpt(b []byte, max int) string {
 	s := strings.TrimSpace(string(b))
@@ -564,6 +574,9 @@ func (p *Pipeline) fireFailure(req *Request, h *host.Host, runErr error) {
 		// An error answer has no usage or finish reason; without a summary the usage hook would decode one from it.
 		req.Lifecycle.SetResponseSummary(v1.Summary{})
 	}
+	if _, ok := errors.AsType[*UnwritableBodyError](runErr); ok {
+		ev.ErrorMessage = UnwritableBodyRecord
+	}
 	if a, ok := AnswerOf(runErr); ok && a.Kind != "" {
 		// A refusal's row records what the caller was answered, not the internal error (which names counter keys).
 		ev.Status, ev.Refusal, ev.ErrorMessage = a.Status, string(a.Kind), a.Message
@@ -638,7 +651,10 @@ func classifyFailure(err error) (kind string, status int) {
 	var unfilled *PathPlaceholderError
 	var refused *limits.Refused
 	var limited *UpstreamLimitedError
+	var unwritable *UnwritableBodyError
 	switch {
+	case errors.As(err, &unwritable):
+		return "marshal_request", 0
 	case errors.As(err, &unreachable):
 		return plan.CodeUpstreamUnreachable, 0
 	case errors.As(err, &unfilled):

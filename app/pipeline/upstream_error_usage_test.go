@@ -14,6 +14,7 @@ import (
 	"github.com/wyolet/relay/app/hostkey"
 	"github.com/wyolet/relay/app/keypool"
 	"github.com/wyolet/relay/app/pipeline"
+	"github.com/wyolet/relay/app/plan"
 	"github.com/wyolet/relay/app/usagelog"
 	"github.com/wyolet/relay/internal/adapterspecs"
 	"github.com/wyolet/relay/pkg/adapters"
@@ -113,6 +114,27 @@ func TestRun_ExhaustedErrorStatusIsAnUpstreamError(t *testing.T) {
 		if ev.Status != status || ev.ErrorKind != usage.ErrorKindUpstream || ev.ErrorMessage != fmt.Sprintf("upstream returned %d", status) {
 			t.Errorf("status %d: event status=%d kind=%q message=%q", status, ev.Status, ev.ErrorKind, ev.ErrorMessage)
 		}
+	}
+}
+
+// Why a body cannot be written can quote the request, so the caller gets the reason and the usage log only the step.
+func TestRun_UnwritableBodyIsNotQuoted(t *testing.T) {
+	reg, events := usageRegistry()
+	p := newPipeline()
+	p.Lifecycle = reg
+	_, err := p.Run(context.Background(), &pipeline.Request{
+		Adapter:   answering(func() *http.Response { return errorResp(http.StatusOK) }, false),
+		Hops:      hopOf([]*hostkey.HostKey{makeKey("key-hash", "sk")}),
+		Lifecycle: lifecycle.NewContext("req", "pipeline", time.Now()),
+		HopBody: func(*plan.RouteHop, adapters.Name, []byte) ([]byte, []string, error) {
+			return nil, nil, fmt.Errorf("%w: %q", v1.ErrUnsupportedRequest, "secret")
+		},
+	})
+	if !errors.Is(err, v1.ErrUnsupportedRequest) || !strings.Contains(err.Error(), "secret") {
+		t.Errorf("err = %v, want the reason", err)
+	}
+	if ev := events.next(t); ev.ErrorKind != "marshal_request" || ev.ErrorMessage != "the request could not be written in the upstream's wire shape" {
+		t.Errorf("recorded kind %q, message %q", ev.ErrorKind, ev.ErrorMessage)
 	}
 }
 

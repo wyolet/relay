@@ -328,6 +328,33 @@ func TestSessionTurns_HostedCallSentBack(t *testing.T) {
 	}
 }
 
+// The caller of a canonical request never gets the calls of the wait tool that relay adds for Claude, so its session does not show them. A tool the caller named wait itself stays.
+func TestSessionTurns_AddedWaitToolIsNotInTheReply(t *testing.T) {
+	const calls = `[{"type":"tool_use","id":"c1","name":"shell","input":{}},{"type":"tool_use","id":"c2","name":"wait","input":{}}]`
+	for tool, want := range map[string]string{"shell": "shell", "wait": "shell wait"} {
+		reader := &fakeUsageReader{events: []usagelog.Event{turnEvent("t1", 0, func(ev *usagelog.Event) {
+			ev.RequestShape, ev.Extras = "canonical", map[string]string{"response_shape": "anthropic"}
+		})}}
+		store := storedBatch(payload.Record{
+			RequestID:    "t1",
+			RequestBody:  []byte(`{"model":"m","input":"go","tools":{"definitions":[{"type":"function","name":"` + tool + `"}]}}`),
+			ResponseBody: []byte(`{"id":"m1","type":"message","role":"assistant","content":` + calls + `,"stop_reason":"tool_use"}`),
+		})
+		got := readSessionTurns(t, turnsAPI(t, Deps{Authz: testRBAC(), UsageReader: reader, PayloadReader: store}, scopeActors), "root", "")
+		var names []string
+		for _, raw := range got.turns[0].Reply {
+			var call struct{ Name string }
+			if err := json.Unmarshal(raw, &call); err != nil {
+				t.Fatal(err)
+			}
+			names = append(names, call.Name)
+		}
+		if calls := strings.Join(names, " "); calls != want {
+			t.Errorf("with a tool named %s the reply calls %q, want %q", tool, calls, want)
+		}
+	}
+}
+
 // Digits beyond a float's precision still tell two messages apart.
 func TestSessionTurns_LargeNumbersDiffer(t *testing.T) {
 	reader := &fakeUsageReader{events: []usagelog.Event{turnEvent("t1", 0, nil), turnEvent("t2", time.Millisecond, nil)}}

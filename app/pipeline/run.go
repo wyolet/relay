@@ -223,7 +223,7 @@ hops:
 		case pickErr != nil:
 			return nil, pickErr
 		case bodyErr != nil:
-			return nil, bodyErr
+			return nil, &UnwritableBodyError{Cause: bodyErr}
 		}
 	}
 	if err == nil {

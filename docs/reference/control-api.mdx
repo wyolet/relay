@@ -830,7 +830,7 @@ The answer is the row above over everything still kept, whatever the time, and a
 }
 ```
 
-`messages` holds what is new in the turn, in the wire shape `shape` names, as the client sent it. It is compared with the turn `base_request_id` names: the one that got the response `last_message_id` names, else, of the 20 turns before it, the one with the longest common beginning. Without a base, the turn returns every message it was sent with. The system prompt, the tools and the reply the client sent back are left out. `reply` is the answer as canonical items; a call of a tool the provider runs itself, and its result, are not in it. `GET /api/logs/{request_id}` returns both bodies whole.
+`messages` holds what is new in the turn, in the wire shape `shape` names, as the client sent it. It is compared with the turn `base_request_id` names: the one that got the response `last_message_id` names, else, of the 20 turns before it, the one with the longest common beginning. Without a base, the turn returns every message it was sent with. The system prompt, the tools and the reply the client sent back are left out. `reply` is the answer as canonical items; a call of a tool the provider runs itself, and its result, are not in it, nor is a call of the `wait` tool Relay [declared to Claude](/reference/inference-api#native-async-tool-calls) for the caller. `GET /api/logs/{request_id}` returns both bodies whole.
 
 `content` says whether the messages could be read:
 

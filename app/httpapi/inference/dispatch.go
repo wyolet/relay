@@ -411,7 +411,7 @@ func effectiveModelOpts(req *v1.Request) *v1.ModelOpts {
 // What a usage record says when a translation fails. A translator's own error can quote values of the body it read, so only the caller and the server log get that one.
 const (
 	recordRequestUnparsed      = "the request could not be read in its wire shape"
-	recordRequestUnserialized  = "the request could not be written in the upstream's wire shape"
+	recordRequestUnserialized  = pipeline.UnwritableBodyRecord
 	recordResponseUnparsed     = "the upstream response could not be read in its wire shape"
 	recordResponseUnserialized = "the response could not be written in the caller's wire shape"
 )
