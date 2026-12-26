@@ -27,7 +27,7 @@ func TestRequestKeysPerShape(t *testing.T) {
 	for name, want := range map[adapters.Name]v1.RequestKeys{
 		adapters.Canonical:       {Stream: "output_mode", StreamOn: "stream", Messages: "input"},
 		adapters.OpenAI:          {Stream: "stream", Messages: "messages"},
-		adapters.OpenAIResponses: {Stream: "stream", Messages: "input"},
+		adapters.OpenAIResponses: {Stream: "stream", Messages: "input", PreviousResponse: "previous_response_id", StoredConversation: "conversation"},
 		adapters.Anthropic:       {Stream: "stream", Messages: "messages"},
 		adapters.Gemini:          {Messages: "contents"},
 	} {

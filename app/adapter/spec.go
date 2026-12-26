@@ -231,6 +231,20 @@ func (s *Spec) RequestKeys() v1.RequestKeys {
 	return v1.RequestKeys{}
 }
 
+// ComparableMessage returns one spelling for every way the shape has to send message, which is decoded from JSON and may be changed in place; for a shape with one way only, message itself.
+func (s *Spec) ComparableMessage(message any) any {
+	if c, ok := s.Translator.(v1.MessageComparer); ok {
+		return c.ComparableMessage(message)
+	}
+	return message
+}
+
+// HoldsUntranslated reports whether message, one of the model's in a request body, holds a block the shape's translator gives no canonical item for.
+func (s *Spec) HoldsUntranslated(message []byte) bool {
+	r, ok := s.Translator.(v1.UntranslatedReporter)
+	return ok && r.HoldsUntranslated(message)
+}
+
 // ErrorResponse is a complete error answer, written as is.
 type ErrorResponse struct {
 	Status int

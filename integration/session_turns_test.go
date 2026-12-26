@@ -7,10 +7,12 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -18,6 +20,7 @@ import (
 	"github.com/wyolet/relay/app/settings"
 	"github.com/wyolet/relay/app/settings/settingstest"
 	"github.com/wyolet/relay/pkg/payload"
+	"github.com/wyolet/relay/pkg/payload/sessiontest"
 )
 
 // payloadMemory is the payload store of a stack: request capture writes to it and the control API reads several records at once from it.
@@ -154,8 +157,8 @@ func TestIntegration_SessionTurns(t *testing.T) {
 					}
 					continue
 				}
-				if len(turn.Messages) != i+1 || len(turn.Reply) != 1 || turn.Reply[0].Type != "message" || turn.Reply[0].Content[0].Text != "hi" {
-					t.Errorf("turn %d: messages %s, reply %+v, want %d messages and the answer", i, turn.Messages, turn.Reply, i+1)
+				if len(turn.Messages) != 1 || len(turn.Reply) != 1 || turn.Reply[0].Type != "message" || turn.Reply[0].Content[0].Text != "hi" {
+					t.Errorf("turn %d: messages %s, reply %+v, want its own message and the answer", i, turn.Messages, turn.Reply)
 				}
 			}
 		})
@@ -218,5 +221,70 @@ func TestIntegration_SessionTurnsReturnOnlyNewMessages(t *testing.T) {
 	messages, bases := read("fork")
 	if !slices.Equal(messages, []string{`"another way"`}) || !slices.Equal(bases, []string{newest.RequestID}) {
 		t.Errorf("fork: messages %s against %v, want what it added against %s", messages, bases, newest.RequestID)
+	}
+}
+
+// A recorded session whose marks move, its second turn not captured: every message is returned once, and the captured requests are kept as they were sent.
+func TestIntegration_SessionTurnsAcrossAGap(t *testing.T) {
+	t.Parallel()
+	session := sessiontest.All(t)["canonical"]
+	st := newStackAuthz(t, "")
+	st.recordUsage(t)
+	st.capturePayloads(t)
+	var answered atomic.Int64
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write(session.Turns[answered.Add(1)-1].Answer())
+	}))
+	t.Cleanup(upstream.Close)
+	st.seedHappyPath(upstream.URL, "sk-mock-upstream-key")
+	userID := st.seedUser("gap")
+	key := func(name, capture string) string {
+		_, bearer := st.keyAnswer(t, http.StatusCreated, "/api/keys", `{"metadata":{"name":"`+name+`"},"spec":{"principal":{"kind":"user","id":"`+userID+`"},"payloadLoggingEnabled":`+capture+`}}`)
+		return bearer
+	}
+	captured, uncaptured := key("gap-captured", "true"), key("gap-uncaptured", "false")
+
+	var requests []string
+	for i, turn := range session.Turns {
+		requests = append(requests, `{"session_config":{"id":"chat"},`+strings.TrimPrefix(string(turn.Request), "{"))
+		st.infer(t, "/v1/generate", requests[i], map[string]string{"Authorization": "Bearer " + []string{captured, uncaptured, captured}[i]})
+		st.waitForRecords(t, i+1)
+	}
+	st.payloads.waitFor(t, 2)
+
+	accountID := st.waitForRecords(t, 3)[0].LaneAccountID
+	got := getJSON[struct {
+		Turns []struct {
+			RequestID string `json:"request_id"`
+			Content   string
+			Messages  []json.RawMessage
+		}
+	}](t, st.adminDo, "/api/sessions/"+url.PathEscape(accountID)+"/chat")
+	if len(got.Turns) != 3 {
+		t.Fatalf("%d turns, want 3", len(got.Turns))
+	}
+	for i, turn := range got.Turns {
+		if i == 1 {
+			if turn.Content != "not_captured" || turn.Messages != nil {
+				t.Errorf("second turn = %+v, want not_captured without messages", turn)
+			}
+			continue
+		}
+		var messages []string
+		for _, m := range turn.Messages {
+			messages = append(messages, string(m))
+		}
+		if want := session.Turns[i].Messages(t, session.Turns[i].NewAfterGap); !slices.Equal(messages, want) {
+			t.Errorf("messages of turn %d = %s, want %s", i+1, messages, want)
+		}
+		log := getJSON[struct {
+			Payload struct {
+				RequestBody string `json:"request_body"`
+			}
+		}](t, st.adminDo, "/api/logs/"+turn.RequestID)
+		if log.Payload.RequestBody != requests[i] {
+			t.Errorf("/logs of turn %d = %s, want the request as sent", i+1, log.Payload.RequestBody)
+		}
 	}
 }

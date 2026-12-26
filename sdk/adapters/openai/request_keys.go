@@ -12,7 +12,7 @@ func (CCTranslator) RequestKeys() v1.RequestKeys {
 	return v1.RequestKeys{Stream: "stream", Messages: "messages"}
 }
 
-// RequestKeys names the Responses API's stream bool and input.
+// RequestKeys names the Responses API's stream bool, its input, and the two ways to continue what OpenAI has stored.
 func (ResponsesTranslator) RequestKeys() v1.RequestKeys {
-	return v1.RequestKeys{Stream: "stream", Messages: "input"}
+	return v1.RequestKeys{Stream: "stream", Messages: "input", PreviousResponse: "previous_response_id", StoredConversation: "conversation"}
 }
