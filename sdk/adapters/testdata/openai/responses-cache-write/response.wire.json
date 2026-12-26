@@ -2,7 +2,7 @@
   "id": "resp_write",
   "object": "response",
   "created_at": 1783670400,
-  "model": "gpt-5.6-sol",
+  "model": "gpt-6.2-sol",
   "status": "completed",
   "output": [
     {
@@ -13,7 +13,7 @@
       "content": [
         {
           "type": "output_text",
-          "text": "Twenty days a year.",
+          "text": "Amounts above $565 require approval from a second clerk.",
           "annotations": [],
           "logprobs": []
         }
@@ -21,21 +21,18 @@
     }
   ],
   "usage": {
-    "input_tokens": 12000,
-    "output_tokens": 100,
-    "total_tokens": 12100,
+    "input_tokens": 5274,
+    "output_tokens": 15,
+    "total_tokens": 5289,
     "input_tokens_details": {
-      "cached_tokens": 4000,
-      "cache_write_tokens": 7000,
-      "cache_write_tokens_details": {
-        "ttl_30m_tokens": 3000,
-        "ttl_12h_tokens": 4000
-      }
+      "cached_tokens": 5240,
+      "cache_write_tokens": 31
     },
     "output_tokens_details": {
       "reasoning_tokens": 0
     }
   },
+  "service_tier": "default",
   "error": null,
   "incomplete_details": null,
   "instructions": "Policy handbook, version 9.",

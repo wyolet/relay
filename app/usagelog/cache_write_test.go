@@ -71,39 +71,46 @@ func recordedEvent(t *testing.T, shape adapters.Name, file string, rates []prici
 	return *got.(*usagelog.Event)
 }
 
-// The recorded answers report 12,000 prompt tokens, 4,000 of them read from the cache and 7,000 written to it, and 100 output tokens. The Responses answer says that 4,000 of the writes are for 12 hours.
+// The made-up answers report 12,000 prompt tokens, 4,000 of them read from the cache and 7,000 written to it, and 100 output tokens. The Responses stream says that 4,000 of the writes are for 12 hours. The buffered Responses answer is OpenAI's own, for gpt-6.2-sol: 5,274 prompt tokens, 5,240 read and 31 written for 30 minutes, and 15 output tokens.
 func TestUsageRecord_CacheWritesInsideThePromptTotal(t *testing.T) {
 	chat := sdkusage.Tokens{"input": 1000, "cache_read": 4000, "cache_creation": 7000, "output": 100}
 	responses := sdkusage.Tokens{"input": 1000, "cache_read": 4000, "cache_creation": 7000, "cache_creation_12h": 4000, "output": 100}
+	real := sdkusage.Tokens{"input": 3, "cache_read": 5240, "cache_creation": 31, "output": 15}
+	const chatAnswer, chatStream = "chat-cache-write/response.json", "chat-cache-write/stream.sse"
+	const realAnswer, responsesStream = "responses-cache-write/response.json", "responses-cache-write/stream.sse"
 	const write, write12h = pricing.MeterTokensCacheCreation, pricing.MeterTokensCacheCreation12h
 
 	tests := []struct {
 		name       string
 		shape      adapters.Name
-		dir        string
+		files      []string
 		without    []pricing.Meter
 		wantTokens sdkusage.Tokens
 		wantNanos  int64
 	}{
 		// Nanos per token: input 1000, read 100, write 1250, 12-hour write 2500, output 6000.
 		// 1000×1000 + 4000×100 + 7000×1250 + 100×6000
-		{"chat, both rates", adapters.OpenAI, "chat-cache-write", nil, chat, 10_750_000},
+		{"chat, both rates", adapters.OpenAI, []string{chatAnswer, chatStream}, nil, chat, 10_750_000},
 		// (12,000 − 4000)×1000 + 4000×100 + 100×6000
-		{"chat, neither rate", adapters.OpenAI, "chat-cache-write", []pricing.Meter{write, write12h}, chat, 9_000_000},
+		{"chat, neither rate", adapters.OpenAI, []string{chatAnswer, chatStream}, []pricing.Meter{write, write12h}, chat, 9_000_000},
 		// 1000×1000 + 4000×100 + 3000×1250 + 4000×2500 + 100×6000
-		{"responses, both rates", adapters.OpenAIResponses, "responses-cache-write", nil, responses, 15_750_000},
+		{"responses, both rates", adapters.OpenAIResponses, []string{responsesStream}, nil, responses, 15_750_000},
 		// 1000×1000 + 4000×100 + 7000×1250 + 100×6000
-		{"responses, no 12-hour rate", adapters.OpenAIResponses, "responses-cache-write", []pricing.Meter{write12h}, responses, 10_750_000},
+		{"responses, no 12-hour rate", adapters.OpenAIResponses, []string{responsesStream}, []pricing.Meter{write12h}, responses, 10_750_000},
 		// (1000 + 3000)×1000 + 4000×100 + 4000×2500 + 100×6000
-		{"responses, only the 12-hour rate", adapters.OpenAIResponses, "responses-cache-write", []pricing.Meter{write}, responses, 15_000_000},
+		{"responses, only the 12-hour rate", adapters.OpenAIResponses, []string{responsesStream}, []pricing.Meter{write}, responses, 15_000_000},
 		// (12,000 − 4000)×1000 + 4000×100 + 100×6000
-		{"responses, neither rate", adapters.OpenAIResponses, "responses-cache-write", []pricing.Meter{write, write12h}, responses, 9_000_000},
+		{"responses, neither rate", adapters.OpenAIResponses, []string{responsesStream}, []pricing.Meter{write, write12h}, responses, 9_000_000},
+		// 3×1000 + 5240×100 + 31×1250 + 15×6000
+		{"OpenAI's own, both rates", adapters.OpenAIResponses, []string{realAnswer}, nil, real, 655_750},
+		// (5274 − 5240)×1000 + 5240×100 + 15×6000
+		{"OpenAI's own, neither rate", adapters.OpenAIResponses, []string{realAnswer}, []pricing.Meter{write, write12h}, real, 648_000},
 	}
 	for _, tc := range tests {
-		for _, file := range []string{"response.json", "stream.sse"} {
+		for _, file := range tc.files {
 			t.Run(tc.name+", "+file, func(t *testing.T) {
 				rates := cacheWriteRates(tc.without...)
-				ev := recordedEvent(t, tc.shape, filepath.Join(tc.dir, file), rates)
+				ev := recordedEvent(t, tc.shape, file, rates)
 				if diff := cmp.Diff(tc.wantTokens, ev.Tokens); diff != "" {
 					t.Fatalf("tokens (-want +got):\n%s", diff)
 				}
