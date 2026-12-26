@@ -3,6 +3,7 @@ package openai
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 
 	v1 "github.com/wyolet/relay/sdk/v1"
 )
@@ -48,6 +49,11 @@ func (ResponsesTranslator) SerializeRequestWithRules(req *v1.Request, rules v1.W
 	// Serialize Input as a JSON array. Hoist-flagged system items were merged
 	// into instructions by canonicalToResponsesRequest — skip them here.
 	input, _ := v1.SplitHoistedSystem(req.Input)
+	if rules.InstructionsAsMessage && rreq.Instructions != "" {
+		prompt := &v1.Message{Role: v1.RoleDeveloper, Content: []v1.Part{&v1.TextPart{Text: rreq.Instructions}}}
+		input = slices.Concat([]v1.Item{prompt}, input)
+		rreq.Instructions = ""
+	}
 	inputRaws := make([]json.RawMessage, 0, len(input))
 	custom := newResponsesCustomLowering(req)
 	for _, item := range input {

@@ -22,6 +22,9 @@ func (CCTranslator) SerializeRequestWithRules(req *v1.Request, rules v1.WireRule
 	if rules.SystemInPlace && rules.SystemAsUser {
 		return nil, fmt.Errorf("cc serialize_request: wire rules SystemInPlace and SystemAsUser contradict")
 	}
+	if rules.InstructionsAsMessage {
+		return nil, fmt.Errorf("cc serialize_request: wire rule InstructionsAsMessage does not apply to Chat Completions")
+	}
 	req, rules = v1.ApplyCanonicalRules(req, rules)
 	if len(req.Model) == 0 {
 		return nil, fmt.Errorf("cc serialize_request: model is required")

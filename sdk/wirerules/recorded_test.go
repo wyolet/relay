@@ -252,7 +252,19 @@ func chatRules(t polyfill.Target) string {
 	return cmp.Or(strings.Join(out, "+"), noRules)
 }
 
-// cacheRule names the setting a cache lifetime goes to t in, the one rule Responses has.
+// responsesRules is chatRules for Responses.
+func responsesRules(t polyfill.Target) string {
+	var out []string
+	if rule := cacheRule(polyfill.Responses, t); rule != noRules {
+		out = append(out, rule)
+	}
+	if polyfill.SystemPrompt.Version(polyfill.Responses, t) == polyfill.SystemPromptFirstMessage {
+		out = append(out, "instructions_as_message")
+	}
+	return cmp.Or(strings.Join(out, "+"), noRules)
+}
+
+// cacheRule names the setting a cache lifetime goes to t in.
 func cacheRule(shape polyfill.Shape, t polyfill.Target) string {
 	switch polyfill.CacheLifetime.Version(shape, t) {
 	case polyfill.CacheRetention24h:
@@ -423,7 +435,7 @@ func writeRecordings(t *testing.T, histories []history, recordings map[string]re
 		case "openai":
 			rules = got.chatRules
 		case "openai_responses":
-			rules = cacheRule(polyfill.Responses, target)
+			rules = responsesRules(target)
 		case "anthropic":
 			rules = got.messagesRules
 		}

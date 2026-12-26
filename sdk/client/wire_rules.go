@@ -10,7 +10,7 @@ import (
 	"github.com/wyolet/relay/sdk/wirerules"
 )
 
-// WithWireRules sets the wire rules requests are serialized under, replacing what polyfill.SystemMessage, polyfill.ReasoningField, polyfill.UserTurn and polyfill.CacheLifetime say for each request's model, and no other polyfill: a Chat Completions, Responses or Anthropic Messages client built by For looks them up by its catalog host and its base URL, one built by OpenAI, OpenAIResponses, Anthropic or New by its base URL. Use it for an address the lists cannot know, such as a self-hosted Ollama or a gateway in front of Anthropic; v1.WireRules{} sends the shape as defined. Non-zero rules on a translator that does not implement v1.WireRulesSerializer fail every call.
+// WithWireRules sets the wire rules requests are serialized under, replacing what polyfill.SystemMessage, polyfill.ReasoningField, polyfill.UserTurn, polyfill.CacheLifetime and polyfill.SystemPrompt say for each request's model, and no other polyfill: a Chat Completions, Responses or Anthropic Messages client built by For looks them up by its catalog host and its base URL, one built by OpenAI, OpenAIResponses, Anthropic or New by its base URL. Use it for an address the lists cannot know, such as a self-hosted Ollama or a gateway in front of Anthropic; v1.WireRules{} sends the shape as defined. Non-zero rules on a translator that does not implement v1.WireRulesSerializer fail every call.
 func WithWireRules(rules v1.WireRules) Option {
 	return func(c *Client) { c.wireRules, c.wireRulesSet = rules, true }
 }

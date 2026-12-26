@@ -1,0 +1,33 @@
+package polyfill
+
+import "testing"
+
+func TestSystemPrompt(t *testing.T) {
+	for want, models := range map[Version][]string{
+		SystemPromptFirstMessage: {"gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.2", "gpt-6.2-sol-2026-11-01", "gpt-6.3-astra", "gpt-6.10", "gpt-7", "gpt-9", "ft:gpt-9:org::id"},
+		SystemPromptInstructions: {
+			"gpt-6.1-sol", "gpt-6.1-terra", "gpt-6.1", "gpt-6.1-sol-2026-09-01", "gpt-6", "gpt-6-2026-08-07", "gpt-6-astra", "gpt-6-luna", "gpt-6-sol",
+			"gpt-5.6-sol", "gpt-5.5-pro", "gpt-5", "gpt-5-2025-08-07", "gpt-4.1-mini", "gpt-4o", "chatgpt-4o-latest", "gpt-3.5-turbo",
+			"o1-pro", "o3-2025-04-16", "o4-mini", "codex-mini-latest", "ft:gpt-4.1-mini-2025-04-14:org::id", "ft:o4-mini-2025-04-16",
+		},
+	} {
+		for _, model := range models {
+			if got := SystemPrompt.Version(Responses, Target{BaseURL: "https://api.openai.com", UpstreamModel: model}); got != want {
+				t.Errorf("%q: %q, want %q", model, got, want)
+			}
+		}
+	}
+
+	for _, target := range []Target{
+		{Providers: []string{"openai"}, Model: "gpt-6-2-sol", UpstreamModel: "gpt-6.2-sol", Host: "chatgpt", BaseURL: "https://chatgpt.com/backend-api/codex"},
+		{Host: "azure", UpstreamModel: "gpt-6.2-sol"},
+		{Host: "my-gateway", BaseURL: "https://gateway.example", UpstreamModel: "gpt-9"},
+	} {
+		if got := SystemPrompt.Version(Responses, target); got != SystemPromptInstructions {
+			t.Errorf("%+v: %q, want %q", target, got, SystemPromptInstructions)
+		}
+	}
+	if got := SystemPrompt.Version(ChatCompletions, Target{Host: "openai", UpstreamModel: "gpt-6.2-sol"}); got != SystemPromptInstructions {
+		t.Errorf("chat completions: %q, want %q", got, SystemPromptInstructions)
+	}
+}
