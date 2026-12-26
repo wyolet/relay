@@ -16,7 +16,10 @@
           "type": "output_text",
           "text": "Amounts above $565 require approval from a second clerk."
         }
-      ]
+      ],
+      "provider_data": {
+        "phase": "final_answer"
+      }
     }
   ],
   "usage": {
