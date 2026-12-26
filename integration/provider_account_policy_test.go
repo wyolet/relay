@@ -87,6 +87,7 @@ func TestIntegration_ProviderAccountPolicyCountsAcrossItsKeys(t *testing.T) {
 	if err := st.reload(ctx); err != nil {
 		t.Fatalf("reload: %v", err)
 	}
+	st.limitClock.freeze()
 	if got, reason := f.chat(userKey, "test-model"); got != http.StatusOK {
 		t.Fatalf("first request = %d (%s), want 200", got, reason)
 	}
