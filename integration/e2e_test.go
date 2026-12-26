@@ -110,6 +110,23 @@ type stack struct {
 	lifecycle  *lifecycle.Registry
 	engine     *engine.Engine
 	plans      *plan.Holder
+	limitClock *limitClock
+}
+
+// limitClock is the time the stack's rate limits and budgets count in: the wall clock until freeze.
+type limitClock struct{ frozen atomic.Pointer[time.Time] }
+
+func (c *limitClock) now() time.Time {
+	if at := c.frozen.Load(); at != nil {
+		return *at
+	}
+	return time.Now()
+}
+
+// freeze stops the clock at the present, so every later request falls in one window or budget period.
+func (c *limitClock) freeze() {
+	at := time.Now()
+	c.frozen.Store(&at)
 }
 
 // newStack boots the relay against a fresh database of its own. Returns a
@@ -195,7 +212,8 @@ func newStackAuthz(t *testing.T, mode string, identityDir ...string) *stack {
 	t.Cleanup(func() { _ = kvStore.Close() })
 
 	sessMgr := session.NewWithGroups(kvStore, false, func(userID string) []string { return cat.Current().GroupsForUser(userID) })
-	counting := lua.New(pkgratelimit.New(kvStore, slog.Default(), nil))
+	limitTime := &limitClock{}
+	counting := lua.New(pkgratelimit.New(kvStore, slog.Default(), limitTime.now))
 	selector := keypool.New(kvStore, slog.Default(), nil, nil)
 	lifecycleReg := lifecycle.New()
 	pl := &pipeline.Pipeline{Limiter: counting, Selector: selector, Lifecycle: lifecycleReg, Logger: slog.Default()}
@@ -350,6 +368,7 @@ func newStackAuthz(t *testing.T, mode string, identityDir ...string) *stack {
 		lifecycle:  lifecycleReg,
 		engine:     eng,
 		plans:      plans,
+		limitClock: limitTime,
 	}
 }
 
