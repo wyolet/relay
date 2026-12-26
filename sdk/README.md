@@ -284,4 +284,4 @@ The module imports nothing from the relay server module, so it can be vendored o
 
 - [Go SDK guide](https://docs.wyolet.com/go-sdk)
 - [API reference on pkg.go.dev](https://pkg.go.dev/github.com/wyolet/relay/sdk)
-- License: [Apache-2.0](https://github.com/wyolet/relay/blob/main/LICENSE)
+- License: [Apache License 2.0](https://github.com/wyolet/relay/blob/main/LICENSE)
