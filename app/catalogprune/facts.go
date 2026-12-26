@@ -7,8 +7,8 @@ import (
 	"time"
 
 	"github.com/wyolet/relay/pkg/meta"
-	"github.com/wyolet/relay/pkg/modelref"
 	"github.com/wyolet/relay/pkg/usage"
+	"github.com/wyolet/relay/sdk/modelref"
 )
 
 // loadCandidates lists every detached row of the pruned kinds and marks the

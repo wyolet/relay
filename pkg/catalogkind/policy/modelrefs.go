@@ -6,7 +6,7 @@ package policy
 import (
 	"fmt"
 
-	"github.com/wyolet/relay/pkg/modelref"
+	"github.com/wyolet/relay/sdk/modelref"
 )
 
 // CanonicalizeModelRefs slugifies every ref to its shortest canonical form
