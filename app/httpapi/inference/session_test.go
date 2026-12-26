@@ -207,20 +207,22 @@ func TestSessionConfig_KeptWhenTheRequestFails(t *testing.T) {
 	}
 }
 
+// inboundBodies is a small request in each inbound shape.
+var inboundBodies = map[adapters.Name]string{
+	adapters.Canonical:        `{"model":"test-model","input":"hi"}`,
+	adapters.OpenAI:           `{"model":"test-model","messages":[{"role":"user","content":"hi"}]}`,
+	adapters.OpenAIResponses:  `{"model":"test-model","input":"hi"}`,
+	adapters.OpenAIEmbeddings: `{"model":"test-model","input":"hi"}`,
+	adapters.Anthropic:        `{"model":"test-model","max_tokens":9,"messages":[{"role":"user","content":"hi"}]}`,
+}
+
 func TestUsageEvent_RequestShapeIsTheClients(t *testing.T) {
-	bodies := map[adapters.Name]string{
-		adapters.Canonical:        `{"model":"test-model","input":"hi"}`,
-		adapters.OpenAI:           `{"model":"test-model","messages":[{"role":"user","content":"hi"}]}`,
-		adapters.OpenAIResponses:  `{"model":"test-model","input":"hi"}`,
-		adapters.OpenAIEmbeddings: `{"model":"test-model","input":"hi"}`,
-		adapters.Anthropic:        `{"model":"test-model","max_tokens":9,"messages":[{"role":"user","content":"hi"}]}`,
-	}
 	for _, spec := range productionSpecs().Specs() {
-		if _, ok := bodies[spec.Name]; !ok && len(spec.InboundPaths) > 0 {
+		if _, ok := inboundBodies[spec.Name]; !ok && len(spec.InboundPaths) > 0 {
 			t.Errorf("no request for inbound shape %s", spec.Name)
 		}
 	}
-	for shape, body := range bodies {
+	for shape, body := range inboundBodies {
 		t.Run(string(shape), func(t *testing.T) {
 			d, pr, events, _ := sessionDeps(t, adapters.OpenAI, http.StatusOK, sessionReply[adapters.OpenAI])
 			if w := post(d, pr, shape, body); w.Code != http.StatusOK {

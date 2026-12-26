@@ -126,8 +126,8 @@ type Event struct {
 	CostBreakdown map[string]int64 `json:"cost_breakdown,omitempty" doc:"Cost in nano-USD per meter, such as tokens.input."`
 	Pricing       string           `json:"pricing,omitempty"        doc:"Slug of the pricing sheet that applied."`
 
-	// SessionID, LastMessageID and Seq are the caller's session_config, recorded with payload capture off too.
-	SessionID     string `json:"session_id,omitempty"      doc:"Id of the session the caller named for the request, unique within lane_account_id. Recorded with request capture off too."`
+	// SessionID, LastMessageID and Seq are the caller's session_config, or SessionID the session a known client's headers name, recorded with payload capture off too.
+	SessionID     string `json:"session_id,omitempty"      doc:"Id of the session the caller named for the request, in session_config or in the headers of a known client, unique within lane_account_id. Recorded with request capture off too."`
 	ResponseID    string `json:"response_id,omitempty"     doc:"Id of the response the caller received."`
 	LastMessageID string `json:"last_message_id,omitempty" doc:"Id of the response the caller said this request continues from."`
 	Seq           *int64 `json:"seq,omitempty"             doc:"The caller's own number for the request within its session; absent when not sent, which is not the same as 0."`

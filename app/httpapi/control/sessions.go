@@ -32,9 +32,10 @@ func registerSessions(api huma.API, d Deps, protect huma.Middlewares) {
 		Method:      http.MethodGet,
 		Path:        "/sessions/{account_id}/{session_id}",
 		Summary:     "Fetch one session with its title and its numbers",
-		Description: "Returns the session a caller named with session_config, over " +
-			"every usage record still kept: its title, metadata and parent, and the " +
-			"requests, errors, tokens and cost worked out from the records. Requests " +
+		Description: "Returns the session a caller named with session_config, or a known " +
+			"client named in its headers, over every usage record still kept: its " +
+			"title, metadata and parent, and the requests, errors, tokens and cost " +
+			"worked out from the records. Requests " +
 			"that only count tokens and requests that never reached an upstream are " +
 			"not in the numbers. 404 when no record of the session is left, and for " +
 			"a caller who may not read all usage.",
