@@ -6,8 +6,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"gopkg.in/yaml.v3"
 )
 
 func TestMaskPluginRepository(t *testing.T) {
@@ -62,30 +60,10 @@ func TestMaskPluginRepository(t *testing.T) {
 
 func TestPluginCheckoutsUseTheMaskedRepository(t *testing.T) {
 	t.Parallel()
-	files, err := filepath.Glob("../.github/workflows/*.yml")
-	if err != nil {
-		t.Fatal(err)
-	}
 	checkouts := 0
-	for _, file := range files {
-		raw, err := os.ReadFile(file)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if strings.Contains(string(raw), "vars.CI_PLUGIN_REPOSITORY") {
-			t.Errorf("%s: a step that reads the variable prints it", file)
-		}
-		var workflow struct {
-			Jobs map[string]struct {
-				Steps []struct {
-					ID   string
-					Run  string
-					With map[string]any
-				}
-			}
-		}
-		if err := yaml.Unmarshal(raw, &workflow); err != nil {
-			t.Fatal(err)
+	for _, workflow := range readWorkflows(t) {
+		if strings.Contains(workflow.text, "vars.CI_PLUGIN_REPOSITORY") {
+			t.Errorf("%s: a step that reads the variable prints it", workflow.path)
 		}
 		for name, job := range workflow.Jobs {
 			masked := false
@@ -98,7 +76,7 @@ func TestPluginCheckoutsUseTheMaskedRepository(t *testing.T) {
 				}
 				checkouts++
 				if !masked || step.With["repository"] != "${{ steps.plugin.outputs.repository }}" {
-					t.Errorf("%s: job %s checks the plugin out without masking its repository first", file, name)
+					t.Errorf("%s: job %s checks the plugin out without masking its repository first", workflow.path, name)
 				}
 			}
 		}

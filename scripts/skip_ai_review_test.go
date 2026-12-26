@@ -7,8 +7,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-
-	"gopkg.in/yaml.v3"
 )
 
 func skipAIReview(t *testing.T, pull any, env ...string) (output, summary string, err error) {
@@ -106,24 +104,8 @@ func TestSkipAIReviewUnreadableLabel(t *testing.T) {
 func TestAIStepsReadTheLabel(t *testing.T) {
 	t.Parallel()
 	aiActions := []string{"./.ci-plugin/.github/actions/review", "./.ci-plugin/.github/actions/spec-check"}
-	files, err := filepath.Glob("../.github/workflows/*.yml")
-	if err != nil {
-		t.Fatal(err)
-	}
 	found := map[string]bool{}
-	for _, file := range files {
-		raw, err := os.ReadFile(file)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var workflow struct {
-			Jobs map[string]struct {
-				Steps []struct{ ID, If, Run, Uses string }
-			}
-		}
-		if err := yaml.Unmarshal(raw, &workflow); err != nil {
-			t.Fatalf("%s: %v", file, err)
-		}
+	for _, workflow := range readWorkflows(t) {
 		for name, job := range workflow.Jobs {
 			read := false
 			for _, step := range job.Steps {
@@ -135,7 +117,7 @@ func TestAIStepsReadTheLabel(t *testing.T) {
 				}
 				found[step.Uses] = true
 				if !read || step.If != "steps.label.outputs.skip != 'true'" {
-					t.Errorf("%s: job %s runs %s whatever the label says", filepath.Base(file), name, step.Uses)
+					t.Errorf("%s: job %s runs %s whatever the label says", filepath.Base(workflow.path), name, step.Uses)
 				}
 			}
 		}
