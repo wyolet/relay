@@ -49,7 +49,7 @@ func (c *Client) speaksCanonical() bool {
 	return false
 }
 
-// serializeRequest serializes req through the client's translator. For a vendor's shape it first does what relay does with a canonical request: it refuses what v1.Request.Validate refuses and gives the outputs of running calls the form of polyfill.AsyncToolsForm. The rules are those WithWireRules set, else those of sdk/wirerules for req's first model; zero rules take the plain SerializeRequest.
+// serializeRequest serializes req through the client's translator. For a vendor's shape it first does what relay does with a canonical request: it refuses what v1.Request.Validate refuses and writes the outputs of running calls and v1.AsyncToolsPlaceholder in the form of polyfill.AsyncToolsForm. The rules are those WithWireRules set, else those of sdk/wirerules for req's first model; zero rules take the plain SerializeRequest.
 func (c *Client) serializeRequest(req *v1.Request) ([]byte, error) {
 	if c.speaksCanonical() {
 		return c.serializeWithRules(req, c.wireRules)
@@ -67,9 +67,8 @@ func (c *Client) serializeRequest(req *v1.Request) ([]byte, error) {
 	if !c.wireRulesSet {
 		rules = wirerules.For(shape, target)
 	}
-	if rules.AsyncToolsNative = form == polyfill.AsyncToolsNative; !rules.AsyncToolsNative {
-		req = polyfill.AsyncToolsFallback(req)
-	}
+	rules.AsyncToolsNative = form == polyfill.AsyncToolsNative
+	req = polyfill.WriteAsyncTools(req, form)
 	if !c.wireRulesSet {
 		req, rules = v1.ApplyCanonicalRules(req, rules)
 	}

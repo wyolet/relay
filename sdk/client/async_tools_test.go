@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/go-cmp/cmp"
+
 	v1 "github.com/wyolet/relay/sdk/v1"
 )
 
@@ -96,5 +98,60 @@ func TestDirectClient_WireRulesLeaveTheAsyncToolsFormToTheRequest(t *testing.T) 
 		if len(sent.bodies) != 1 || strings.Contains(sent.bodies[0], `"async":true`) != tc.want {
 			t.Errorf("%s with %+v: sent %v, want the native form %t", tc.asked, tc.rules, sent.bodies, tc.want)
 		}
+	}
+}
+
+func placeholderRequest(asked v1.AsyncTools) *v1.Request {
+	return &v1.Request{
+		Model:         v1.ModelRefs{"gpt-6-astra"},
+		OutputMode:    v1.OutputModeSync,
+		RequestConfig: &v1.RequestConfig{Translation: &v1.TranslationConfig{AsyncTools: asked}},
+		Instructions:  "I: " + v1.AsyncToolsPlaceholder,
+		Input: []v1.Item{
+			&v1.Message{Role: v1.RoleSystem, Content: []v1.Part{&v1.TextPart{Text: "L: " + v1.AsyncToolsPlaceholder}}},
+			&v1.Message{Role: v1.RoleUser, Content: []v1.Part{&v1.TextPart{Text: "U: " + v1.AsyncToolsPlaceholder}}},
+		},
+	}
+}
+
+func TestDirectClient_AsyncToolsPlaceholder(t *testing.T) {
+	for asked, start := range map[v1.AsyncTools]string{
+		v1.AsyncToolsNative:   "How tool calls work here: a call that ends quickly returns its result directly.",
+		v1.AsyncToolsFallback: "How tool calls work here: a call that ends quickly returns its output directly.",
+	} {
+		t.Run(string(asked), func(t *testing.T) {
+			sent := &bodyCapture{}
+			c := OpenAIResponses("https://api.openai.com", "sk", WithHTTPClient(&http.Client{Transport: sent}))
+			req := placeholderRequest(asked)
+			_, _ = c.Generate(context.Background(), req)
+
+			body := sent.only(t)
+			for _, want := range []string{"I: " + start, "L: " + start, "U: {{relay.async_tools}}"} {
+				if !strings.Contains(body, want) {
+					t.Errorf("sent %s, want %q in it", body, want)
+				}
+			}
+			if diff := cmp.Diff(placeholderRequest(asked), req); diff != "" {
+				t.Errorf("the caller's request changed (-want +got):\n%s", diff)
+			}
+
+			req.Instructions = "{{relay.async_tool}}"
+			if _, err := c.Generate(context.Background(), req); err == nil || !strings.Contains(err.Error(), `"{{relay.async_tool}}"`) {
+				t.Errorf("err = %v, want one that quotes the name", err)
+			}
+			if len(sent.bodies) != 1 {
+				t.Errorf("the misspelled request was sent: %v", sent.bodies)
+			}
+		})
+	}
+}
+
+func TestRelay_SendsThePlaceholderUnchanged(t *testing.T) {
+	rec := newRecorder(t, http.StatusOK, canonicalReply)
+	if _, err := Relay(rec.srv.URL, "rk").Generate(context.Background(), placeholderRequest(v1.AsyncToolsAuto)); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Count(rec.reqs[0].Body, "{{relay.async_tools}}"); got != 3 {
+		t.Errorf("sent %s, want all three placeholders", rec.reqs[0].Body)
 	}
 }
