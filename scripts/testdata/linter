@@ -1,0 +1,3 @@
+#!/bin/sh
+shift
+for d in "$@"; do echo "$(basename "$PWD")/${d#./}" >>"$LINT_LOG"; done

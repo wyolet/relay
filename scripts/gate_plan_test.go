@@ -8,17 +8,6 @@ import (
 	"testing"
 )
 
-const fakeGH = `#!/usr/bin/env bash
-set -euo pipefail
-for arg; do
-  case $arg in
-    repos/example/repo/pulls/7) answer=pull.json ;;
-    repos/example/repo/pulls/7/reviews) answer=reviews.json ;;
-  esac
-done
-jq -r "${@: -1}" "$ANSWERS/$answer"
-`
-
 type review struct {
 	User struct {
 		Login string `json:"login"`
@@ -60,17 +49,18 @@ func writeJSON(t *testing.T, path string, v any) {
 
 func gatePlan(t *testing.T, branch, headRepo string, reviews []review, env ...string) (string, error) {
 	t.Helper()
-	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "gh"), []byte(fakeGH), 0o700); err != nil {
+	programs, err := filepath.Abs("testdata")
+	if err != nil {
 		t.Fatal(err)
 	}
-	writeJSON(t, filepath.Join(dir, "pull.json"), map[string]any{
+	answers := t.TempDir()
+	writeJSON(t, filepath.Join(answers, "pull.json"), map[string]any{
 		"head": map[string]any{"ref": branch, "repo": map[string]any{"full_name": headRepo}},
 	})
-	writeJSON(t, filepath.Join(dir, "reviews.json"), append([]review{}, reviews...))
+	writeJSON(t, filepath.Join(answers, "reviews.json"), append([]review{}, reviews...))
 
 	cmd := exec.Command("bash", "gate-plan.sh")
-	cmd.Env = append(environ(), "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"), "ANSWERS="+dir,
+	cmd.Env = append(environ(), "PATH="+programs+string(os.PathListSeparator)+os.Getenv("PATH"), "ANSWERS="+answers,
 		"GITHUB_REPOSITORY=example/repo", "PR=7", "BRANCH="+branch, "RECHECK=", "SPEC=", "REVIEWERS=")
 	cmd.Env = append(cmd.Env, env...)
 	out, err := cmd.Output()
