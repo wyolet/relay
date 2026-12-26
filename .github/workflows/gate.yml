@@ -1,10 +1,11 @@
 name: Gate
 
 # The checks of a finished epic or batch, each stage only after the one before it
-# passed: the full tier, an epic's spec check, the reviewers.
+# passed: the full tier, an epic's spec check, the reviewers. The label `recheck`
+# starts the next round on the newest commit.
 on:
   pull_request:
-    types: [ready_for_review]
+    types: [ready_for_review, labeled]
   workflow_dispatch:
     inputs:
       pr:
@@ -22,8 +23,9 @@ on:
 permissions:
   contents: read
 
+# A label that starts no gate gets a group of its own, so it cancels none.
 concurrency:
-  group: gate-${{ inputs.pr || github.event.pull_request.number }}
+  group: ${{ github.event.action == 'labeled' && (github.event.label.name != 'recheck' || github.event.pull_request.draft) && format('gate-run-{0}', github.run_id) || format('gate-{0}', inputs.pr || github.event.pull_request.number) }}
   cancel-in-progress: true
 
 env:
@@ -37,43 +39,41 @@ jobs:
     if: >-
       github.event_name == 'workflow_dispatch'
       || (github.event.pull_request.head.repo.full_name == github.repository
-      && (startsWith(github.head_ref, 'epic/') || startsWith(github.head_ref, 'batch/')))
+      && (startsWith(github.head_ref, 'epic/') || startsWith(github.head_ref, 'batch/'))
+      && (github.event.action != 'labeled'
+      || (github.event.label.name == 'recheck' && !github.event.pull_request.draft)))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
-      pull-requests: read
+      contents: read
+      pull-requests: write
     outputs:
       spec: ${{ steps.plan.outputs.spec }}
       reviewers: ${{ steps.plan.outputs.reviewers }}
     steps:
+      - name: Take the label off
+        if: github.event.action == 'labeled'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api -X DELETE "repos/$GITHUB_REPOSITORY/issues/$PR/labels/recheck" --silent \
+            || echo "::warning::The label recheck was not taken off; take it off before adding it again."
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: scripts
+          persist-credentials: false
+
       - id: plan
         env:
           GH_TOKEN: ${{ github.token }}
           BRANCH: ${{ github.head_ref || github.ref_name }}
+          RECHECK: ${{ github.event.action == 'labeled' }}
           SPEC: ${{ inputs.spec }}
           REVIEWERS: ${{ inputs.reviewers }}
         run: |
-          head=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq '"\(.head.repo.full_name):\(.head.ref)"')
-          if [ "$head" != "$GITHUB_REPOSITORY:$BRANCH" ]; then
-            echo "::error::Pull request $PR comes from $head, and this run is on $GITHUB_REPOSITORY:$BRANCH"
-            exit 1
-          fi
-          case $BRANCH in
-            epic/*)
-              spec=${SPEC:-true}
-              usual='["bug-reviewer", "test-reviewer", "perf-reviewer", "cleanup-reviewer"]'
-              ;;
-            batch/*)
-              spec=false
-              usual='["test-reviewer", "cleanup-reviewer"]'
-              ;;
-            *)
-              echo "::error::The gate is for epic/ and batch/ branches, not $BRANCH"
-              exit 1
-              ;;
-          esac
-          reviewers=$(jq -c . <<<"${REVIEWERS:-$usual}")
-          { echo "spec=$spec"; echo "reviewers=$reviewers"; } | tee -a "$GITHUB_OUTPUT"
+          plan=$(scripts/gate-plan.sh)
+          echo "$plan" | tee -a "$GITHUB_OUTPUT"
 
   check:
     needs: plan
