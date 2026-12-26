@@ -132,6 +132,7 @@ func countUpstream(d Deps, w http.ResponseWriter, r *http.Request, route *plan.R
 	ctx := r.Context()
 	lc := mintLifecycle(ctx, sourceCount, ClassificationFrom(ctx).ClientIP)
 	lc.RequestedModel = requested
+	lc.RequestShape = clientprofile.FromContext(ctx).Shape()
 	applyObsHeaders(lc, r.Header, d.TrustEventTime)
 	applyProfile(lc, clientprofile.FromContext(ctx), r.Header)
 	applyRouteIdentity(lc, route, hops, PrincipalFrom(ctx))

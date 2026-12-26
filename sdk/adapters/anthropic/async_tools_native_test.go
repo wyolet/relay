@@ -20,7 +20,7 @@ func said(text string) *v1.Message {
 	return &v1.Message{Role: v1.RoleAssistant, Content: []v1.Part{&v1.OutputTextPart{Text: text}}}
 }
 
-func call(id string) *v1.FunctionCall {
+func shellCall(id string) *v1.FunctionCall {
 	return &v1.FunctionCall{CallID: id, Name: "shell", Arguments: "{}"}
 }
 
@@ -93,7 +93,7 @@ func TestSerializeRequest_AsyncToolsNative_Results(t *testing.T) {
 			`"content":[{"type":"text","text":"c1: This tool call was stopped before it finished. Its outcome is unknown."},` + imageBlock + `]`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			input := []v1.Item{user("go"), call("c1")}
+			input := []v1.Item{user("go"), shellCall("c1")}
 			if !tc.first {
 				input = append(input, started, said("It runs."))
 			}
@@ -111,8 +111,8 @@ func TestSerializeRequest_AsyncToolsNative_Results(t *testing.T) {
 // Anthropic takes nothing before a result, so all results of a harness turn come before its messages, the direct ones first.
 func TestSerializeRequest_AsyncToolsNative_ResultsBeforeText(t *testing.T) {
 	messages, _ := sentNative(t, &v1.Request{Model: v1.ModelRefs{"claude-opus-5"}, Input: []v1.Item{
-		user("go"), call("c1"), &v1.FunctionCallOutput{CallID: "c1", Status: v1.StatusInProgress},
-		said("It runs."), call("c2"),
+		user("go"), shellCall("c1"), &v1.FunctionCallOutput{CallID: "c1", Status: v1.StatusInProgress},
+		said("It runs."), shellCall("c2"),
 		user("and?"),
 		&v1.FunctionCallOutput{CallID: "c1", Status: v1.StatusCompleted, Output: "late"},
 		&v1.Message{Role: v1.RoleSystem, Content: []v1.Part{&v1.TextPart{Text: "be brief"}}},

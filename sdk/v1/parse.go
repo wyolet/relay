@@ -23,6 +23,7 @@ func Parse(body []byte) (*Request, error) {
 		Tools         *ToolsConfig               `json:"tools"`
 		CacheConfig   *CacheConfig               `json:"cache_config"`
 		RequestConfig *RequestConfig             `json:"request_config"`
+		SessionConfig json.RawMessage            `json:"session_config"`
 		OutputMode    string                     `json:"output_mode"`
 		User          string                     `json:"user"`
 		Metadata      map[string]string          `json:"metadata"`
@@ -59,6 +60,14 @@ func Parse(body []byte) (*Request, error) {
 		}
 	}
 
+	var session *SessionConfig
+	if len(wire.SessionConfig) > 0 {
+		var err error
+		if session, err = ParseSessionConfig(wire.SessionConfig); err != nil {
+			return nil, err
+		}
+	}
+
 	if len(wire.Input) == 0 {
 		return nil, fmt.Errorf("input is required")
 	}
@@ -79,6 +88,7 @@ func Parse(body []byte) (*Request, error) {
 		Tools:         wire.Tools,
 		CacheConfig:   wire.CacheConfig,
 		RequestConfig: wire.RequestConfig,
+		SessionConfig: session,
 		OutputMode:    wire.OutputMode,
 		User:          wire.User,
 		Metadata:      wire.Metadata,

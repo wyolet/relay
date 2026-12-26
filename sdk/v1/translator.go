@@ -46,7 +46,21 @@ type WireRules struct {
 	SystemInPlace bool
 	// AsyncToolsNative writes tool calls and their outputs in the vendor's own form for calls that run in the background. A shape without one refuses it. Unlike the other rules it can follow from the request (TranslationConfig.AsyncTools) and not only from the upstream.
 	AsyncToolsNative bool
+	// CacheLifetime is the form CacheConfig.TTL is sent in, for an upstream model that does not take the one the shape's translator uses by itself. Empty keeps that one.
+	CacheLifetime CacheLifetimeForm
+	// InstructionsAsMessage sends Request.Instructions, with the text of the hoisted messages after them, as a developer message at the start of the input instead of in the shape's top-level field, for an upstream model that does not cache that field. Only a shape that has both forms takes it: OpenAI Responses.
+	InstructionsAsMessage bool
 }
+
+// CacheLifetimeForm is a value of WireRules.CacheLifetime.
+type CacheLifetimeForm string
+
+const (
+	// CacheLifetimeLongOnly is the translator's own form for a model that takes only its longest lifetime: a shorter TTL is not sent.
+	CacheLifetimeLongOnly CacheLifetimeForm = "long_only"
+	// CacheLifetimeOptions sends the TTL inside the shape's object of cache options.
+	CacheLifetimeOptions CacheLifetimeForm = "options"
+)
 
 // WireRulesSerializer is an optional companion to Translator for shapes whose request rendering depends on WireRules. A rule the shape cannot apply is an error, never ignored. SerializeRequestWithRules with zero rules equals SerializeRequest.
 type WireRulesSerializer interface {
@@ -66,4 +80,9 @@ type RequestAwareStream interface {
 // SummaryStream is an optional companion to Translator for callers that read only a stream's Summary (StreamSummarizer, ExtractSummary). NewSummaryStream returns the same to-canonical transform as NewToCanonicalStream plus a cheap predicate over each raw vendor frame (one event, separator stripped), called before the frame is translated: false means translating it cannot change the Summary, so the caller skips it. The predicate may read the transform's per-stream state, which is why one call returns both; the Translator value stays stateless.
 type SummaryStream interface {
 	NewSummaryStream() (toCanon func(chunk []byte) ([]byte, error), affectsSummary func(frame []byte) bool)
+}
+
+// StreamResponseID is an optional companion to Translator: StreamResponseID returns the response id the events in chunk, one or more events of the vendor's stream, carry on the wire, the first when several do and "" when none does. NewToCanonicalStream may make an id up for a stream that has none; this never does.
+type StreamResponseID interface {
+	StreamResponseID(chunk []byte) string
 }

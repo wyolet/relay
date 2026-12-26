@@ -93,8 +93,14 @@ func TestPayloadHook_Fill(t *testing.T) {
 		})
 	}
 
-	// A request with no start time is stamped now.
+	// A response body the runner itself cut short is flagged.
 	c, _ := enabledCtrl(0)
+	cut, _ := NewPayloadHook(c).Fill(optedIn("in"), &lifecycle.PostFlightEvent{Status: 500, ResponseBody: []byte("sta"), ResponseBodyTruncated: true})
+	if diff := cmp.Diff(truncated(fullRecord("in", "sta"), false, true), cut.(*Record)); diff != "" {
+		t.Errorf("cut response (-want +got):\n%s", diff)
+	}
+
+	// A request with no start time is stamped now.
 	lc := lifecycle.NewContext("req", "pipeline", time.Time{})
 	lc.PayloadLog = true
 	before := time.Now()

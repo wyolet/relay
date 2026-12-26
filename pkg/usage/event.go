@@ -2,9 +2,11 @@
 package usage
 
 import (
+	"strings"
 	"time"
 
 	sdkusage "github.com/wyolet/relay/sdk/usage"
+	v1 "github.com/wyolet/relay/sdk/v1"
 )
 
 // Event is the canonical per-request usage record: attribution, token
@@ -124,7 +126,23 @@ type Event struct {
 	CostNanos     *int64           `json:"cost_nanos,omitempty"     doc:"Cost in nano-USD (1 USD = 1e9), computed from the pricing in effect at request time. Absent means unpriced, which is not the same as 0."`
 	CostBreakdown map[string]int64 `json:"cost_breakdown,omitempty" doc:"Cost in nano-USD per meter, such as tokens.input."`
 	Pricing       string           `json:"pricing,omitempty"        doc:"Slug of the pricing sheet that applied."`
+
+	// SessionID, LastMessageID and Seq are the caller's session_config, or SessionID the session a known client's headers or a reported call's telemetry name, recorded with payload capture off too.
+	SessionID     string `json:"session_id,omitempty"      doc:"Id of the session the caller named for the request, in session_config, in the headers of a known client or as the conversation id of a reported call, unique within lane_account_id. Recorded with request capture off too."`
+	ResponseID    string `json:"response_id,omitempty"     doc:"Id of the response the caller received."`
+	LastMessageID string `json:"last_message_id,omitempty" doc:"Id of the response the caller said this request continues from."`
+	Seq           *int64 `json:"seq,omitempty"             doc:"The caller's own number for the request within its session; absent when not sent, which is not the same as 0."`
+	// RequestShape is the wire shape of the request as the client sent it, whichever shape the upstream was sent.
+	RequestShape string `json:"request_shape,omitempty" doc:"Wire shape of the request as the client sent it, such as canonical, openai, openai_responses or anthropic."`
+
+	// SessionParentID, SessionTitle and SessionMetadata are what the request said about its session. They ride on the event to storage only: a reader returns them on the Session, never on an event. A nil title or metadata was not sent; an empty one clears the session's.
+	SessionParentID string            `json:"session_parent_id,omitempty" hidden:"true"`
+	SessionTitle    *string           `json:"session_title,omitempty"     hidden:"true"`
+	SessionMetadata map[string]string `json:"session_metadata,omitzero"   hidden:"true"`
 }
+
+// SourceCount is the Source of a request that only counted tokens.
+const SourceCount = "count"
 
 // ErrorKindUpstream is the kind of an event whose provider answered with an error status (Status >= 400), whether relay passed the response through, gave up after trying every key, or was told about the call by a client.
 const ErrorKindUpstream = "upstream_error"
@@ -148,4 +166,12 @@ func CountsRefused(q EventQuery, groupBy string) bool {
 // SetDeliveryFailure updates an event collected before response delivery ended.
 func (e *Event) SetDeliveryFailure(status int, kind, message string) {
 	e.Status, e.ErrorKind, e.ErrorMessage = status, kind, message
+}
+
+// SetResponseID sets the id of the response the caller received. An id longer than a last_message_id can be, which no request could continue from, or with a NUL character, which not every usage store can hold, counts as none.
+func (e *Event) SetResponseID(id string) {
+	if len(id) > v1.MaxLastMessageIDBytes || strings.ContainsRune(id, 0) {
+		id = ""
+	}
+	e.ResponseID = id
 }

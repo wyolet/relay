@@ -84,6 +84,7 @@ func fullRequest(shapeName string) *v1.Request {
 		},
 		CacheConfig:   &v1.CacheConfig{Instructions: true, Tools: true, History: true, Key: "conv-1", TTL: "24h"},
 		RequestConfig: &v1.RequestConfig{Translation: &v1.TranslationConfig{AsyncTools: v1.AsyncToolsAuto}},
+		SessionConfig: &v1.SessionConfig{ID: "s-1", ParentID: "s-0", LastMessageID: "msg_0", Seq: ptr(int64(3)), Title: ptr("A title"), Metadata: map[string]string{"project": "p"}},
 		OutputMode:    v1.OutputModeStream,
 		User:          "user-1",
 		Metadata:      map[string]string{"team": "core"},

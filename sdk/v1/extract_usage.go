@@ -36,17 +36,19 @@ func ExtractUsage(tr Translator, body []byte) (usage.Tokens, error) {
 }
 
 // Summary is the canonical post-flight view of a response body: token
-// counts, the finish reason, and the served service tier. All are harvested
-// in a single decode (one ParseResponse / one SSE walk) so observers don't
-// double-parse.
+// counts, the finish reason, the served service tier and the response id. All
+// are harvested in a single decode (one ParseResponse / one SSE walk) so
+// observers don't double-parse.
 type Summary struct {
 	Tokens       usage.Tokens
 	FinishReason FinishReason
 	ServiceTier  string
+	// ResponseID is the id the body itself carries. It is empty when the body has none, and when the Translator lacks the companion that reads it: StreamResponseID for a stream.
+	ResponseID string
 }
 
 func (s Summary) isEmpty() bool {
-	return len(s.Tokens) == 0 && s.FinishReason == "" && s.ServiceTier == ""
+	return len(s.Tokens) == 0 && s.FinishReason == "" && s.ServiceTier == "" && s.ResponseID == ""
 }
 
 // merge overwrites s's fields with o's non-empty ones, so a later
@@ -60,6 +62,16 @@ func (s *Summary) merge(o Summary) {
 	}
 	if o.ServiceTier != "" {
 		s.ServiceTier = o.ServiceTier
+	}
+}
+
+// readResponseID keeps the first response id that chunk, wire bytes of tr's stream, carries.
+func (s *Summary) readResponseID(tr Translator, chunk []byte) {
+	if s.ResponseID != "" {
+		return
+	}
+	if r, ok := tr.(StreamResponseID); ok {
+		s.ResponseID = r.StreamResponseID(chunk)
 	}
 }
 
@@ -88,13 +100,13 @@ func ExtractSummary(tr Translator, body []byte) (Summary, error) {
 		if err != nil || resp == nil {
 			return Summary{}, nil
 		}
-		return Summary{Tokens: resp.Usage, FinishReason: resp.FinishReason, ServiceTier: resp.ServiceTier}, nil
+		return Summary{Tokens: resp.Usage, FinishReason: resp.FinishReason, ServiceTier: resp.ServiceTier, ResponseID: resp.ID}, nil
 	}
 
 	return extractSummaryFromSSE(tr, body), nil
 }
 
-// SummaryDecoder is an optional companion to Translator for ExtractSummary on sync JSON bodies: DecodeSummary decodes only the members a response's Summary is built from, returning what ParseResponse would yield for them, or an error wherever ParseResponse fails on a member it reads. A body ParseResponse rejects only for a member the Summary does not read still yields its Summary.
+// SummaryDecoder is an optional companion to Translator for ExtractSummary on sync JSON bodies: DecodeSummary decodes only the members a response's Summary is built from, returning what ParseResponse would yield for them, or an error wherever ParseResponse fails on a member it reads. The response id differs in two ways: it is empty where ParseResponse makes one up, and one that is not a string is ignored. A body ParseResponse rejects only for a member the Summary does not read still yields its Summary.
 type SummaryDecoder interface {
 	DecodeSummary(body []byte) (Summary, error)
 }
@@ -109,7 +121,9 @@ func extractSummaryFromSSE(tr Translator, body []byte) Summary {
 		// Translator declares no stream transform — the wire IS canonical.
 		// In that case the body itself is already canonical SSE; parse it
 		// directly without round-tripping through the translator.
-		return harvestSummaryFromCanonicalSSE(body)
+		found := harvestSummaryFromCanonicalSSE(body)
+		found.readResponseID(tr, body)
+		return found
 	}
 
 	// Split vendor body on blank-line boundaries; each frame is one SSE
@@ -123,7 +137,11 @@ func extractSummaryFromSSE(tr Translator, body []byte) Summary {
 		}
 		rest = rest[n:]
 		frame := NormalizeSSELineEnds(raw)
-		if len(frame) == 0 || (affectsSummary != nil && !affectsSummary(frame)) {
+		if len(frame) == 0 {
+			continue
+		}
+		found.readResponseID(tr, frame)
+		if affectsSummary != nil && !affectsSummary(frame) {
 			continue
 		}
 		// The closure expects each chunk terminated by the SSE blank-line

@@ -195,6 +195,12 @@ func TestCCSerializeRequestWithRules_UnsupportedField(t *testing.T) {
 	if _, err := (CCTranslator{}).SerializeRequestWithRules(eventRequest(), v1.WireRules{SystemInPlace: true, SystemAsUser: true}); err == nil {
 		t.Fatal("want an error for contradicting system rules")
 	}
+	if _, err := (CCTranslator{}).SerializeRequestWithRules(eventRequest(), v1.WireRules{CacheLifetime: "forever"}); err == nil {
+		t.Fatal("want an error for an unknown cache lifetime")
+	}
+	if _, err := (CCTranslator{}).SerializeRequestWithRules(eventRequest(), v1.WireRules{InstructionsAsMessage: true}); err == nil {
+		t.Fatal("want an error for a rule of the Responses shape")
+	}
 }
 
 func ccMessages(t *testing.T, req *v1.Request, rules v1.WireRules) []json.RawMessage {

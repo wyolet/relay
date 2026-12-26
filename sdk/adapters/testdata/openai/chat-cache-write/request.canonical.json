@@ -1,0 +1,20 @@
+{
+  "model": "gpt-5.6-sol",
+  "instructions": "Policy handbook, version 9.",
+  "input": [
+    {
+      "type": "message",
+      "role": "user",
+      "content": [
+        {
+          "type": "input_text",
+          "text": "How many vacation days do I get?"
+        }
+      ]
+    }
+  ],
+  "cache_config": {
+    "key": "handbook-v9"
+  },
+  "output_mode": "sync"
+}

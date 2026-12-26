@@ -4,5 +4,6 @@
     "output": 60
   },
   "finish_reason": "tool_calls",
-  "service_tier": ""
+  "service_tier": "",
+  "response_id": "msg_tool1"
 }

@@ -32,6 +32,7 @@ var ValidGroupBy = []string{
 	"team",
 	"principal",
 	"relay_key",
+	"session_id",
 }
 
 // MaxTagKeyLen caps a single tag key. Enforced at write time
@@ -81,17 +82,36 @@ func Grouped(groupBy string) bool {
 	return groupBy != "" && groupBy != GroupByNone
 }
 
-// GroupLabel is a row's Group map: nil for "", {} for GroupByNone, {groupBy: value} otherwise. Every backend builds labels through it so the shape cannot drift.
-func GroupLabel(groupBy, value string) map[string]string {
+// GroupKey tells the groups of one dimension apart. Account is set only when BySession: a session id is unique within its account and no further.
+type GroupKey struct{ Value, Account string }
+
+const sessionDim = "session_id"
+
+// BySession reports whether dim takes a session as its value: the pair of lane_account_id and session_id, which an event lacking either does not have.
+func BySession(dim string) bool { return dim == sessionDim }
+
+// groupOf is the group of ev, with ok false when ev is in none of the dimension's groups.
+func groupOf(ev Event, groupBy string) (key GroupKey, ok bool) {
+	if BySession(groupBy) {
+		return GroupKey{Value: ev.SessionID, Account: ev.LaneAccountID}, ev.SessionID != "" && ev.LaneAccountID != ""
+	}
+	return GroupKey{Value: groupKey(ev, groupBy)}, true
+}
+
+// GroupLabel is a row's Group map: nil for "", {} for GroupByNone, the account and the session id when BySession, {groupBy: value} otherwise. Every backend builds labels through it so the shape cannot drift.
+func GroupLabel(groupBy string, key GroupKey) map[string]string {
 	switch groupBy {
 	case "":
 		return nil
 	case GroupByNone:
 		return map[string]string{}
+	case sessionDim:
+		return map[string]string{"lane_account_id": key.Account, sessionDim: key.Value}
 	}
-	return map[string]string{groupBy: value}
+	return map[string]string{groupBy: key.Value}
 }
 
+// groupKey is ev's value in the groupBy column alone; groupOf adds the account a session id belongs to.
 func groupKey(ev Event, groupBy string) string {
 	if !Grouped(groupBy) {
 		return ""
@@ -151,6 +171,8 @@ func groupKey(ev Event, groupBy string) string {
 		return ev.Principal
 	case "relay_key":
 		return ev.RelayKey
+	case "session_id":
+		return ev.SessionID
 	default: // "source"
 		return ev.Source
 	}

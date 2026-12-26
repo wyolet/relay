@@ -1,7 +1,8 @@
 package usage
 
 import (
-	"sort"
+	"cmp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -13,16 +14,35 @@ import (
 
 // FilterEvents returns the subset of events matching q's time cutoff,
 // dimension filters, and status range. It does not sort or apply Limit;
-// use SortAndLimit for that.
+// use SortAndLimit for that. events must be everything the store holds:
+// a session's parent may be named by an event q itself leaves out.
 func FilterEvents(events []Event, q EventQuery) []Event {
-	cutoff := lowerBound(q)
+	matches := matcher(events, q)
 	out := events[:0:0]
 	for _, ev := range events {
-		if matches(ev, q, cutoff) {
+		if matches(ev) {
 			out = append(out, ev)
 		}
 	}
 	return out
+}
+
+// matcher is q's predicate over the events of a store.
+func matcher(events []Event, q EventQuery) func(Event) bool {
+	cutoff := lowerBound(q)
+	if len(q.ParentID) == 0 {
+		return func(ev Event) bool { return matches(ev, q, cutoff) }
+	}
+	children := map[GroupKey]bool{}
+	for _, s := range SessionEntries(events) {
+		if inList(q.ParentID, s.ParentID.Value) {
+			children[GroupKey{Value: s.ID, Account: s.AccountID}] = true
+		}
+	}
+	return func(ev Event) bool {
+		session, ok := groupOf(ev, sessionDim)
+		return ok && children[session] && matches(ev, q, cutoff)
+	}
 }
 
 // lowerBound resolves q's lower time bound: From, else now-Since, else zero (unbounded).
@@ -36,20 +56,22 @@ func lowerBound(q EventQuery) time.Time {
 	return time.Time{}
 }
 
-// SortAndLimit sorts events newest-first and caps to limit (clamped to
-// [DefaultEventLimit, MaxEventLimit] when out of range).
-func SortAndLimit(events []Event, limit int) []Event {
+// SortAndLimit sorts events newest first, or oldest first with
+// q.OldestFirst, and caps to q.Limit (clamped to [DefaultEventLimit,
+// MaxEventLimit] when out of range).
+func SortAndLimit(events []Event, q EventQuery) []Event {
+	limit := q.Limit
 	if limit <= 0 {
 		limit = DefaultEventLimit
 	}
 	if limit > MaxEventLimit {
 		limit = MaxEventLimit
 	}
-	sort.Slice(events, func(i, j int) bool {
-		if !events[i].Timestamp.Equal(events[j].Timestamp) {
-			return events[i].Timestamp.After(events[j].Timestamp)
+	slices.SortFunc(events, func(a, b Event) int {
+		if !q.OldestFirst {
+			a, b = b, a
 		}
-		return events[i].RequestID > events[j].RequestID // stable keyset tiebreak
+		return cmp.Or(a.Timestamp.Compare(b.Timestamp), cmp.Compare(a.RequestID, b.RequestID))
 	})
 	if len(events) > limit {
 		events = events[:limit]
@@ -57,6 +79,7 @@ func SortAndLimit(events []Event, limit int) []Event {
 	return events
 }
 
+// matches applies every filter of q but ParentID, which one event alone cannot answer.
 func matches(ev Event, q EventQuery, cutoff time.Time) bool {
 	// Lower bound: cutoff (From, or now-Since — resolved by caller).
 	if !cutoff.IsZero() && ev.Timestamp.Before(cutoff) {
@@ -68,13 +91,12 @@ func matches(ev Event, q EventQuery, cutoff time.Time) bool {
 	if !q.Before.IsZero() && !ev.Timestamp.Before(q.Before) {
 		return false
 	}
-	// Keyset cursor: strictly older than (CursorTS, CursorID) under
-	// (ts DESC, request_id DESC).
 	if !q.CursorTS.IsZero() {
-		if ev.Timestamp.After(q.CursorTS) {
-			return false
+		fromCursor := cmp.Or(ev.Timestamp.Compare(q.CursorTS), cmp.Compare(ev.RequestID, q.CursorID))
+		if q.OldestFirst {
+			fromCursor = -fromCursor
 		}
-		if ev.Timestamp.Equal(q.CursorTS) && ev.RequestID >= q.CursorID {
+		if fromCursor >= 0 {
 			return false
 		}
 	}
@@ -117,7 +139,7 @@ func matches(ev Event, q EventQuery, cutoff time.Time) bool {
 	if !inList(q.HostID, ev.HostID) {
 		return false
 	}
-	if !inList(q.Source, ev.Source) {
+	if !inList(q.Source, ev.Source) || slices.Contains(q.NotSource, ev.Source) {
 		return false
 	}
 	if !inList(q.FinishReason, ev.FinishReason) {
@@ -127,6 +149,12 @@ func matches(ev Event, q EventQuery, cutoff time.Time) bool {
 		return false
 	}
 	if !inList(q.Refusal, ev.Refusal) {
+		return false
+	}
+	if !inList(q.SessionID, ev.SessionID) {
+		return false
+	}
+	if !inList(q.ResponseID, ev.ResponseID) {
 		return false
 	}
 	if q.StatusMin > 0 && ev.Status < q.StatusMin {

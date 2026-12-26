@@ -140,6 +140,7 @@ func TestEventOfAStreamedCallAsAnSDKExportsIt(t *testing.T) {
 	cost := int64(5_610_000)
 	want.CostNanos, want.CostBreakdown = &cost, map[string]int64{"tokens.input": 2_400_000, "tokens.output": 3_210_000}
 	want.Extras["operation"], want.Extras["response_id"] = "generate_content", "resp_stream_1"
+	want.SessionID, want.ResponseID = "", "resp_stream_1"
 	delete(want.Extras, "session_id")
 	if diff := cmp.Diff([]usagelog.Event{want}, fx.events); diff != "" {
 		t.Fatalf("recorded events (-want +got):\n%s", diff)

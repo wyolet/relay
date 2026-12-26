@@ -36,6 +36,7 @@ func TestControlOpenAPI(t *testing.T) {
 			"HostSpec":           {"policies", "policyIds"},
 			"TeamSpec":           {"budget", "budgetId", "budgetIds"},
 			"ProjectSpec":        {"budget", "budgetId", "budgetIds"},
+			"Event":              {"session_parent_id", "session_title", "session_metadata"},
 		} {
 			props := schemaProps(t, doc, schema)
 			for _, f := range fields {
@@ -61,7 +62,10 @@ func TestControlOpenAPI(t *testing.T) {
 			"AccountReceiver":        {"kind", "id"},
 			"PoolSpec":               {"hostId", "accountIds", "credentialIds", "selection"},
 			"BudgetSpec":             {"amountUsd", "period", "mode"},
-			"Event":                  {"lane_account_id", "via_account_id"},
+			"Event":                  {"lane_account_id", "via_account_id", "session_id", "response_id", "last_message_id", "seq", "request_shape"},
+			"Session":                {"account_id", "id", "parent_id", "title", "metadata", "first_seen", "last_seen", "requests", "error_count", "tokens", "cache_hit_share", "cost_nanos", "unpriced", "models"},
+			"sessionWithTurns":       {"account_id", "id", "requests", "turns", "next_cursor"},
+			"sessionTurn":            {"request_id", "ts", "status", "model", "response_id", "last_message_id", "seq", "content", "shape", "messages", "reply", "reply_incomplete"},
 			"conflictBody":           {"blockers"},
 			"deletePlanConflictBody": {"error", "plan"},
 			"DeletePlan":             {"target", "deletes", "deletesHidden", "changes", "changesHidden", "blocks", "blocksHidden", "implicit", "fingerprint"},
@@ -89,6 +93,7 @@ func TestControlOpenAPI(t *testing.T) {
 			{"AccountSpec", "kind", []string{"team", "project", "personal", "member", "service", "provider"}},
 			{"Event", "refusal", []string{"model_not_allowed", "host_not_reachable", "no_capacity"}},
 			{"APIErrorBody", "refusal", []string{"model_not_allowed", "host_not_reachable", "no_capacity"}},
+			{"sessionTurn", "content", []string{"available", "not_captured", "truncated", "unreadable", "no_access", "unsupported"}},
 			{"BudgetSpec", "period", []string{"day", "week", "month"}},
 			{"BudgetSpec", "mode", []string{"hard", "alert"}},
 			{"DeletePlanBlock", "reason", []string{"uses_policy", "links_budget", "links_rate_limit", "names_secret", "required_reference", "last_entry", "not_permitted"}},
@@ -175,15 +180,15 @@ func TestControlOpenAPI(t *testing.T) {
 		}
 	})
 
-	t.Run("usage and logs filter on lane, share and refusal", func(t *testing.T) {
-		for _, path := range []string{"/usage/events", "/logs"} {
+	t.Run("usage and logs filter on lane, share, refusal and session", func(t *testing.T) {
+		for _, path := range []string{"/usage/events", "/usage/summary", "/usage/timeseries", "/usage/facets", "/logs"} {
 			params, _ := operation(t, doc, path, "get")["parameters"].([]any)
 			var names []string
 			for _, p := range params {
 				name, _ := p.(map[string]any)["name"].(string)
 				names = append(names, name)
 			}
-			for _, name := range []string{"refusal", "lane_account_id", "via_account_id"} {
+			for _, name := range []string{"refusal", "lane_account_id", "via_account_id", "session_id", "parent_id"} {
 				if !slices.Contains(names, name) {
 					t.Errorf("GET %s does not filter on %s", path, name)
 				}

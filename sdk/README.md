@@ -40,11 +40,31 @@ if cost, ok := resp.Cost(); ok { // priced from the catalog; not set in proxy mo
 
 In `telemetry` and `direct` mode, `Models` and `Catalog` read the latest release from `https://catalog.wyolet.com`. Set `WR_CATALOG_URL` to use another catalog server, or to `off` to use only the embedded catalog.
 
+## Sessions
+
+`SessionConfig` names the session a request belongs to, and relay reports cost, cache use and turns per session. Make the id once per session, store it, and send it with every request:
+
+```go
+sessionID := client.NewSessionID() // once per session; store it with the conversation
+
+resp, err := c.Generate(ctx, &v1.Request{
+	Input:         history,
+	SessionConfig: &v1.SessionConfig{ID: sessionID, LastMessageID: previousResponseID},
+})
+```
+
+- A repeated id continues the old session. The client never sets one by itself.
+- The same id in another account is another session, and a relay key and an inference token of one user can run in different accounts.
+- Without `LastMessageID`, relay looks for the turn a request continues from among the 20 turns before it.
+- Relay stores `SessionConfig` with payload logging off too, so put nothing sensitive in it. An admin can [erase](https://docs.wyolet.com/concepts/payload-logging#erasing-captured-bodies) titles and metadata. None of it reaches a provider.
+
+The [Go SDK guide](https://docs.wyolet.com/go-sdk#sessions) has the whole example.
+
 ## Packages
 
 | Package | Contents |
 |---|---|
-| `client` | `ForMode`, `Relay`, `RelayWS`, `For`, and explicit `OpenAI` / `Anthropic` / `Gemini` constructors; `Generate`, `GenerateStream`, `Cost` |
+| `client` | `ForMode`, `Relay`, `RelayWS`, `For`, and explicit `OpenAI` / `Anthropic` / `Gemini` constructors; `Generate`, `GenerateStream`, `Cost`; `NewSessionID` |
 | `v1` | the canonical request, response and stream event types, and the `Translator` interface |
 | `adapters/openai`, `adapters/anthropic`, `adapters/gemini` | translators between each vendor's wire shapes and `v1` |
 | `catalog`, `catalogsource` | the embedded catalog, model reference resolution, per-binding cost; loading newer catalog releases |

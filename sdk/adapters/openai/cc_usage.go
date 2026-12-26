@@ -7,34 +7,26 @@ import (
 // ccUsageToCanonical maps CC's Usage block to the canonical
 // orthogonal-meter Tokens map.
 //
-// OpenAI's prompt_tokens INCLUDES cached tokens; canonical "input"
-// means non-cached input only (consistent with Anthropic semantics).
-// We subtract cached_tokens from prompt_tokens so input + cache_read
-// reconstructs the prompt total. Note the output side is NOT fully
+// The prompt side is split by addPromptTokens. Note the output side is NOT fully
 // orthogonal: reasoning/audio_output/predictions are sub-breakdowns of
 // completion, so Tokens.Sum() over this map double-counts them. The
-// honest request total is input + cache_read + output (== prompt +
-// completion), never Sum() — see canonicalUsageToCC.
+// honest request total is input + cache_read + cache_creation + output
+// (== prompt + completion), never Sum() — see canonicalUsageToCC.
 func ccUsageToCanonical(u *Usage) usage.Tokens {
 	if u == nil {
 		return nil
 	}
 	t := usage.Tokens{}
-	cached := int64(0)
+	var details PromptTokenDetails
 	if u.PromptDetails != nil {
-		cached = int64(u.PromptDetails.CachedTokens)
+		details = *u.PromptDetails
 	}
-	if v := int64(u.PromptTokens) - cached; v > 0 {
-		t["input"] = v
-	}
+	addPromptTokens(t, u.PromptTokens, details.CachedTokens, details.CacheWriteTokens, details.CacheWriteDetails)
 	if u.CompletionTokens > 0 {
 		t["output"] = int64(u.CompletionTokens)
 	}
-	if cached > 0 {
-		t["cache_read"] = cached
-	}
-	if u.PromptDetails != nil && u.PromptDetails.AudioTokens > 0 {
-		t["audio_input"] = int64(u.PromptDetails.AudioTokens)
+	if details.AudioTokens > 0 {
+		t["audio_input"] = int64(details.AudioTokens)
 	}
 	if u.CompletionDetails != nil {
 		if u.CompletionDetails.ReasoningTokens > 0 {
@@ -56,6 +48,37 @@ func ccUsageToCanonical(u *Usage) usage.Tokens {
 	return t
 }
 
+// addPromptTokens splits OpenAI's prompt total, which includes the tokens read from and written to the cache, into the disjoint input, cache_read and cache_creation. Some answers report writes that overlap the reads, so writes are capped at what the reads leave: the three never exceed the prompt.
+func addPromptTokens(t usage.Tokens, prompt, cached, written int, writes *CacheWriteDetails) {
+	uncached := max(prompt-cached, 0)
+	written = min(max(written, 0), uncached)
+	if v := uncached - written; v > 0 {
+		t["input"] = int64(v)
+	}
+	if cached > 0 {
+		t["cache_read"] = int64(cached)
+	}
+	if written > 0 {
+		t["cache_creation"] = int64(written)
+	}
+	if writes == nil {
+		return
+	}
+	if v := min(writes.TTL12hTokens, written); v > 0 {
+		t["cache_creation_12h"] = int64(v)
+	}
+}
+
+// canonicalCacheWrites returns cache_write_tokens and, when 12-hour writes were reported, their split by lifetime; without them the lifetimes are unknown (another vendor's writes have others).
+func canonicalCacheWrites(t usage.Tokens) (int, *CacheWriteDetails) {
+	written, long := int(t["cache_creation"]), int(t["cache_creation_12h"])
+	if long <= 0 {
+		// canonical: cache_creation_1h dropped — OpenAI has no 1-hour lifetime; the tokens stay counted in cache_write_tokens.
+		return written, nil
+	}
+	return written, &CacheWriteDetails{TTL30mTokens: max(written-long, 0), TTL12hTokens: long}
+}
+
 // canonicalUsageToCC maps a canonical orthogonal-meter map back to
 // CC's Usage block. prompt_tokens counts every input token (input +
 // cache_read + cache_creation), as OpenAI's does. total_tokens is prompt + completion —
@@ -74,7 +97,8 @@ func canonicalUsageToCC(t usage.Tokens) *Usage {
 		CompletionTokens: completion,
 		TotalTokens:      prompt + completion,
 	}
-	if pd := (PromptTokenDetails{CachedTokens: cached, AudioTokens: int(t["audio_input"])}); pd != (PromptTokenDetails{}) {
+	written, writes := canonicalCacheWrites(t)
+	if pd := (PromptTokenDetails{CachedTokens: cached, CacheWriteTokens: written, CacheWriteDetails: writes, AudioTokens: int(t["audio_input"])}); pd != (PromptTokenDetails{}) {
 		cu.PromptDetails = &pd
 	}
 	cd := CompletionTokenDetails{

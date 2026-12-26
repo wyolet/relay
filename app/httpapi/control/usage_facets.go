@@ -13,7 +13,7 @@ import (
 
 type usageFacetsInput struct {
 	UsageFilterInput
-	Dims  []string `query:"dims,explode" doc:"Required. Dimensions to list values for, repeated (dims=model_id&dims=host_id) or comma-separated, at most 16, no duplicates: any group_by value except \"none\"."`
+	Dims  []string `query:"dims,explode" doc:"Required. Dimensions to list values for, repeated (dims=model_id&dims=host_id) or comma-separated, at most 16, no duplicates: any group_by value except \"none\". session_id lists each id once, over all accounts, as its filter matches it."`
 	Limit int      `query:"limit" doc:"Values returned per dimension. Default 50, max 200."`
 }
 

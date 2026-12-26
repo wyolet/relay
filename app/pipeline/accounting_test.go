@@ -256,3 +256,30 @@ func TestCancelAfterDispatchKeepsRequestCharge(t *testing.T) {
 	}
 	wantCallerLimited(t, err, pol)
 }
+
+// cacheWriteAdapter reports a prompt that was written to the cache whole, by an upstream that counts it as input.
+type cacheWriteAdapter struct{ sseAdapter }
+
+func (a *cacheWriteAdapter) ExtractTokens([]byte) pkgusage.Tokens {
+	return pkgusage.Tokens{"cache_creation": 40, "output": 1}
+}
+
+func (a *cacheWriteAdapter) CacheWritesInInput() bool { return true }
+
+func TestCacheWritesInsideInputChargeTheInputLimit(t *testing.T) {
+	pol := budgetCounters(ratelimit.MeterTokensInput, ratelimit.StrategySlidingWindow, 39)
+	pl, mem := budgetPipeline(t)
+	run := func() (*pipeline.Result, error) {
+		return pl.Run(context.Background(), &pipeline.Request{Body: []byte("{}"), Headers: http.Header{}, Adapter: &cacheWriteAdapter{sseAdapter{body: "{}"}}, Hops: budgetHops(pol)})
+	}
+	res, err := run()
+	if err != nil {
+		t.Fatalf("first run: %v", err)
+	}
+	_, _ = io.Copy(io.Discard, res.Body)
+	_ = res.Body.Close()
+	waitBudgetCommit(t, mem)
+
+	_, err = run()
+	wantCallerLimited(t, err, pol)
+}

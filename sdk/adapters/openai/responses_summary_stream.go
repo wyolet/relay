@@ -21,3 +21,8 @@ func responsesAffectsSummary(frame []byte) bool {
 	}
 	return false
 }
+
+// StreamResponseID implements v1.StreamResponseID: response.created and the other events about the response as a whole carry it.
+func (ResponsesTranslator) StreamResponseID(chunk []byte) string {
+	return sse.FirstStringAt(chunk, "response", "id")
+}

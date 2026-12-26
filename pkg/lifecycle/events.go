@@ -42,4 +42,8 @@ type PostFlightEvent struct {
 	// READ-ONLY across parallel observers. To transform, copy first
 	// via bytes.Clone.
 	ResponseBody []byte
+
+	// ResponseBodyTruncated is set when ResponseBody is only the start of
+	// what the upstream sent.
+	ResponseBodyTruncated bool
 }

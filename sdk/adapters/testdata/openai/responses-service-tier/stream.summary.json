@@ -4,5 +4,6 @@
     "output": 2
   },
   "finish_reason": "stop",
-  "service_tier": "flex"
+  "service_tier": "flex",
+  "response_id": "resp_tier"
 }

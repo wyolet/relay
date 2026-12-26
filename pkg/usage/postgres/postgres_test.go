@@ -44,7 +44,7 @@ func TestIntegration_RoundTrip(t *testing.T) {
 		t.Fatalf("New: %v", err)
 	}
 	defer func() {
-		_, _ = s.pool.Exec(ctx, "DROP TABLE IF EXISTS "+table)
+		dropTables(s.pool, table)
 		s.Close()
 	}()
 
@@ -324,7 +324,7 @@ func TestIntegration_EnsureSchemaAddsRelayKey(t *testing.T) {
 		t.Fatalf("connect: %v", err)
 	}
 	defer pool.Close()
-	defer func() { _, _ = pool.Exec(ctx, "DROP TABLE IF EXISTS "+table) }()
+	defer dropTables(pool, table)
 
 	// The older schema is this file's DDL cut before the new column, so the fixture can't drift from the current one.
 	withoutKey := strings.SplitN(fmt.Sprintf(createTableSQL, table), ",\n    relay_key ", 2)[0] + "\n)"
@@ -365,7 +365,7 @@ func TestIntegration_EnsureSchemaAddsPoolAndAccount(t *testing.T) {
 		t.Fatalf("connect: %v", err)
 	}
 	defer pool.Close()
-	defer func() { _, _ = pool.Exec(ctx, "DROP TABLE IF EXISTS "+table) }()
+	defer dropTables(pool, table)
 
 	withoutPool := strings.SplitN(fmt.Sprintf(createTableSQL, table), ",\n    pool_id ", 2)[0] + "\n)"
 	if _, err := pool.Exec(ctx, withoutPool); err != nil {
@@ -403,7 +403,7 @@ func TestIntegration_EnsureSchemaAddsPoolAndAccount(t *testing.T) {
 	}
 }
 
-// A table from before refusal, lane_account_id and via_account_id is upgraded in place by New: its rows read back without them, and new rows carry and filter on them.
+// A table from before refusal, lane_account_id, via_account_id and the session columns is upgraded in place by New: its rows read back without them, and new rows carry and filter on them.
 func TestIntegration_EnsureSchemaAddsRefusalAndLane(t *testing.T) {
 	dsn := os.Getenv("RELAY_TEST_PG_DSN")
 	if dsn == "" {
@@ -417,7 +417,7 @@ func TestIntegration_EnsureSchemaAddsRefusalAndLane(t *testing.T) {
 		t.Fatalf("connect: %v", err)
 	}
 	defer pool.Close()
-	defer func() { _, _ = pool.Exec(ctx, "DROP TABLE IF EXISTS "+table) }()
+	defer dropTables(pool, table)
 
 	older := strings.SplitN(fmt.Sprintf(createTableSQL, table), ",\n    refusal ", 2)[0] + "\n)"
 	if _, err := pool.Exec(ctx, older); err != nil {
@@ -438,7 +438,8 @@ func TestIntegration_EnsureSchemaAddsRefusalAndLane(t *testing.T) {
 	if err != nil || len(got) != 1 {
 		t.Fatalf("Events: err=%v rows=%+v", err, got)
 	}
-	if got[0].ErrorKind != "rate_limited" || got[0].Refusal != "" || got[0].LaneAccountID != "" || got[0].ViaAccountID != "" {
+	if got[0].ErrorKind != "rate_limited" || got[0].Refusal != "" || got[0].LaneAccountID != "" || got[0].ViaAccountID != "" ||
+		got[0].SessionID != "" || got[0].ResponseID != "" || got[0].LastMessageID != "" || got[0].Seq != nil || got[0].RequestShape != "" {
 		t.Fatalf("old row: %+v", got[0])
 	}
 

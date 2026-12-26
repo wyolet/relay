@@ -151,3 +151,9 @@ type SessionKeyer interface {
 	// SessionKey returns the conversation identifier h carries, or "" when the client sent none.
 	SessionKey(h http.Header) string
 }
+
+// SessionNamer is implemented by a profile whose client's headers say which session a request belongs to, a subagent's requests being a session of their own. SessionKey is separate: it stays the same for a conversation and its subagents.
+type SessionNamer interface {
+	// Session returns the session's id and the id of the session it was started from, each "" when h names none. Neither is checked for length.
+	Session(h http.Header) (id, parentID string)
+}
