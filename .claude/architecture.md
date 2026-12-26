@@ -52,7 +52,7 @@ Four Go modules are wired by `go.work`: the server at the root, `sdk/`, `auth/` 
 | Packages | Hold |
 |---|---|
 | `catalogkind/*` | the catalog kinds without storage: `provider`, `host`, `model`, `pricing`, `binding`, `policy`, `ratelimit`, with their validation, the YAML reader (`manifest`), and `embed`, `archive`, `families` |
-| `meta`, `ids`, `slug`, `modelref`, `adapters` | identity fields, UUIDv7, slugs, the model reference syntax, wire shape names |
+| `meta`, `ids`, `slug`, `adapters` | identity fields, UUIDv7, unique slugs for new rows (the slug rule itself is `sdk/slug`), wire shape names |
 | `engine` | keeps derived state consistent with input rows; `app/plan` runs on it |
 | `kv`, `coord`, `ratelimit` | the key-value store and its backends, coordination between pods, the Lua rate limiter |
 | `lifecycle` | the per-request context, hooks, stream observers and collectors |
@@ -68,7 +68,7 @@ Nothing under `pkg/catalogkind/` links `app/` or `internal/`, tests included, so
 
 ### `sdk/`, `auth/`, `secret/`: standalone modules
 
-- **`sdk/`** is the public client library. `sdk/v1` is the canonical protocol: types, the `Translator` interface, the registry and the stream events. `sdk/adapters/{openai,anthropic,gemini}` translate vendor shapes. `sdk/client` is the client, `sdk/catalog` the embedded catalog with reference resolution and cost, `sdk/catalogsource`, `sdk/modeldir` and `sdk/modelroutes` other ways to load models and routes, `sdk/usage` token and timing shapes, `sdk/telemetry` the reporter of direct calls, `sdk/oauth` OAuth flows, `sdk/wirerules` upstreams that deviate from a shape.
+- **`sdk/`** is the public client library. `sdk/v1` is the canonical protocol: types, the `Translator` interface, the registry and the stream events. `sdk/adapters/{openai,anthropic,gemini}` translate vendor shapes. `sdk/client` is the client, `sdk/catalog` the embedded catalog with reference resolution and cost, `sdk/modelref` the model reference syntax, `sdk/slug` the rule that makes slugs, `sdk/catalogsource`, `sdk/modeldir` and `sdk/modelroutes` other ways to load models and routes, `sdk/usage` token and timing shapes, `sdk/telemetry` the reporter of direct calls, `sdk/oauth` OAuth flows, `sdk/wirerules` upstreams that deviate from a shape.
 - **`auth/`** is authentication and authorization with no relay vocabulary: principals, the directory of users, teams and roles with its Postgres store, RBAC, OIDC, SCIM, sessions, passwords, API keys and tokens.
 - **`secret/`** holds secret references and resolvers, the sealed format (`aead`, XAES-256-GCM), key-encryption keys (`kek`), the per-scope data-key ring (`keyring`), cloud credentials (`cloud`) and fetch-only backends for AWS, GCP, Azure and Bitwarden (`backend`).
 
@@ -139,7 +139,7 @@ Every resource carries `pkg/meta` metadata:
 
 ## Model resolution
 
-`pkg/modelref` parses references: `provider`, `provider/model`, `provider/model@host`, `provider@host` and `@host`. Policies use them to grant models.
+`sdk/modelref` parses references: `provider`, `provider/model`, `provider/model@host`, `provider@host` and `@host`. Policies use them to grant models.
 
 A request's model is matched against catalog names first and against the models' `spec.aliases` last: exact aliases, then patterns with one `*` after a literal prefix. An alias resolves to the model's `pointer` snapshot and the caller's string goes upstream unchanged, unless the binding's `upstreamName` applies. An alias is only a lookup key and never appears in a policy.
 

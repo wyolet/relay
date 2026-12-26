@@ -18,11 +18,10 @@ package modelref
 import (
 	"errors"
 	"fmt"
-	"regexp"
 	"strconv"
 	"strings"
 
-	"github.com/wyolet/relay/pkg/slug"
+	"github.com/wyolet/relay/sdk/slug"
 )
 
 // Ref is the parsed form of a ref string. The string itself is preserved
@@ -74,14 +73,8 @@ func (r Ref) Kind() Kind {
 	return KindBinding
 }
 
-var (
-	// slug matches DNS-1123 labels (allowing leading/trailing alnum,
-	// hyphens within). 1..63 chars.
-	slugRe = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
-
-	// ErrEmpty is returned for an empty input string.
-	ErrEmpty = errors.New("modelref: empty ref")
-)
+// ErrEmpty is returned for an empty input string.
+var ErrEmpty = errors.New("modelref: empty ref")
 
 // SyntaxError describes a malformed ref. Carries the raw input + a
 // human-friendly explanation suitable for surfacing in 400 responses.
@@ -98,7 +91,7 @@ func (e *SyntaxError) Error() string {
 // *SyntaxError on a malformed input. The parser never touches the
 // catalog — it only enforces grammar.
 //
-// Each segment (provider, model, host) is slug-normalized via pkg/slug
+// Each segment (provider, model, host) is slug-normalized via sdk/slug
 // before matching, so authors can paste real-world names (e.g.
 // "openai/gpt-5.5") and the ref resolves against the catalog's slug
 // form ("openai/gpt-5-5"). The `/` and `@` separators are structural
@@ -111,7 +104,7 @@ func Parse(s string) (Ref, error) {
 
 	normalize := func(raw, segment string) (string, error) {
 		n := slug.From(raw)
-		if n == "" || !slugRe.MatchString(n) {
+		if !slug.Valid(n) {
 			return "", &SyntaxError{Raw: ref.Raw, Reason: segment + " has no slug-compatible characters"}
 		}
 		// Normalizing would drop the * and leave a literal prefix that names
