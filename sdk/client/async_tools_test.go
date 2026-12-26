@@ -256,3 +256,23 @@ func TestRelay_SendsThePlaceholderUnchanged(t *testing.T) {
 		t.Errorf("sent %s, want all three placeholders", rec.reqs[0].Body)
 	}
 }
+
+// Without relay the client itself refuses what Anthropic would, and names the tool.
+func TestDirectClient_ToolOfARunningCallStaysDefined(t *testing.T) {
+	sent := &bodyCapture{}
+	c := Anthropic("https://api.anthropic.com", "sk", WithHTTPClient(&http.Client{Transport: sent}))
+	req := runningCallRequest()
+	req.Model, req.Input = v1.ModelRefs{"claude-opus-5"}, req.Input[:2]
+	req.RequestConfig.Translation.AsyncTools = v1.AsyncToolsNative
+
+	_, err := c.Generate(context.Background(), req)
+	if !errors.Is(err, v1.ErrUnsupportedRequest) || !strings.Contains(err.Error(), `"shell"`) || len(sent.bodies) != 0 {
+		t.Errorf("err = %v after %d requests, want one that names the tool and no request", err, len(sent.bodies))
+	}
+
+	req.RequestConfig.Translation.AsyncTools = v1.AsyncToolsFallback
+	_, _ = c.Generate(context.Background(), req)
+	if len(sent.bodies) != 1 {
+		t.Errorf("%d requests with fallback, want 1", len(sent.bodies))
+	}
+}

@@ -1,6 +1,10 @@
 package anthropic
 
 import (
+	"fmt"
+	"slices"
+	"strings"
+
 	"github.com/wyolet/relay/sdk/internal/calltext"
 	"github.com/wyolet/relay/sdk/polyfill"
 	v1 "github.com/wyolet/relay/sdk/v1"
@@ -19,9 +23,13 @@ func addsWaitTool(req *v1.Request, rules v1.WireRules) bool {
 	return rules.AsyncToolsNative && polyfill.DeclaresWaitTool(polyfill.Messages, req)
 }
 
-// asyncToolResults returns req without the replies polyfill.WithoutUnseenReplies leaves out and with its outputs in the order of polyfill.OutputsFirst, each in the form of asyncToolResult. req is never modified.
+// answerFirstText follows every message of the user that arrived while a call ran. Claude could otherwise wait without answering: text it writes before a wait may not reach the user.
+const answerFirstText = "Note from the program that runs your tools, not from the user: answer the user's message above in text first, even if you can only say that the work is still running. Do not call wait in that response."
+
+// asyncToolResults returns req in the form Anthropic accepts: the user's messages as askForAnswers writes them, without the replies polyfill.WithoutUnseenReplies leaves out, and with its outputs in the order of polyfill.OutputsFirst, joined by joinOutputs and each in the form of asyncToolResult. req is never modified.
 func asyncToolResults(req *v1.Request) *v1.Request {
-	ordered := polyfill.OutputsFirst(polyfill.WithoutUnseenReplies(req))
+	ordered := polyfill.OutputsFirst(polyfill.WithoutUnseenReplies(askForAnswers(req)))
+	ordered.Input = joinOutputs(ordered.Input)
 	reported := map[string]bool{}
 	for i, it := range ordered.Input {
 		switch v := it.(type) {
@@ -33,6 +41,146 @@ func asyncToolResults(req *v1.Request) *v1.Request {
 		}
 	}
 	return ordered
+}
+
+// askForAnswers returns req with answerFirstText after each message of the user in a harness turn that ended while a call ran. A reply that is not sent ends a turn too, so the text stays once such a reply is in the history.
+func askForAnswers(req *v1.Request) *v1.Request {
+	changed := *req
+	changed.Input = slices.Clone(req.Input)
+	running := map[string]bool{}
+	var asked []int
+	endTurn := func() {
+		if len(running) > 0 {
+			for _, i := range asked {
+				changed.Input[i] = withAnswerFirst(changed.Input[i].(*v1.Message))
+			}
+		}
+		asked = asked[:0]
+	}
+	for i, it := range req.Input {
+		switch v := it.(type) {
+		case *v1.FunctionCallOutput:
+			if v.Status == v1.StatusInProgress {
+				running[v.CallID] = true
+			} else {
+				delete(running, v.CallID)
+			}
+			continue
+		case *v1.Message:
+			if v.Role == v1.RoleUser {
+				asked = append(asked, i)
+			}
+			if v.Role != v1.RoleAssistant {
+				continue
+			}
+		}
+		endTurn()
+		if call, ok := it.(*v1.FunctionCall); ok {
+			delete(running, call.CallID)
+		}
+	}
+	endTurn()
+	return &changed
+}
+
+func withAnswerFirst(m *v1.Message) *v1.Message {
+	text := answerFirstText
+	if n := len(m.Content); n > 0 {
+		switch m.Content[n-1].(type) {
+		case *v1.TextPart, *v1.OutputTextPart:
+			text = "\n\n" + text
+		}
+	}
+	asked := *m
+	asked.Content = append(slices.Clone(m.Content), &v1.TextPart{Text: text})
+	return &asked
+}
+
+// joinOutputs joins the outputs of one call that stand in one run of outputs, at the place of the first: Anthropic takes one result of a call between two replies. It reuses the array of items, which must hold the outputs of each harness turn together (polyfill.OutputsFirst).
+func joinOutputs(items []v1.Item) []v1.Item {
+	joined := items[:0]
+	// at is where the outputs of a call in the current run go in joined, and same all of them where there are several.
+	at := map[string]int{}
+	same := map[int][]*v1.FunctionCallOutput{}
+	for _, it := range items {
+		out, ok := it.(*v1.FunctionCallOutput)
+		if !ok {
+			clear(at)
+			joined = append(joined, it)
+			continue
+		}
+		i, again := at[out.CallID]
+		if !again {
+			at[out.CallID] = len(joined)
+			joined = append(joined, out)
+			continue
+		}
+		if same[i] == nil {
+			same[i] = []*v1.FunctionCallOutput{joined[i].(*v1.FunctionCallOutput)}
+		}
+		same[i] = append(same[i], out)
+	}
+	for i, outs := range same {
+		joined[i] = joinedOutput(outs)
+	}
+	return joined
+}
+
+// joinedOutput returns the newest of outs with the texts, images and files of all of them, and with the cache anchor any of them has.
+//
+// canonical: Status, RunningSeconds and SilentSeconds of the earlier outputs dropped — the newest one's say how the call stands.
+func joinedOutput(outs []*v1.FunctionCallOutput) *v1.FunctionCallOutput {
+	joined := *outs[len(outs)-1]
+	var printed strings.Builder
+	var media []v1.Part
+	endsLine := true
+	for _, out := range outs {
+		text, more := calltext.Split(out)
+		media = append(media, more...)
+		if text != "" {
+			if !endsLine {
+				printed.WriteByte('\n')
+			}
+			printed.WriteString(text)
+			endsLine = strings.HasSuffix(text, "\n")
+		}
+		if out.CacheConfig != nil && out.CacheConfig.Anchor {
+			joined.CacheConfig = out.CacheConfig
+		}
+	}
+	calltext.Set(&joined, printed.String(), media)
+	return &joined
+}
+
+// checkAsyncToolsDefined returns an error that names the tool when a call in items, the result of asyncToolResults, has a running or a late result and its tool is not one of the caller's in tools, those the request is sent with. Anthropic refuses such a request, also after the call has ended.
+func checkAsyncToolsDefined(items []v1.Item, tools []anthropicCanonTool) error {
+	defined := map[string]bool{}
+	for _, tool := range tools {
+		if tool.Type == "" {
+			defined[tool.Name] = true
+		}
+	}
+	type call struct {
+		tool     string
+		reported bool
+	}
+	calls := map[string]*call{}
+	for _, it := range items {
+		switch v := it.(type) {
+		case *v1.FunctionCall:
+			calls[v.CallID] = &call{tool: v.Name}
+		case *v1.FunctionCallOutput:
+			c := calls[v.CallID]
+			if c == nil {
+				continue
+			}
+			if (c.reported || v.Status == v1.StatusInProgress) && !defined[c.tool] {
+				return fmt.Errorf("%w: the tool %q has to stay defined and allowed, because its call %q has a running or a late output; async_tools \"fallback\" does not need it", v1.ErrUnsupportedRequest, c.tool, v.CallID)
+			}
+			c.reported = true
+		}
+	}
+	return nil
 }
 
 // asyncToolResult returns out with the text and the Status (asyncResultStatus) of its tool result. The result of a running or a stopped call names the call and says so. A late one that ends its call is never empty: the model could wait for more.

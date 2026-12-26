@@ -97,6 +97,12 @@ func (AnthropicTranslator) SerializeRequestWithRules(req *v1.Request, rules v1.W
 		}
 	}
 
+	if rules.AsyncToolsNative {
+		if err := checkAsyncToolsDefined(req.Input, out.Tools); err != nil {
+			return nil, fmt.Errorf("anthropic serialize_request: %w", err)
+		}
+	}
+
 	if opts := req.ModelOptsFor(model); opts != nil {
 		if opts.Sampling != nil {
 			s := opts.Sampling
