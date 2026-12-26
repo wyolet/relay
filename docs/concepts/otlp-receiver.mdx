@@ -79,6 +79,8 @@ Relay reads the [OpenTelemetry GenAI semantic conventions](https://github.com/op
 | `finish_reason` | first value of `gen_ai.response.finish_reasons` |
 | `streamed`, time to first token | `gen_ai.request.stream`, `gen_ai.response.time_to_first_chunk` |
 | `ts`, `duration_ms` | the span's start and end. An event has no duration: `duration_ms` is `0` and `ts` is the record's time, or the time the SDK observed it. A start time in the past is kept as reported, within the store's [retention](/concepts/usage#retention): see [Old calls](#old-calls). A call with no start time is dated when Relay receives it. |
+| `session_id` | `gen_ai.conversation.id`, when it is 1 to 256 bytes without NUL characters: the call belongs to that session of the reporting credential's account. Telemetry carries no title, metadata or parent for it. |
+| `response_id` | `gen_ai.response.id`, unless `status` is 400 or above |
 | `extras` | `trace_id`, `span_id`, `response_id` (`gen_ai.response.id`), `session_id` (`gen_ai.conversation.id`), `service` (the resource's `service.name`), `operation`, `reported_provider` |
 
 A row is as complete as the instrumentation makes it. For example, `opentelemetry-instrumentation-openai-v2` 2.4b0 and `@opentelemetry/instrumentation-openai` 0.20.0 report neither cached nor reasoning tokens and do not mark a streamed call, so such a call is stored with all input at the uncached rate and `streamed: false`; `opentelemetry-instrumentation-google-genai` 1.2b0 reports all of them. Report one call and read it back with `GET /api/usage/events?source=otlp` before relying on the numbers.
