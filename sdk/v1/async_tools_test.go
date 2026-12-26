@@ -14,6 +14,7 @@ func TestRequest_AsyncToolsRoundTrip(t *testing.T) {
 			Model:         ModelRefs{"m"},
 			RequestConfig: &RequestConfig{Translation: &TranslationConfig{AsyncTools: form}},
 			Input: []Item{
+				madeCall("c1"), madeCall("c2"), madeCall("c3"), madeCall("c4"),
 				&FunctionCallOutput{CallID: "c1", Status: StatusInProgress, RunningSeconds: &running, SilentSeconds: &silent, Output: "120 of 228 done"},
 				&FunctionCallOutput{CallID: "c1", Status: StatusInProgress, RunningSeconds: &zero, SilentSeconds: &zero},
 				&FunctionCallOutput{CallID: "c1", Status: StatusCompleted, Output: "ok"},
