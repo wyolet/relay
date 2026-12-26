@@ -22,11 +22,11 @@ permissions:
 # A newer push to a pull request, or its merge or close, cancels the run in
 # progress. Every other run gets a group of its own, so pushes to main and
 # dispatched full runs are never cancelled. Neither does the gate
-# (ready_for_review) cancel the pull request's own run, whose checks the main
-# ruleset requires.
+# (ready_for_review, labeled) cancel the pull request's own run, whose checks the
+# main ruleset requires.
 concurrency:
-  group: ${{ github.event_name == 'pull_request' && github.event.action != 'ready_for_review' && format('ci-pr-{0}', github.event.pull_request.number) || format('ci-run-{0}', github.run_id) }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.event.action != 'ready_for_review' }}
+  group: ${{ github.event_name == 'pull_request' && !contains(fromJSON('["ready_for_review", "labeled"]'), github.event.action) && format('ci-pr-{0}', github.event.pull_request.number) || format('ci-run-{0}', github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && !contains(fromJSON('["ready_for_review", "labeled"]'), github.event.action) }}
 
 jobs:
   # Decides which jobs a pull request needs. Gating jobs with `if:` rather than
