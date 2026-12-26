@@ -2,7 +2,7 @@
 //
 //	GET /sessions                             sessions with a matching request, newest activity first
 //	GET /sessions/stats                       figures across those with a counted request
-//	GET /sessions/{account_id}/{session_id}
+//	GET /sessions/{account_id}/{session_id}   one session and a page of its turns, oldest first
 
 package control
 
@@ -68,10 +68,22 @@ type sessionStatsOutput struct {
 type sessionGetInput struct {
 	AccountID string `path:"account_id" doc:"Id of the account the session's requests ran in, percent-encoded."`
 	SessionID string `path:"session_id" doc:"The session's id as the caller sent it, percent-encoded."`
+	Limit     int    `query:"limit" doc:"Cap on returned turns (page size). Default 20, max 100."`
+	Cursor    string `query:"cursor" doc:"Opaque pagination cursor from a previous response's next_cursor. Returns the next (newer) page of turns."`
+}
+
+// SessionFields are the members of a listed session. The type has none of its methods: huma cannot extend a body that embeds a type with methods.
+type SessionFields usagelog.Session
+
+// sessionWithTurns is a session and one page of its turns.
+type sessionWithTurns struct {
+	SessionFields
+	Turns      []sessionTurn `json:"turns" doc:"The session's requests by start time, the oldest first. Failed and refused requests are turns, requests that only count tokens are not."`
+	NextCursor string        `json:"next_cursor,omitempty" doc:"Pass back as ?cursor= for the next page of turns; absent on the last page."`
 }
 
 type sessionGetOutput struct {
-	Body usagelog.Session
+	Body sessionWithTurns
 }
 
 func registerSessions(api huma.API, d Deps, protect huma.Middlewares) {
@@ -170,19 +182,32 @@ func registerSessions(api huma.API, d Deps, protect huma.Middlewares) {
 		OperationID: "sessions_get",
 		Method:      http.MethodGet,
 		Path:        "/sessions/{account_id}/{session_id}",
-		Summary:     "Fetch one session with its title and its numbers",
+		Summary:     "Fetch one session with its numbers and a page of its turns",
 		Description: "Returns the session a caller named with session_config, or a known " +
 			"client named in its headers, over every usage record still kept that the " +
 			"caller may read in /usage/events: its " +
 			"title, metadata and parent, and the requests, errors, tokens and cost " +
 			"worked out from the records. Requests " +
 			"that only count tokens and requests that never reached an upstream are " +
-			"not in the numbers. 404 when no record of the session is left or the " +
+			"not in the numbers. turns holds a page of the session's requests, the " +
+			"oldest first by start time, each with the messages the client sent and " +
+			"the answer when request capture stored them and the caller may read " +
+			"them in /logs/{request_id}, or with the reason why not; the numbers " +
+			"cover every page. 404 when no record of the session is left or the " +
 			"caller may read none of them.",
 		Tags:        []string{"sessions"},
 		Middlewares: protect,
-		Errors:      []int{401, 404, 500},
+		Errors:      []int{400, 401, 404, 500},
 	}, func(ctx context.Context, in *sessionGetInput) (*sessionGetOutput, error) {
+		var page usagelog.EventQuery
+		if in.Cursor != "" {
+			ts, id, err := decodeCursor(in.Cursor)
+			if err != nil {
+				return nil, err
+			}
+			page.CursorTS, page.CursorID = ts, id
+		}
+		page.Limit = in.Limit
 		sc, err := scopeOf(ctx, d.Authz, d.Catalog, "usage")
 		if err != nil {
 			return nil, err
@@ -199,6 +224,23 @@ func registerSessions(api huma.API, d Deps, protect huma.Middlewares) {
 		if s == nil {
 			return nil, notFound
 		}
-		return &sessionGetOutput{Body: *s}, nil
+		scopeEventQuery(&page, sc)
+		events, more, err := usage.ReadTurns(ctx, d.UsageReader, in.AccountID, in.SessionID, page)
+		if err != nil {
+			return nil, huma.Error500InternalServerError(err.Error())
+		}
+		logs, err := scopeOf(ctx, d.Authz, d.Catalog, "logs")
+		if err != nil {
+			return nil, err
+		}
+		out := &sessionGetOutput{Body: sessionWithTurns{SessionFields: SessionFields(*s)}}
+		if out.Body.Turns, err = readTurns(ctx, d, logs, events); err != nil {
+			return nil, huma.Error500InternalServerError(err.Error())
+		}
+		if more {
+			last := events[len(events)-1]
+			out.Body.NextCursor = encodeCursor(last.Timestamp, last.RequestID)
+		}
+		return out, nil
 	})
 }

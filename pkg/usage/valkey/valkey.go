@@ -87,7 +87,7 @@ func (sk *Sink) Events(ctx context.Context, q usage.EventQuery) ([]usage.Event, 
 	if err != nil {
 		return nil, err
 	}
-	return usage.WithoutSessionFields(usage.SortAndLimit(usage.FilterEvents(all, q), q.Limit)), nil
+	return usage.WithoutSessionFields(usage.SortAndLimit(usage.FilterEvents(all, q), q)), nil
 }
 
 // Count returns how many events Events would match, up to limit.

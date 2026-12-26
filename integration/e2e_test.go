@@ -79,7 +79,9 @@ import (
 	"github.com/wyolet/relay/pkg/kv"
 	"github.com/wyolet/relay/pkg/lifecycle"
 	"github.com/wyolet/relay/pkg/meta"
+	"github.com/wyolet/relay/pkg/payload"
 	pkgratelimit "github.com/wyolet/relay/pkg/ratelimit"
+	"github.com/wyolet/relay/pkg/reqid"
 	usagefile "github.com/wyolet/relay/pkg/usage/file"
 	relayv1 "github.com/wyolet/relay/sdk/v1"
 )
@@ -104,6 +106,7 @@ type stack struct {
 	adminToken string
 	audit      *audit.Store
 	usageLog   string // the usage records the control plane reads; empty until recordUsage
+	payloads   *payloadMemory
 	lifecycle  *lifecycle.Registry
 	engine     *engine.Engine
 	plans      *plan.Holder
@@ -283,6 +286,7 @@ func newStackAuthz(t *testing.T, mode string, identityDir ...string) *stack {
 	verifier.SetKey(signer.PublicKey())
 
 	usageLog := filepath.Join(t.TempDir(), "usage.jsonl")
+	payloads := &payloadMemory{records: map[string]payload.Record{}}
 	ctrlRouter := chi.NewRouter()
 	ctrlDeps := control.Deps{
 		Identity:      idStore,
@@ -297,6 +301,8 @@ func newStackAuthz(t *testing.T, mode string, identityDir ...string) *stack {
 		Audit:         auditEmitter,
 		AuditReader:   auditStore,
 		UsageReader:   usagefile.NewReader(usageLog),
+		PayloadReader: payloads,
+		Adapters:      specRegistry,
 		TokenSigner:   signer,
 		TokenDenylist: revoked,
 	}
@@ -309,6 +315,7 @@ func newStackAuthz(t *testing.T, mode string, identityDir ...string) *stack {
 		t.Fatalf("register client profile: %v", err)
 	}
 	inferRouter := chi.NewRouter()
+	inferRouter.Use(reqid.Middleware(slog.Default()))
 	inference.Mount(inferRouter, inference.Deps{
 		Pinger:        st,
 		Catalog:       cat,
@@ -339,6 +346,7 @@ func newStackAuthz(t *testing.T, mode string, identityDir ...string) *stack {
 		adminToken: adminToken,
 		audit:      auditStore,
 		usageLog:   usageLog,
+		payloads:   payloads,
 		lifecycle:  lifecycleReg,
 		engine:     eng,
 		plans:      plans,

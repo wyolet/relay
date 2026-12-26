@@ -39,8 +39,9 @@ type payloadReaderResolver struct {
 }
 
 var (
-	_ payloadlog.Reader = (*payloadReaderResolver)(nil)
-	_ payloadlog.Eraser = (*payloadReaderResolver)(nil)
+	_ payloadlog.Reader      = (*payloadReaderResolver)(nil)
+	_ payloadlog.BatchReader = (*payloadReaderResolver)(nil)
+	_ payloadlog.Eraser      = (*payloadReaderResolver)(nil)
 )
 
 func newPayloadReaderResolver(src payloadlog.SettingsSource, resolver *secret.Registry, chBoot payloadCHBoot, log *slog.Logger) *payloadReaderResolver {
@@ -56,6 +57,20 @@ func (p *payloadReaderResolver) Get(ctx context.Context, requestID string) (payl
 		return payloadlog.Record{}, err
 	}
 	return r.Get(ctx, requestID)
+}
+
+// GetBatch reads several records from the backend the live config names, or
+// reports payload.ErrBatchUnsupported when that backend cannot.
+func (p *payloadReaderResolver) GetBatch(ctx context.Context, requestIDs []string) (map[string]payloadlog.BatchResult, error) {
+	r, err := p.current(ctx)
+	if err != nil {
+		return nil, err
+	}
+	b, ok := r.(payloadlog.BatchReader)
+	if !ok {
+		return nil, fmt.Errorf("%w (payload-logging backend %q)", payloadlog.ErrBatchUnsupported, cmp.Or(p.liveConfig().Backend, "file"))
+	}
+	return b.GetBatch(ctx, requestIDs)
 }
 
 // Erase deletes captured bodies from the backend the live config names, or

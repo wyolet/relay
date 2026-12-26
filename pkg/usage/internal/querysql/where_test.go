@@ -1,6 +1,7 @@
 package querysql
 
 import (
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -12,7 +13,7 @@ import (
 func store(d Dialect) Store { return Store{Dialect: d, Sessions: "sessions"} }
 
 func TestReadScopeAndFilters(t *testing.T) {
-	at := time.Unix(1800000000, 0).UTC()
+	at := time.Unix(1800000000, 123456789).UTC()
 	q := usage.EventQuery{
 		CursorTS: at, CursorID: "last",
 		ScopeProjectID: []string{"a", "b"}, ScopeRelayKeyHash: []string{"own"}, ScopePrincipalID: []string{"person"},
@@ -26,8 +27,8 @@ func TestReadScopeAndFilters(t *testing.T) {
 	}{
 		{Postgres, " WHERE (ts, request_id) < ($1, $2) AND (project_id = ANY($3) OR relay_key_hash = ANY($4) OR principal_id = ANY($5)) AND project_id = ANY($6) AND status = ANY($7) AND COALESCE(tags->>$8, '') = ANY($9) AND COALESCE(tags->>$10, '') = ANY($11)",
 			[]any{at, "last", q.ScopeProjectID, q.ScopeRelayKeyHash, q.ScopePrincipalID, q.ProjectID, []int16{200, 429}, "a", q.Tags["a"], "z", q.Tags["z"]}},
-		{ClickHouse, " WHERE (ts, request_id) < (?, ?) AND (project_id IN (?,?) OR relay_key_hash IN (?) OR principal_id IN (?)) AND project_id IN (?) AND status IN (?,?) AND tags[?] IN (?,?) AND tags[?] IN (?)",
-			[]any{at, "last", "a", "b", "own", "person", "chosen", uint16(200), uint16(429), "a", "", "start", "z", "end"}},
+		{ClickHouse, " WHERE (ts, request_id) < (fromUnixTimestamp64Nano(toInt64(?), 'UTC'), ?) AND (project_id IN (?,?) OR relay_key_hash IN (?) OR principal_id IN (?)) AND project_id IN (?) AND status IN (?,?) AND tags[?] IN (?,?) AND tags[?] IN (?)",
+			[]any{int64(1800000000123456789), "last", "a", "b", "own", "person", "chosen", uint16(200), uint16(429), "a", "", "start", "z", "end"}},
 	} {
 		where, args := store(tc.db).Events(q)
 		if where != tc.where || !cmp.Equal(tc.args, args) {
@@ -91,6 +92,7 @@ func TestBoundsAndSearchBindings(t *testing.T) {
 		want := []any{q.From, q.To, q.Before, int16(200), int16(399), false, int16(2), int64(5), int64(10), int64(1), int64(4), "%needle%"}
 		timing := "upstream_response_start IS NOT NULL"
 		if d == ClickHouse {
+			want[0], want[1], want[2] = int64(100e9), int64(3700e9), int64(160e9)
 			want[3], want[4], want[5], want[6] = uint16(200), uint16(399), uint8(0), uint16(2)
 			want = append(want, "%needle%", "%needle%", "%needle%")
 			timing = "upstream_response_start >= 0"
@@ -100,6 +102,37 @@ func TestBoundsAndSearchBindings(t *testing.T) {
 		}
 		if strings.Contains(g.Where, "now()") || !strings.Contains(g.Where, timing) || !strings.Contains(g.Where, "status < 400 AND error_kind = ''") || g.Label == "" || g.LabelTime == "" {
 			t.Errorf("%s: %+v", d, g)
+		}
+	}
+}
+
+// A bound past what DateTime64(9) holds stays a bound: it matches everything, not a wrapped-around instant.
+func TestTimesPastTheClickHouseRange(t *testing.T) {
+	_, args := store(ClickHouse).Events(usage.EventQuery{
+		From: time.Date(1, 2, 3, 0, 0, 0, 0, time.UTC), To: time.Date(9999, 12, 31, 0, 0, 0, 0, time.UTC),
+	})
+	if diff := cmp.Diff([]any{int64(0), int64(math.MaxInt64)}, args); diff != "" {
+		t.Errorf("args (-want +got): %s", diff)
+	}
+}
+
+func TestOldestFirstWithoutASource(t *testing.T) {
+	at := time.Unix(1800000000, 1).UTC()
+	q := usage.EventQuery{CursorTS: at, CursorID: "last", OldestFirst: true, NotSource: []string{"count"}}
+	for _, tc := range []struct {
+		db    Dialect
+		where string
+		args  []any
+	}{
+		{Postgres, " WHERE (ts, request_id) > ($1, $2) AND NOT (source = ANY($3))", []any{at, "last", q.NotSource}},
+		{ClickHouse, " WHERE (ts, request_id) > (fromUnixTimestamp64Nano(toInt64(?), 'UTC'), ?) AND NOT (source IN (?))", []any{int64(1800000000000000001), "last", "count"}},
+	} {
+		where, args := store(tc.db).Events(q)
+		if where != tc.where || !cmp.Equal(tc.args, args) {
+			t.Errorf("%s: %s, args diff (-want +got) %s", tc.db, where, cmp.Diff(tc.args, args))
+		}
+		if order := store(tc.db).EventOrder(q); order != "ts ASC, request_id ASC" {
+			t.Errorf("%s: order %q", tc.db, order)
 		}
 	}
 }

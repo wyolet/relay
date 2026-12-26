@@ -7,9 +7,12 @@ import (
 )
 
 func TestRequestKeys(t *testing.T) {
-	for _, p := range []v1.RequestKeysProvider{CCTranslator{}, ResponsesTranslator{}} {
-		if got := p.RequestKeys(); got != (v1.RequestKeys{Stream: "stream"}) {
-			t.Errorf("%T: RequestKeys = %+v, want the stream bool", p, got)
+	for p, want := range map[v1.RequestKeysProvider]v1.RequestKeys{
+		CCTranslator{}:        {Stream: "stream", Messages: "messages"},
+		ResponsesTranslator{}: {Stream: "stream", Messages: "input"},
+	} {
+		if got := p.RequestKeys(); got != want {
+			t.Errorf("%T: RequestKeys = %+v, want %+v", p, got, want)
 		}
 	}
 }

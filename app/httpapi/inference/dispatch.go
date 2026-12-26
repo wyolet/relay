@@ -262,6 +262,9 @@ func Dispatch(d Deps, w http.ResponseWriter, r *http.Request, in DispatchInput) 
 		if canon == nil {
 			return
 		}
+		if lc.PayloadLog {
+			lc.Metadata[usagelog.ExtrasKeyResponseShape] = string(shape)
+		}
 	}
 	applyRouteIdentity(lc, route, hops, principal)
 	lc.Translator = upstreamSpec.Translator

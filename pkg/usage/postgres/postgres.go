@@ -572,8 +572,8 @@ func (s *Sink) Events(ctx context.Context, q usage.EventQuery) ([]usage.Event, e
 		        credential_kind, credential_id, relay_key,
 		        pool_id, account_id, refusal, lane_account_id, via_account_id,
 		        session_id, response_id, last_message_id, seq, request_shape
-		 FROM %s%s ORDER BY ts DESC, request_id DESC LIMIT %d`,
-		s.cfg.Table, where, limit,
+		 FROM %s%s ORDER BY %s LIMIT %d`,
+		s.cfg.Table, where, s.query().EventOrder(q), limit,
 	)
 
 	rows, err := s.pool.Query(ctx, sql, args...)

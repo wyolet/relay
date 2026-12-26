@@ -59,6 +59,11 @@ const ExtrasKeyClientRequestID = "client_request_id"
 // serving, the one the cost was priced at. Absent when the upstream names none.
 const ExtrasKeyServiceTier = "service_tier"
 
+// ExtrasKeyResponseShape carries the wire shape the upstream answered in,
+// which is the shape a captured response body is stored in. Recorded for a
+// captured request only, and absent when it is the request's own shape.
+const ExtrasKeyResponseShape = "response_shape"
+
 // stampInstance records which relay instance emitted the event. Stamped
 // here rather than per runner so every source (pipeline/proxy/ws)
 // carries it without each runner knowing the config.

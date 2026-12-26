@@ -53,7 +53,7 @@ func TestIdentityTranslator_Streams(t *testing.T) {
 	if tr.NewToCanonicalStream() != nil || tr.NewFromCanonicalStream() != nil {
 		t.Error("stream factories must be nil: canonical chunks pass through untranslated")
 	}
-	if got, want := tr.RequestKeys(), (RequestKeys{Stream: "output_mode", StreamOn: "stream"}); got != want {
+	if got, want := tr.RequestKeys(), (RequestKeys{Stream: "output_mode", StreamOn: "stream", Messages: "input"}); got != want {
 		t.Errorf("RequestKeys = %+v, want %+v", got, want)
 	}
 }

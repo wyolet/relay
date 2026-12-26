@@ -6,9 +6,11 @@ package querysql
 import (
 	"fmt"
 	"maps"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/wyolet/relay/pkg/usage"
 )
@@ -29,6 +31,14 @@ type Store struct {
 // Events includes log-only rows, including pre-upstream rejections.
 func (s Store) Events(q usage.EventQuery) (string, []any) {
 	return s.where(q, "")
+}
+
+// EventOrder is the ORDER BY list of q's events.
+func (Store) EventOrder(q usage.EventQuery) string {
+	if q.OldestFirst {
+		return "ts ASC, request_id ASC"
+	}
+	return "ts DESC, request_id DESC"
 }
 
 // Aggregate mirrors Event.Aggregated. A refusal filter or grouping opts
@@ -62,6 +72,21 @@ func (p *predicate) bind(v any) string {
 		return "$" + strconv.Itoa(len(p.args))
 	}
 	return "?"
+}
+
+// time binds an instant to the nanosecond. The ClickHouse driver writes a time.Time in whole seconds, so there it is bound as a number, kept within what DateTime64(9) can hold.
+func (p *predicate) time(t time.Time) string {
+	if p.dialect == Postgres {
+		return p.bind(t)
+	}
+	nanos := t.UnixNano()
+	switch {
+	case t.Before(time.Unix(0, 0)):
+		nanos = 0
+	case t.After(time.Unix(0, math.MaxInt64)):
+		nanos = math.MaxInt64
+	}
+	return "fromUnixTimestamp64Nano(toInt64(" + p.bind(nanos) + "), 'UTC')"
 }
 
 func (p *predicate) add(expr string) { p.clauses = append(p.clauses, expr) }
@@ -133,7 +158,7 @@ func (s Store) where(q usage.EventQuery, aggregate string) (string, []any) {
 	d := s.Dialect
 	p := predicate{dialect: d}
 	if !q.From.IsZero() {
-		p.add("ts >= " + p.bind(q.From))
+		p.add("ts >= " + p.time(q.From))
 	} else if q.Since > 0 {
 		if d == Postgres {
 			p.add("ts >= now() - (" + p.bind(q.Since.Seconds()) + " * interval '1 second')")
@@ -142,13 +167,17 @@ func (s Store) where(q usage.EventQuery, aggregate string) (string, []any) {
 		}
 	}
 	if !q.To.IsZero() {
-		p.add("ts <= " + p.bind(q.To))
+		p.add("ts <= " + p.time(q.To))
 	}
 	if !q.Before.IsZero() {
-		p.add("ts < " + p.bind(q.Before))
+		p.add("ts < " + p.time(q.Before))
 	}
 	if !q.CursorTS.IsZero() {
-		p.add("(ts, request_id) < (" + p.bind(q.CursorTS) + ", " + p.bind(q.CursorID) + ")")
+		side := "<"
+		if q.OldestFirst {
+			side = ">"
+		}
+		p.add("(ts, request_id) " + side + " (" + p.time(q.CursorTS) + ", " + p.bind(q.CursorID) + ")")
 	}
 	if q.RequestID != "" {
 		p.add("request_id = " + p.bind(q.RequestID))
@@ -166,6 +195,9 @@ func (s Store) where(q usage.EventQuery, aggregate string) (string, []any) {
 	p.in("model_id", q.ModelID)
 	p.in("host_id", q.HostID)
 	p.in("source", q.Source)
+	if len(q.NotSource) > 0 {
+		p.add("NOT (" + membership(&p, "source", q.NotSource) + ")")
+	}
 	p.in("finish_reason", q.FinishReason)
 	p.in("error_kind", q.ErrorKind)
 	p.in("refusal", q.Refusal)

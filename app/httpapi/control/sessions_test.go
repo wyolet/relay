@@ -71,6 +71,10 @@ func TestSessionGet(t *testing.T) {
 				"tokens":          map[string]any{"input": 9120.0, "cache_read": 412800.0, "cache_creation": 38100.0, "output": 15230.0},
 				"cache_hit_share": 412800.0 / 460020.0, "cost_nanos": 512300000.0, "unpriced": 1.0,
 				"models": []any{"model-a", "model-b"},
+				"turns": []any{
+					map[string]any{"request_id": "r-1", "ts": "2026-12-26T09:00:00Z", "status": 200.0, "model": "model-b", "content": "unsupported"},
+					map[string]any{"request_id": "r-2", "ts": "2026-12-26T09:01:00Z", "status": 502.0, "model": "model-a", "content": "unsupported"},
+				},
 			}
 			if diff := cmp.Diff(want, got); diff != "" {
 				t.Errorf("session (-want +got):\n%s", diff)
