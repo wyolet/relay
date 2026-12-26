@@ -46,7 +46,7 @@ type hopBodies struct {
 	// to is the translator every hop shares.
 	to  v1.Translator
 	req *v1.Request
-	// canonical says that req came in relay's own shape. Only then are the statuses of its outputs part of the contract that gives them a form.
+	// canonical says that req came in relay's own shape. Only then are the statuses of its outputs and the placeholder in its system prompt part of the contract that gives them a form.
 	canonical bool
 }
 
@@ -63,8 +63,12 @@ func (b hopBodies) rules(hop *plan.RouteHop) v1.WireRules {
 // serialize writes the request under rules, those with a canonical form first; when none are left the translator's plain SerializeRequest runs.
 func (b hopBodies) serialize(rules v1.WireRules) ([]byte, error) {
 	req := b.req
-	if b.canonical && !rules.AsyncToolsNative {
-		req = polyfill.AsyncToolsFallback(req)
+	if b.canonical {
+		form := polyfill.AsyncToolsText
+		if rules.AsyncToolsNative {
+			form = polyfill.AsyncToolsNative
+		}
+		req = polyfill.WriteAsyncTools(req, form)
 	}
 	req, rules = v1.ApplyCanonicalRules(req, rules)
 	if rules == (v1.WireRules{}) {

@@ -164,12 +164,18 @@ func systemMessage(it Item) (*Message, bool) {
 func systemText(m *Message) string {
 	var sb strings.Builder
 	for _, p := range m.Content {
-		switch tp := p.(type) {
-		case *TextPart:
-			sb.WriteString(tp.Text)
-		case *OutputTextPart:
-			sb.WriteString(tp.Text)
-		}
+		sb.WriteString(partText(p))
 	}
 	return sb.String()
+}
+
+// partText is the text of p, "" when it is not a text part.
+func partText(p Part) string {
+	switch p := p.(type) {
+	case *TextPart:
+		return p.Text
+	case *OutputTextPart:
+		return p.Text
+	}
+	return ""
 }

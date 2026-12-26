@@ -40,8 +40,11 @@ func (c *RequestConfig) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// Validate checks the values that the types of RequestConfig and FunctionCallOutput leave open, and names the field of the first wrong one. When an output has a status or async_tools is set, it also returns the first HistoryFinding of CheckHistory. Parse runs it; call it on a request built in code. It does not look at the rest of the request.
+// Validate checks the values that the types of RequestConfig and FunctionCallOutput leave open, and names the field of the first wrong one. It refuses a name in the system prompt that looks like AsyncToolsPlaceholder and is another. When an output has a status or async_tools is set, it also returns the first HistoryFinding of CheckHistory. Parse runs it; call it on a request built in code. It does not look at the rest of the request.
 func (r *Request) Validate() error {
+	if err := r.checkPlaceholders(); err != nil {
+		return err
+	}
 	checkHistory := false
 	if r.RequestConfig != nil && r.RequestConfig.Translation != nil {
 		switch v := r.RequestConfig.Translation.AsyncTools; v {
