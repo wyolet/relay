@@ -144,6 +144,52 @@ func (s *Sink) setStored(ctx context.Context, sessions []usage.Session) error {
 	return nil
 }
 
+// sessionStatsSQL reads the percentiles out of sorted arrays: the quantile functions pick another rank than usage.SessionFigures says.
+const sessionStatsSQL = `
+WITH numbers AS (
+    SELECT
+        toInt64(countIf({counted})) AS requests,
+        countIf({counted} AND cost_nanos < 0) AS unpriced,
+        toInt64(sumIf(cost_nanos, {counted} AND cost_nanos >= 0)) AS cost,
+        toInt64(sumIf(tokens['cache_read'], {counted})) AS cache_read,
+        toInt64(sumIf(tokens['input'] + tokens['cache_read'] + tokens['cache_creation'], {counted})) AS prompt,
+        toInt64(sumIf(tokens['output'], {counted})) AS output
+    FROM ` + chTable + `{where}
+    GROUP BY lane_account_id, session_id
+), sorted AS (
+    SELECT
+        count() AS sessions,
+        countIf(unpriced > 0) AS unpriced_sessions,
+        arraySort(groupArray(cost)) AS costs,
+        arraySort(groupArray(prompt + output)) AS totals,
+        arraySort(groupArray(requests)) AS counts,
+        arraySort(groupArrayIf(cache_read / prompt, prompt > 0)) AS shares,
+        sum(cost) AS cost_sum,
+        sum(prompt + output) AS total_sum,
+        sum(requests) AS count_sum
+    FROM numbers
+)
+SELECT toInt64(sessions), toInt64(unpriced_sessions), toInt64(length(shares)),
+    toInt64(cost_sum), toInt64(total_sum), toInt64(count_sum), toInt64(arraySum(share -> toInt64(round(share * {units})), shares)),
+    {costs}, {totals}, {counts}, {shares}
+FROM sorted`
+
+// SessionStats works out the figures across the sessions with a matching request.
+func (s *Sink) SessionStats(ctx context.Context, q usage.EventQuery) (usage.SessionStats, error) {
+	where, counted, args := chQuery.SessionEvents(q)
+	ranks := func(sorted string) string {
+		return fmt.Sprintf("toFloat64(%[1]s[intDiv(length(%[1]s) * 50 + 99, 100)]), toFloat64(%[1]s[intDiv(length(%[1]s) * 95 + 99, 100)]), toFloat64(%[1]s[length(%[1]s)])", sorted)
+	}
+	stats, err := querysql.ScanSessionStats(s.conn.QueryRow(ctx, strings.NewReplacer(
+		"{counted}", counted, "{where}", where, "{units}", strconv.Itoa(usage.ShareUnits),
+		"{costs}", ranks("costs"), "{totals}", ranks("totals"), "{counts}", ranks("counts"), "{shares}", ranks("shares"),
+	).Replace(sessionStatsSQL), args...))
+	if err != nil {
+		return usage.SessionStats{}, fmt.Errorf("usage/clickhouse: session stats query: %w", err)
+	}
+	return stats, nil
+}
+
 // EraseSessions stores an empty title and metadata, sent at e.At, for every session it reaches.
 func (s *Sink) EraseSessions(ctx context.Context, e usage.SessionErase) (int64, error) {
 	q, err := e.Records()

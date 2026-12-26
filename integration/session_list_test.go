@@ -334,6 +334,9 @@ func TestIntegration_SessionReaders(t *testing.T) {
 			if !slices.Equal(ofRecords, wantIDs) || !slices.Equal(ofSessions, wantIDs) {
 				t.Errorf("usage records of %v, sessions of %v, want %v for both", ofRecords, ofSessions, wantIDs)
 			}
+			if n := getJSON[usagelog.SessionStats](t, readers[who], "/api/sessions/stats").Sessions; n != int64(len(want)) {
+				t.Errorf("figures across %d sessions, want %d", n, len(want))
+			}
 			for name, accountID := range accountOf {
 				code := http.StatusNotFound
 				if slices.Contains(want, name) {

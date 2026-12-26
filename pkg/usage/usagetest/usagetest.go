@@ -34,6 +34,7 @@ func Run(t *testing.T, open Open) {
 	t.Run("sessions", func(t *testing.T) { runSessions(t, open) })
 	t.Run("session groups", func(t *testing.T) { runSessionGroups(t, open) })
 	t.Run("session list", func(t *testing.T) { runSessionList(t, open) })
+	t.Run("session stats", func(t *testing.T) { runSessionStats(t, open) })
 }
 
 func flat(ms int64) usage.DurationStats {

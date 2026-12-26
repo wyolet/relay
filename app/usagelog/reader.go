@@ -27,6 +27,7 @@ type (
 	Session          = usage.Session
 	SessionQuery     = usage.SessionQuery
 	SessionCursor    = usage.SessionCursor
+	SessionStats     = usage.SessionStats
 	SessionErase     = usage.SessionErase
 )
 

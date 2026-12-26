@@ -243,6 +243,48 @@ func (s *Sink) Sessions(ctx context.Context, q usage.SessionQuery) ([]usage.Sess
 	return out, nil
 }
 
+// sessionStatsSQL takes a percentile as the value at the rank rounded up, which is what percentile_disc does.
+const sessionStatsSQL = `
+WITH numbers AS (
+    SELECT
+        count(*) FILTER (WHERE {counted}) AS requests,
+        count(*) FILTER (WHERE {counted} AND cost_nanos IS NULL) AS unpriced,
+        COALESCE(sum(cost_nanos) FILTER (WHERE {counted}), 0)::bigint AS cost,
+        COALESCE(sum((tokens->>'cache_read')::bigint) FILTER (WHERE {counted}), 0)::bigint AS cache_read,
+        COALESCE(sum(COALESCE((tokens->>'input')::bigint, 0) + COALESCE((tokens->>'cache_read')::bigint, 0)
+            + COALESCE((tokens->>'cache_creation')::bigint, 0)) FILTER (WHERE {counted}), 0)::bigint AS prompt,
+        COALESCE(sum((tokens->>'output')::bigint) FILTER (WHERE {counted}), 0)::bigint AS output
+    FROM {events}{where}
+    GROUP BY lane_account_id, session_id
+), sessions AS (
+    SELECT requests, unpriced, cost, prompt + output AS tokens,
+        CASE WHEN prompt > 0 THEN cache_read::float8 / prompt::float8 END AS share
+    FROM numbers
+)
+SELECT count(*), count(*) FILTER (WHERE unpriced > 0), count(share),
+    COALESCE(sum(cost), 0)::bigint, COALESCE(sum(tokens), 0)::bigint, COALESCE(sum(requests), 0)::bigint,
+    COALESCE(sum(round(share * {units}::float8)::bigint), 0)::bigint,
+    {cost}, {tokens}, {requests}, {share}
+FROM sessions`
+
+// SessionStats works out the figures across the sessions with a matching request.
+func (s *Sink) SessionStats(ctx context.Context, q usage.EventQuery) (usage.SessionStats, error) {
+	where, counted, args := s.query().SessionEvents(q)
+	ranks := func(column string) string {
+		return fmt.Sprintf(`COALESCE(percentile_disc(0.5) WITHIN GROUP (ORDER BY %[1]s), 0)::float8,
+    COALESCE(percentile_disc(0.95) WITHIN GROUP (ORDER BY %[1]s), 0)::float8,
+    COALESCE(max(%[1]s), 0)::float8`, column)
+	}
+	stats, err := querysql.ScanSessionStats(s.pool.QueryRow(ctx, strings.NewReplacer(
+		"{events}", s.cfg.Table, "{counted}", counted, "{where}", where, "{units}", strconv.Itoa(usage.ShareUnits),
+		"{cost}", ranks("cost"), "{tokens}", ranks("tokens"), "{requests}", ranks("requests"), "{share}", ranks("share"),
+	).Replace(sessionStatsSQL), args...))
+	if err != nil {
+		return usage.SessionStats{}, fmt.Errorf("usage/postgres: session stats query: %w", err)
+	}
+	return stats, nil
+}
+
 // EraseSessions stores an empty title and metadata, sent at e.At, for every session it reaches.
 func (s *Sink) EraseSessions(ctx context.Context, e usage.SessionErase) (int64, error) {
 	q, err := e.Records()
