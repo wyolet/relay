@@ -2,6 +2,7 @@ package otlpreceiver
 
 import (
 	"net/http"
+	"strings"
 	"time"
 
 	appcatalog "github.com/wyolet/relay/app/catalog"
@@ -10,6 +11,7 @@ import (
 	"github.com/wyolet/relay/pkg/lifecycle"
 	"github.com/wyolet/relay/pkg/otlp"
 	sdkusage "github.com/wyolet/relay/sdk/usage"
+	v1 "github.com/wyolet/relay/sdk/v1"
 )
 
 // Extras keys stamped on reported events, beside the instance and session keys proxied traffic already uses.
@@ -57,7 +59,12 @@ func buildEvent(snap *appcatalog.Snapshot, reporter *lifecycle.Context, c report
 		CredentialID:   reporter.CredentialID,
 		RelayKey:       reporter.RelayKeyName,
 		LaneAccountID:  reporter.LaneAccountID,
+		SessionID:      sessionID(inf),
 		Extras:         extras(inf, from),
+	}
+	// As for relayed calls, an error answer names no response.
+	if ev.Status < 400 {
+		ev.SetResponseID(inf.ResponseID)
 	}
 	if ev.Timestamp.IsZero() {
 		ev.Timestamp = received
@@ -92,6 +99,14 @@ func status(inf otlp.Inference) int {
 		return 0
 	}
 	return http.StatusOK
+}
+
+// sessionID is the reported conversation id, "" when it breaks the limits relay sets for a session id.
+func sessionID(inf otlp.Inference) string {
+	if len(inf.ConversationID) > v1.MaxSessionIDBytes || strings.ContainsRune(inf.ConversationID, 0) {
+		return ""
+	}
+	return inf.ConversationID
 }
 
 func tokens(t otlp.TokenCounts) sdkusage.Tokens {
