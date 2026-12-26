@@ -328,19 +328,28 @@ func TestSessionTurns_HostedCallSentBack(t *testing.T) {
 	}
 }
 
-// The caller of a canonical request never gets the calls of the wait tool that relay adds for Claude, so its session does not show them. A tool the caller named wait itself stays.
+// The caller never gets the calls of a wait tool that relay declared, so its session does not show them, also when the stored request was cut. A tool the caller named wait itself stays.
 func TestSessionTurns_AddedWaitToolIsNotInTheReply(t *testing.T) {
-	const calls = `[{"type":"tool_use","id":"c1","name":"shell","input":{}},{"type":"tool_use","id":"c2","name":"wait","input":{}}]`
-	for tool, want := range map[string]string{"shell": "shell", "wait": "shell wait"} {
+	for _, tc := range []struct {
+		added     string
+		truncated bool
+		want      string
+	}{{"true", false, "shell"}, {"true", true, "shell"}, {"", false, "shell wait"}} {
 		reader := &fakeUsageReader{events: []usagelog.Event{turnEvent("t1", 0, func(ev *usagelog.Event) {
 			ev.RequestShape, ev.Extras = "canonical", map[string]string{"response_shape": "anthropic"}
+			if tc.added != "" {
+				ev.Extras["wait_tool_added"] = tc.added
+			}
 		})}}
-		store := storedBatch(payload.Record{
+		record := payload.Record{
 			RequestID:    "t1",
-			RequestBody:  []byte(`{"model":"m","input":"go","tools":{"definitions":[{"type":"function","name":"` + tool + `"}]}}`),
-			ResponseBody: []byte(`{"id":"m1","type":"message","role":"assistant","content":` + calls + `,"stop_reason":"tool_use"}`),
-		})
-		got := readSessionTurns(t, turnsAPI(t, Deps{Authz: testRBAC(), UsageReader: reader, PayloadReader: store}, scopeActors), "root", "")
+			RequestBody:  []byte(`{"model":"m","input":"go"}`),
+			ResponseBody: []byte(`{"id":"m1","type":"message","role":"assistant","content":[{"type":"tool_use","id":"c1","name":"shell","input":{}},{"type":"tool_use","id":"c2","name":"wait","input":{}}],"stop_reason":"tool_use"}`),
+		}
+		if tc.truncated {
+			record.RequestBody, record.RequestTruncated = record.RequestBody[:10], true
+		}
+		got := readSessionTurns(t, turnsAPI(t, Deps{Authz: testRBAC(), UsageReader: reader, PayloadReader: storedBatch(record)}, scopeActors), "root", "")
 		var names []string
 		for _, raw := range got.turns[0].Reply {
 			var call struct{ Name string }
@@ -349,8 +358,8 @@ func TestSessionTurns_AddedWaitToolIsNotInTheReply(t *testing.T) {
 			}
 			names = append(names, call.Name)
 		}
-		if calls := strings.Join(names, " "); calls != want {
-			t.Errorf("with a tool named %s the reply calls %q, want %q", tool, calls, want)
+		if calls := strings.Join(names, " "); calls != tc.want {
+			t.Errorf("added %q, request cut %t: the reply calls %q, want %q", tc.added, tc.truncated, calls, tc.want)
 		}
 	}
 }

@@ -12,8 +12,10 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
+	"github.com/wyolet/relay/app/usagelog"
 	"github.com/wyolet/relay/pkg/adapters"
 	"github.com/wyolet/relay/pkg/httpheader"
+	"github.com/wyolet/relay/pkg/lifecycle"
 	v1 "github.com/wyolet/relay/sdk/v1"
 )
 
@@ -143,14 +145,14 @@ func TestDispatch_AHarnessesOwnWaitToolIsLeftAlone(t *testing.T) {
 	}
 }
 
-// Only the host that was sent the wait tool has its calls of it left out.
+// Only the host that was sent the wait tool has its calls of it left out, and the record of a captured answer says so.
 func TestDispatch_WaitIsLeftOutForTheHopThatDeclaredIt(t *testing.T) {
 	reply := readReply(t, claudeReply(t, "tool_use", waits))
 	for _, tc := range []struct {
-		first, second, output string
+		first, second, output, recorded string
 	}{
-		{"gateway", "anthropic", `"output":[]`},
-		{"anthropic", "gateway", `"name":"wait"`},
+		{"gateway", "anthropic", `"output":[]`, "true"},
+		{"anthropic", "gateway", `"name":"wait"`, ""},
 	} {
 		t.Run(tc.second+" answers", func(t *testing.T) {
 			firstURL, firstSent := keepingUpstream(t, http.StatusInternalServerError, downReply)
@@ -159,8 +161,13 @@ func TestDispatch_WaitIsLeftOutForTheHopThatDeclaredIt(t *testing.T) {
 				hopFixture{host: tc.first, url: firstURL, adapter: adapters.Anthropic, upstreamName: "claude-opus-5"},
 				hopFixture{host: tc.second, url: secondURL, adapter: adapters.Anthropic, upstreamName: "claude-opus-5"})
 			useSpecs(&d, productionSpecs())
+			events := make(usageCapture, 4)
+			reg := lifecycle.New()
+			reg.RegisterHook(usagelog.NewUsageHook(nil, ""))
+			reg.RegisterCollector(events)
+			d.Lifecycle, d.Pipeline.Lifecycle = reg, reg
 
-			w := dispatch(d, pr, askingFor("native"))
+			w := dispatch(d, withPayloadLogging(pr), askingFor("native"))
 
 			first, second := firstSent(), secondSent()
 			if w.Code != http.StatusOK || len(first) != 1 || len(second) != 1 {
@@ -173,6 +180,9 @@ func TestDispatch_WaitIsLeftOutForTheHopThatDeclaredIt(t *testing.T) {
 			}
 			if got := w.Body.String(); !strings.Contains(got, tc.output) {
 				t.Errorf("answer %s, want %s in it", got, tc.output)
+			}
+			if got := events.next(t).Extras["wait_tool_added"]; got != tc.recorded {
+				t.Errorf("wait_tool_added = %q, want %q", got, tc.recorded)
 			}
 		})
 	}

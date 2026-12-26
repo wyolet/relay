@@ -466,6 +466,9 @@ func serveResponse(d Deps, w http.ResponseWriter, r *http.Request, in DispatchIn
 	}
 
 	lc := req.Lifecycle
+	if lc.PayloadLog && in.Inbound == adapters.Canonical && waitToolAdded(d.Specs, result.Hop, canon) {
+		lc.Metadata[usagelog.ExtrasKeyWaitToolAdded] = "true"
+	}
 	var failure *lifecycle.PostFlightEvent
 	if canon == nil {
 		w.WriteHeader(result.Status)
