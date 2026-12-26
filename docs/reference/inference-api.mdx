@@ -249,6 +249,22 @@ X-WR-Warnings: dropped_params=temperature,top_p; reason=unsupported_by_model
 
 The request still succeeds. Each drop is also counted in the `relay_dropped_params_total` metric.
 
+## Native async tool calls
+
+A canonical request can ask for the vendor's own form of async tool calls with `request_config: {"translation": {"async_tools": "native"}}`. OpenAI's form is sent for GPT-6 and later on the Responses API of the `openai` host: every function tool and call carries `async: true`, and each output of a call is sent as its own `function_call_output`. Everywhere else the request gets the form that every model accepts, and the response says so:
+
+```
+X-WR-Warnings: async_tools=fallback; reason=unsupported_by_model
+```
+
+| Reason | Meaning |
+| --- | --- |
+| `unsupported_by_shape` | Relay writes no native form in the wire shape the model is called in |
+| `unsupported_by_model` | The model does not take its vendor's form on this host |
+| `not_known_on_host` | Relay does not know whether the form works on this host |
+
+After a failover the warning is about the host that answered.
+
 ## Renamed parameters
 
 A host can declare request-body keys it expects under another name, per wire shape, in `spec.requestParamRenames`:

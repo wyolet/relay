@@ -286,17 +286,17 @@ func TestDispatch_LookupLeavesAPassedOnBodyAsSent(t *testing.T) {
 }
 
 // Hops that share their wire rules keep the body the first hop's were serialized under.
-func TestHopBodyWithRules_SameRulesKeepTheBody(t *testing.T) {
+func TestHopBodies_SameRulesKeepTheBody(t *testing.T) {
 	cc := &binding.Binding{Spec: binding.Spec{Adapter: adapters.OpenAI}}
 	hops := []plan.RouteHop{
 		{Binding: cc, Host: &host.Host{Meta: meta.Metadata{Name: "ollama-cloud"}}, UpstreamModel: "m"},
 		{Binding: cc, Host: &host.Host{Meta: meta.Metadata{Name: "ollama-self"}}, UpstreamModel: "m"},
 	}
 	specs := productionSpecs()
-	rules := hopWireRules(specs, &hops[0])
-	hopBody := hopBodyWithRules(HopBody, specs, hops, rules, productionSpec(adapters.OpenAI).Translator, nil)
+	bodies := hopBodies{specs: specs, to: productionSpec(adapters.OpenAI).Translator}
+	hopBody := bodies.forHops(HopBody, hops, bodies.rules(&hops[0]))
 	const sent = `{"model":"m"}`
-	if got, _ := hopBody(&hops[1], adapters.OpenAI, []byte(sent)); string(got) != sent {
+	if got, _, _ := hopBody(&hops[1], adapters.OpenAI, []byte(sent)); string(got) != sent {
 		t.Errorf("body = %s, want %s", got, sent)
 	}
 }

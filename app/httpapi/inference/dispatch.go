@@ -247,7 +247,7 @@ func Dispatch(d Deps, w http.ResponseWriter, r *http.Request, in DispatchInput) 
 	if shape == in.Inbound {
 		req.Body, hideUsage = bytePassBody(d, w, in, req, inboundSpec)
 	} else {
-		canon = prepareCanonical(ctx, d, w, in.Body, req, inboundSpec.Translator, upstreamSpec.Translator)
+		canon = prepareCanonical(ctx, d, w, in, req, upstreamSpec.Translator)
 		if canon == nil {
 			return
 		}
@@ -368,8 +368,9 @@ func effectiveModelOpts(req *v1.Request) *v1.ModelOpts {
 	return o
 }
 
-func prepareCanonical(ctx context.Context, d Deps, w http.ResponseWriter, body []byte, req *pipeline.Request, inboundV1, upstreamV1 v1.Translator) *v1.Request {
-	canonReq, err := inboundV1.ParseRequest(body)
+// prepareCanonical parses in's body, makes req.Body of it in the upstream's shape and returns the parsed request, which keeps what the caller sent. Only a canonical request has the outputs of running calls written in a form of their own (hopBodies).
+func prepareCanonical(ctx context.Context, d Deps, w http.ResponseWriter, in DispatchInput, req *pipeline.Request, upstreamV1 v1.Translator) *v1.Request {
+	canonReq, err := d.Specs.Spec(in.Inbound).Translator.ParseRequest(in.Body)
 	if err != nil {
 		d.fireUsageFailure(ctx, "translate_request", err.Error())
 		writeAPIError(w, http.StatusBadRequest, "invalid_request_error", "translate_request", err.Error())
@@ -381,8 +382,9 @@ func prepareCanonical(ctx context.Context, d Deps, w http.ResponseWriter, body [
 		surfaceDroppedParams(w, req.Model.Meta.Name, stripCanonicalParams(canonReq, u), metrics.DropUnsupportedByModel)
 	}
 
-	rules := hopWireRules(d.Specs, &req.Hops[0])
-	wireBody, err := serializeWithRules(upstreamV1, canonReq, rules)
+	bodies := hopBodies{specs: d.Specs, to: upstreamV1, req: canonReq, canonical: in.Inbound == adapters.Canonical}
+	rules := bodies.rules(&req.Hops[0])
+	wireBody, err := bodies.serialize(rules)
 	if err != nil {
 		d.fireUsageFailure(ctx, "marshal_request", err.Error())
 		if errors.Is(err, v1.ErrUnsupportedRequest) {
@@ -395,7 +397,7 @@ func prepareCanonical(ctx context.Context, d Deps, w http.ResponseWriter, body [
 
 	req.Body = wireBody
 	req.Canonical = canonReq
-	req.HopBody = hopBodyWithRules(req.HopBody, d.Specs, req.Hops, rules, upstreamV1, canonReq)
+	req.HopBody = bodies.forHops(req.HopBody, req.Hops, rules)
 	return canonReq
 }
 
@@ -411,6 +413,9 @@ func serveResponse(d Deps, w http.ResponseWriter, r *http.Request, in DispatchIn
 	defer result.Body.Close()
 	ForwardUpstreamHeaders(w.Header(), result.Headers)
 	surfaceDroppedParams(w, req.ModelName, result.BodyDropped, metrics.DropSupersededByRename)
+	if in.Inbound == adapters.Canonical {
+		surfaceAsyncToolsFallback(w, d.Specs, result.Hop, canon)
+	}
 
 	lc := req.Lifecycle
 	var failure *lifecycle.PostFlightEvent

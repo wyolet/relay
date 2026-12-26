@@ -1,0 +1,117 @@
+package polyfill
+
+import (
+	"slices"
+
+	v1 "github.com/wyolet/relay/sdk/v1"
+)
+
+const (
+	// AsyncToolsOffered says that the model takes its vendor's own form of async tool calls on the host.
+	AsyncToolsOffered Version = "offered"
+	// AsyncToolsNotOffered says that it does not.
+	AsyncToolsNotOffered Version = "not_offered"
+	// AsyncToolsUnknown is the answer where the list has no entry: nobody has seen the form work there, or fail.
+	AsyncToolsUnknown Version = "unknown"
+)
+
+// AsyncToolsSupport lists where a vendor's own form of async tool calls works. It states a fact, so a request cannot choose, and holds whichever side writes the form: relay, or a client that speaks the vendor's shape itself.
+var AsyncToolsSupport = mustDefine(definition{
+	name:     "async_tools_support",
+	shapes:   []Shape{Responses, Messages},
+	versions: []Version{AsyncToolsUnknown, AsyncToolsOffered, AsyncToolsNotOffered},
+	def:      AsyncToolsUnknown,
+	list: []listed{
+		// GPT-6 Astra and later: https://developers.openai.com/api/docs/guides/async-tool-calling
+		{"openai@openai", AsyncToolsNotOffered},
+		{"openai/gpt-*@openai", AsyncToolsOffered},
+		{"openai/gpt-3*@openai", AsyncToolsNotOffered},
+		{"openai/gpt-4*@openai", AsyncToolsNotOffered},
+		{"openai/gpt-5*@openai", AsyncToolsNotOffered},
+		{"openai/gpt-audio*@openai", AsyncToolsNotOffered},
+		{"openai/gpt-realtime*@openai", AsyncToolsNotOffered},
+		{"openai/gpt-oss*@openai", AsyncToolsNotOffered},
+
+		// The models of each platform: https://platform.claude.com/docs/en/agents-and-tools/tool-use/async-tools#availability
+		{"anthropic/claude-*@anthropic", AsyncToolsOffered},
+		{"anthropic/claude-3*@anthropic", AsyncToolsNotOffered},
+		{"anthropic/claude-opus-4*@anthropic", AsyncToolsNotOffered},
+		{"anthropic/claude-opus-4-8*@anthropic", AsyncToolsOffered},
+		{"anthropic/claude-sonnet-4*@anthropic", AsyncToolsNotOffered},
+		{"anthropic/claude-haiku-4*@anthropic", AsyncToolsNotOffered},
+
+		// Google Cloud has the same models as Anthropic's own API.
+		{"anthropic/claude-*@google-vertex", AsyncToolsOffered},
+		{"anthropic/claude-3*@google-vertex", AsyncToolsNotOffered},
+		{"anthropic/claude-opus-4*@google-vertex", AsyncToolsNotOffered},
+		{"anthropic/claude-opus-4-8*@google-vertex", AsyncToolsOffered},
+		{"anthropic/claude-sonnet-4*@google-vertex", AsyncToolsNotOffered},
+		{"anthropic/claude-haiku-4*@google-vertex", AsyncToolsNotOffered},
+
+		// Bedrock gets a new model's async tools later than the model, so its models are named one by one. "-20*" is a dated version.
+		{"anthropic/claude-*@amazon-bedrock", AsyncToolsNotOffered},
+		{"anthropic/claude-fable-5@amazon-bedrock", AsyncToolsOffered},
+		{"anthropic/claude-fable-5-20*@amazon-bedrock", AsyncToolsOffered},
+		{"anthropic/claude-fable-5-1*@amazon-bedrock", AsyncToolsOffered},
+		{"anthropic/claude-mythos-5@amazon-bedrock", AsyncToolsOffered},
+		{"anthropic/claude-mythos-5-20*@amazon-bedrock", AsyncToolsOffered},
+		{"anthropic/claude-mythos-5-1*@amazon-bedrock", AsyncToolsOffered},
+		{"anthropic/claude-opus-4-8*@amazon-bedrock", AsyncToolsOffered},
+		{"anthropic/claude-opus-5@amazon-bedrock", AsyncToolsOffered},
+		{"anthropic/claude-opus-5-20*@amazon-bedrock", AsyncToolsOffered},
+		{"anthropic/claude-opus-5-5*@amazon-bedrock", AsyncToolsOffered},
+		{"anthropic/claude-sonnet-5@amazon-bedrock", AsyncToolsOffered},
+		{"anthropic/claude-sonnet-5-20*@amazon-bedrock", AsyncToolsOffered},
+		{"anthropic/claude-sonnet-5-5*@amazon-bedrock", AsyncToolsOffered},
+		{"anthropic/claude-haiku-5-5*@amazon-bedrock", AsyncToolsOffered},
+	},
+})
+
+// nativeAsyncTools are the shapes whose adapter writes the vendor's own form.
+var nativeAsyncTools = []Shape{Responses}
+
+// NoNativeReason says why a request that asked for the native form of async tool calls gets the fallback.
+type NoNativeReason string
+
+const (
+	// NoNativeInShape: no native form is written in the wire shape the model is called in.
+	NoNativeInShape NoNativeReason = "unsupported_by_shape"
+	// NoNativeForModel: the model does not take the form on this host.
+	NoNativeForModel NoNativeReason = "unsupported_by_model"
+	// NoNativeKnown: AsyncToolsSupport has no entry for the model on this host.
+	NoNativeKnown NoNativeReason = "not_known_on_host"
+)
+
+// AsyncToolsForm returns the form that the outputs of running calls get when req is sent in shape to t: AsyncToolsText or AsyncToolsNative. The request's own choice wins over the list AsyncTools; where the native form is not written or not known to work the answer is AsyncToolsText, with the reason when the request asked for native.
+func AsyncToolsForm(shape Shape, t Target, req *v1.Request) (Version, NoNativeReason) {
+	var asked v1.AsyncTools
+	if c := req.RequestConfig; c != nil && c.Translation != nil {
+		asked = c.Translation.AsyncTools
+	}
+	forced := asked == v1.AsyncToolsNative
+	if form, _ := AsyncTools.Choose(shape, t, Version(asked)); form != AsyncToolsNative && !forced {
+		return AsyncToolsText, ""
+	}
+	reason := noNative(shape, t)
+	switch {
+	case reason == "":
+		return AsyncToolsNative, ""
+	case !forced:
+		return AsyncToolsText, ""
+	}
+	return AsyncToolsText, reason
+}
+
+// noNative returns why a request in shape to t cannot get the native form, "" when it can.
+func noNative(shape Shape, t Target) NoNativeReason {
+	if !slices.Contains(nativeAsyncTools, shape) {
+		return NoNativeInShape
+	}
+	switch AsyncToolsSupport.Version(shape, t) {
+	case AsyncToolsOffered:
+		return ""
+	case AsyncToolsNotOffered:
+		return NoNativeForModel
+	}
+	return NoNativeKnown
+}

@@ -123,3 +123,25 @@ func TestDirectClient_FinishReasonTellsThatACallRuns(t *testing.T) {
 		}
 	}
 }
+
+// The form follows the request, not the wire rules: WithWireRules neither turns the native form off nor on.
+func TestDirectClient_WireRulesLeaveTheAsyncToolsFormToTheRequest(t *testing.T) {
+	for _, tc := range []struct {
+		asked v1.AsyncTools
+		rules v1.WireRules
+		want  bool
+	}{
+		{v1.AsyncToolsNative, v1.WireRules{}, true},
+		{v1.AsyncToolsFallback, v1.WireRules{AsyncToolsNative: true}, false},
+	} {
+		sent := &bodyCapture{}
+		req := runningCallRequest()
+		req.Model = v1.ModelRefs{"gpt-6-astra"}
+		req.RequestConfig.Translation.AsyncTools = tc.asked
+		c := OpenAIResponses("https://api.openai.com", "sk", WithWireRules(tc.rules), WithHTTPClient(&http.Client{Transport: sent}))
+		_, _ = c.Generate(context.Background(), req)
+		if len(sent.bodies) != 1 || strings.Contains(sent.bodies[0], `"async":true`) != tc.want {
+			t.Errorf("%s with %+v: sent %v, want the native form %t", tc.asked, tc.rules, sent.bodies, tc.want)
+		}
+	}
+}

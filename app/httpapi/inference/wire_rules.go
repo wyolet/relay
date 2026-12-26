@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/wyolet/relay/app/adapter"
+	"github.com/wyolet/relay/app/pipeline"
 	"github.com/wyolet/relay/app/plan"
 	"github.com/wyolet/relay/pkg/adapters"
 	"github.com/wyolet/relay/sdk/polyfill"
@@ -30,34 +31,68 @@ func hopTarget(hop *plan.RouteHop) polyfill.Target {
 	}
 }
 
-// serializeWithRules serializes req through t under rules, those with a canonical form first; when none are left t's plain SerializeRequest runs. The outputs of running calls go out as text; req keeps them as they came.
-func serializeWithRules(t v1.Translator, req *v1.Request, rules v1.WireRules) ([]byte, error) {
-	req, rules = v1.ApplyCanonicalRules(polyfill.AsyncToolsFallback(req), rules)
-	if rules == (v1.WireRules{}) {
-		return t.SerializeRequest(req)
+// asyncToolsForm returns the form the outputs of req's running calls get on hop, with the reason when that is not the native one req asked for.
+func asyncToolsForm(specs *adapter.Registry, hop *plan.RouteHop, req *v1.Request) (polyfill.Version, polyfill.NoNativeReason) {
+	var shape polyfill.Shape
+	if s := specs.Spec(hop.Binding.Spec.Adapter); s != nil {
+		shape = s.Shape
 	}
-	rs, ok := t.(v1.WireRulesSerializer)
+	return polyfill.AsyncToolsForm(shape, hopTarget(hop), req)
+}
+
+// hopBodies writes the body of one parsed request for each hop of its route.
+type hopBodies struct {
+	specs *adapter.Registry
+	// to is the translator every hop shares.
+	to  v1.Translator
+	req *v1.Request
+	// canonical says that req came in relay's own shape. Only then are the statuses of its outputs part of the contract that gives them a form.
+	canonical bool
+}
+
+// rules returns all that makes hop's body differ from another hop's: two hops with equal rules are sent the same body.
+func (b hopBodies) rules(hop *plan.RouteHop) v1.WireRules {
+	rules := hopWireRules(b.specs, hop)
+	if b.canonical {
+		form, _ := asyncToolsForm(b.specs, hop, b.req)
+		rules.AsyncToolsNative = form == polyfill.AsyncToolsNative
+	}
+	return rules
+}
+
+// serialize writes the request under rules, those with a canonical form first; when none are left the translator's plain SerializeRequest runs.
+func (b hopBodies) serialize(rules v1.WireRules) ([]byte, error) {
+	req := b.req
+	if b.canonical && !rules.AsyncToolsNative {
+		req = polyfill.AsyncToolsFallback(req)
+	}
+	req, rules = v1.ApplyCanonicalRules(req, rules)
+	if rules == (v1.WireRules{}) {
+		return b.to.SerializeRequest(req)
+	}
+	rs, ok := b.to.(v1.WireRulesSerializer)
 	if !ok {
-		return nil, fmt.Errorf("translator %T does not apply wire rules", t)
+		return nil, fmt.Errorf("translator %T does not apply wire rules", b.to)
 	}
 	return rs.SerializeRequestWithRules(req, rules)
 }
 
-// hopBodyWithRules returns hopBody, made to first re-serialize req through t for a hop whose wire rules differ from first, the rules the request body was serialized under; hopBody itself when every hop shares them. A hop whose re-serialization fails is sent the body as serialized.
-func hopBodyWithRules(hopBody func(*plan.RouteHop, adapters.Name, []byte) ([]byte, []string), specs *adapter.Registry, hops []plan.RouteHop, first v1.WireRules, t v1.Translator, req *v1.Request) func(*plan.RouteHop, adapters.Name, []byte) ([]byte, []string) {
+// forHops returns next, made to first write the request anew for a hop whose rules differ from first, the rules the request body was written under; next itself when every hop shares them. A hop whose body cannot be written gets the error, never the body of another hop.
+func (b hopBodies) forHops(next pipeline.HopBody, hops []plan.RouteHop, first v1.WireRules) pipeline.HopBody {
 	differs := false
 	for i := 1; i < len(hops) && !differs; i++ {
-		differs = hopWireRules(specs, &hops[i]) != first
+		differs = b.rules(&hops[i]) != first
 	}
 	if !differs {
-		return hopBody
+		return next
 	}
-	return func(hop *plan.RouteHop, shape adapters.Name, body []byte) ([]byte, []string) {
-		if rules := hopWireRules(specs, hop); rules != first {
-			if b, err := serializeWithRules(t, req, rules); err == nil {
-				body = b
+	return func(hop *plan.RouteHop, shape adapters.Name, body []byte) ([]byte, []string, error) {
+		if rules := b.rules(hop); rules != first {
+			var err error
+			if body, err = b.serialize(rules); err != nil {
+				return nil, nil, err
 			}
 		}
-		return hopBody(hop, shape, body)
+		return next(hop, shape, body)
 	}
 }

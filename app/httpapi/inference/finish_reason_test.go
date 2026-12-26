@@ -72,6 +72,33 @@ func TestDispatch_FinishReasonTellsThatACallRuns(t *testing.T) {
 	}
 }
 
+// The form the history is sent in does not change how the turn's end is named.
+func TestDispatch_FinishReasonInOpenAIsOwnForm(t *testing.T) {
+	const native = `{"request_config":{"translation":{"async_tools":"native"}},"tools":{"definitions":[{"type":"function","name":"shell","parameters":{"type":"object"}}]},`
+	hop := hopFixture{host: "openai", adapter: adapters.OpenAIResponses, upstreamName: "gpt-6-astra"}
+	for _, tc := range []struct {
+		name, history, reply string
+		want                 v1.FinishReason
+	}{
+		{"plain end while a call runs", callStillRuns, textReply, v1.FinishReasonWaiting},
+		{"plain end with nothing running", callFinished, textReply, v1.FinishReasonStop},
+		{"new tool call", callStillRuns, "tool_calls", v1.FinishReasonToolCalls},
+	} {
+		for mode, stream := range map[string]bool{"buffered": false, "streamed": true} {
+			t.Run(tc.name+", "+mode, func(t *testing.T) {
+				got, sent := answerFrom(t, hop, pairReplyDir(t, hop.adapter, tc.reply), native+tc.history[1:], stream)
+				if !strings.Contains(sent, `"async":true`) {
+					t.Fatalf("not sent in the native form: %s", sent)
+				}
+				want := answer{response: got.response, finish: tc.want, echoed: tc.want, recorded: string(tc.want)}
+				if diff := cmp.Diff(want, got, cmp.AllowUnexported(answer{})); diff != "" {
+					t.Errorf("finish reasons (-want +got):\n%s", diff)
+				}
+			})
+		}
+	}
+}
+
 // answer is what one request's finish reason was in the response, in its relay_usage block and in the usage record. response is the rest of the response, without the ids.
 type answer struct {
 	response string
@@ -82,6 +109,13 @@ type answer struct {
 
 func canonicalAnswer(t *testing.T, shape adapters.Name, replyDir, body string, stream bool) answer {
 	t.Helper()
+	got, _ := answerFrom(t, hopFixture{host: "somewhere", adapter: shape}, replyDir, body, stream)
+	return got
+}
+
+// answerFrom sends body to a host that answers with the recorded reply, and returns the answer and what the host was sent.
+func answerFrom(t *testing.T, hop hopFixture, replyDir, body string, stream bool) (got answer, sent string) {
+	t.Helper()
 	file, contentType := "response.json", "application/json"
 	if stream {
 		file, contentType = "stream.sse", "text/event-stream"
@@ -90,8 +124,9 @@ func canonicalAnswer(t *testing.T, shape adapters.Name, replyDir, body string, s
 	if err != nil {
 		t.Fatal(err)
 	}
-	url, _ := answeringUpstream(t, contentType, string(reply))
-	d, pr := buildHopsDeps(t, hopFixture{host: "somewhere", url: url, adapter: shape})
+	url, last := answeringUpstream(t, contentType, string(reply))
+	hop.url = url
+	d, pr := buildHopsDeps(t, hop)
 	useSpecs(&d, productionSpecs())
 	events := make(usageCapture, 1)
 	reg := lifecycle.New()
@@ -117,12 +152,13 @@ func canonicalAnswer(t *testing.T, shape adapters.Name, replyDir, body string, s
 	if resp.RelayUsage == nil {
 		t.Fatalf("no relay_usage block in %s", w.Body)
 	}
+	_, sent = last()
 	return answer{
 		response: withoutIDs(t, resp),
 		finish:   resp.FinishReason,
 		echoed:   resp.RelayUsage.FinishReason,
 		recorded: events.next(t).FinishReason,
-	}
+	}, sent
 }
 
 func pairReplyDir(t *testing.T, shape adapters.Name, name string) string {
