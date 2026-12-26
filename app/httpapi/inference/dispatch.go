@@ -273,9 +273,9 @@ func sessionConfigOf(in DispatchInput) (*v1.SessionConfig, error) {
 	}
 	req := in.Request
 	if req == nil {
-		var rej *bodyError
-		if req, rej = parseRequest(in.Body, v1.RequestKeys{}); rej != nil {
-			return nil, nil // the translation refuses the body itself
+		// Unparseable bytes are left for the translation to refuse.
+		if req, _ = parseRequest(in.Body, v1.RequestKeys{}); req == nil {
+			return nil, nil
 		}
 	}
 	raw := req.memberFold("session_config")
