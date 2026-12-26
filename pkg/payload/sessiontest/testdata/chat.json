@@ -1,0 +1,227 @@
+{
+ "path": "/openai/v1/chat/completions",
+ "shape": "openai",
+ "headers": {
+  "x-session-id": "",
+  "User-Agent": "opencode/1.17.11"
+ },
+ "turns": [
+  {
+   "request": {
+    "model": "test-model",
+    "max_tokens": 8192,
+    "stream": true,
+    "stream_options": {
+     "include_usage": true
+    },
+    "tools": [
+     {
+      "type": "function",
+      "function": {
+       "name": "read",
+       "description": "Read a file.",
+       "parameters": {
+        "type": "object",
+        "properties": {
+         "path": {
+          "type": "string"
+         }
+        }
+       }
+      }
+     }
+    ],
+    "tool_choice": "auto",
+    "messages": [
+     {
+      "role": "system",
+      "content": "You are opencode.",
+      "cache_control": {
+       "type": "ephemeral"
+      }
+     },
+     {
+      "role": "user",
+      "content": "Fix the login redirect.",
+      "cache_control": {
+       "type": "ephemeral"
+      }
+     }
+    ]
+   },
+   "stream": "data: {\"id\":\"chatcmpl-1\",\"object\":\"chat.completion.chunk\",\"created\":1789958566,\"model\":\"test-model\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-1\",\"object\":\"chat.completion.chunk\",\"created\":1789958566,\"model\":\"test-model\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Let me look\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-1\",\"object\":\"chat.completion.chunk\",\"created\":1789958566,\"model\":\"test-model\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\" at it.\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-1\",\"object\":\"chat.completion.chunk\",\"created\":1789958566,\"model\":\"test-model\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_1\",\"type\":\"function\",\"function\":{\"name\":\"read\",\"arguments\":\"\"}}]},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-1\",\"object\":\"chat.completion.chunk\",\"created\":1789958566,\"model\":\"test-model\",\"choices\":[{\"index\":0,\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"{\\\"path\\\":\\\"login.go\\\"}\"}}]},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-1\",\"object\":\"chat.completion.chunk\",\"created\":1789958566,\"model\":\"test-model\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n\ndata: {\"id\":\"chatcmpl-1\",\"object\":\"chat.completion.chunk\",\"created\":1789958566,\"model\":\"test-model\",\"choices\":[],\"usage\":{\"prompt_tokens\":900,\"completion_tokens\":30,\"total_tokens\":930}}\n\ndata: [DONE]\n\n",
+   "new": [
+    1
+   ],
+   "new_after_gap": [
+    1
+   ]
+  },
+  {
+   "request": {
+    "model": "test-model",
+    "max_tokens": 8192,
+    "stream": true,
+    "stream_options": {
+     "include_usage": true
+    },
+    "tools": [
+     {
+      "type": "function",
+      "function": {
+       "name": "read",
+       "description": "Read a file.",
+       "parameters": {
+        "type": "object",
+        "properties": {
+         "path": {
+          "type": "string"
+         }
+        }
+       }
+      }
+     }
+    ],
+    "tool_choice": "auto",
+    "messages": [
+     {
+      "role": "system",
+      "content": "You are opencode.",
+      "cache_control": {
+       "type": "ephemeral"
+      }
+     },
+     {
+      "role": "user",
+      "content": "Fix the login redirect."
+     },
+     {
+      "role": "assistant",
+      "content": "Let me look at it.",
+      "tool_calls": [
+       {
+        "id": "call_1",
+        "type": "function",
+        "function": {
+         "name": "read",
+         "arguments": "{\"path\":\"login.go\"}"
+        },
+        "cache_control": {
+         "type": "ephemeral"
+        }
+       }
+      ]
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "call_1",
+      "content": "func login() {}",
+      "cache_control": {
+       "type": "ephemeral"
+      }
+     }
+    ]
+   },
+   "stream": "data: {\"id\":\"chatcmpl-2\",\"object\":\"chat.completion.chunk\",\"created\":1789958566,\"model\":\"test-model\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"It sent people to /home. \"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-2\",\"object\":\"chat.completion.chunk\",\"created\":1789958566,\"model\":\"test-model\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Shall I keep the query?\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-2\",\"object\":\"chat.completion.chunk\",\"created\":1789958566,\"model\":\"test-model\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: {\"id\":\"chatcmpl-2\",\"object\":\"chat.completion.chunk\",\"created\":1789958566,\"model\":\"test-model\",\"choices\":[],\"usage\":{\"prompt_tokens\":900,\"completion_tokens\":30,\"total_tokens\":930}}\n\ndata: [DONE]\n\n",
+   "new": [
+    3
+   ],
+   "new_after_gap": [
+    3
+   ]
+  },
+  {
+   "request": {
+    "model": "test-model",
+    "max_tokens": 8192,
+    "stream": true,
+    "stream_options": {
+     "include_usage": true
+    },
+    "tools": [
+     {
+      "type": "function",
+      "function": {
+       "name": "read",
+       "description": "Read a file.",
+       "parameters": {
+        "type": "object",
+        "properties": {
+         "path": {
+          "type": "string"
+         }
+        }
+       }
+      }
+     }
+    ],
+    "tool_choice": "auto",
+    "messages": [
+     {
+      "role": "system",
+      "content": "You are opencode.",
+      "cache_control": {
+       "type": "ephemeral"
+      }
+     },
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "Fix the login redirect."
+       }
+      ]
+     },
+     {
+      "role": "assistant",
+      "content": "Let me look at it.",
+      "tool_calls": [
+       {
+        "id": "call_1",
+        "type": "function",
+        "function": {
+         "name": "read",
+         "arguments": "{\"path\":\"login.go\"}"
+        }
+       }
+      ]
+     },
+     {
+      "role": "tool",
+      "tool_call_id": "call_1",
+      "content": "func login() {}"
+     },
+     {
+      "role": "assistant",
+      "content": "It sent people to /home. Shall I keep the query?",
+      "cache_control": {
+       "type": "ephemeral"
+      }
+     },
+     {
+      "role": "user",
+      "content": [
+       {
+        "type": "text",
+        "text": "yes",
+        "cache_control": {
+         "type": "ephemeral"
+        }
+       }
+      ]
+     }
+    ]
+   },
+   "stream": "data: {\"id\":\"chatcmpl-3\",\"object\":\"chat.completion.chunk\",\"created\":1789958566,\"model\":\"test-model\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"Kept.\"},\"finish_reason\":null}]}\n\ndata: {\"id\":\"chatcmpl-3\",\"object\":\"chat.completion.chunk\",\"created\":1789958566,\"model\":\"test-model\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: {\"id\":\"chatcmpl-3\",\"object\":\"chat.completion.chunk\",\"created\":1789958566,\"model\":\"test-model\",\"choices\":[],\"usage\":{\"prompt_tokens\":900,\"completion_tokens\":30,\"total_tokens\":930}}\n\ndata: [DONE]\n\n",
+   "new": [
+    5
+   ],
+   "new_after_gap": [
+    3,
+    4,
+    5
+   ]
+  }
+ ]
+}

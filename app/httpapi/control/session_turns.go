@@ -35,10 +35,10 @@ type sessionTurn struct {
 	ResponseID      string            `json:"response_id,omitempty"      doc:"Id of the response the caller received."`
 	LastMessageID   string            `json:"last_message_id,omitempty"  doc:"Id of the response the caller said this request continues from. It need not be in the session."`
 	Seq             *int64            `json:"seq,omitempty"              doc:"The caller's own number for the request. It does not order the turns."`
-	BaseRequestID   string            `json:"base_request_id,omitempty"  doc:"Request id of the earlier turn messages leaves out the common beginning with: the one that received the response last_message_id names, in any session of the account, when the caller may read it and its messages were captured, else the one of the 20 turns before it with the longest common beginning. Absent when there is none and messages holds the whole list."`
+	BaseRequestID   string            `json:"base_request_id,omitempty"  doc:"Request id of the earlier turn messages leaves out the common beginning with: the one that received the response last_message_id names, in any session of the account, when the caller may read it and its messages were captured, else the one of the 20 turns before it with the longest common beginning. Absent when there is none and messages holds all the request has."`
 	Content         string            `json:"content"                    enum:"available,not_captured,truncated,unreadable,no_access,unsupported" doc:"Whether the request's messages could be read, or why not: not_captured (no body is stored: capture was off, or the body was dropped, erased or has expired), truncated (the stored request is incomplete), unreadable (a body is stored but cannot be read back or understood), no_access (the caller may read the session's usage but not its logs), unsupported (the payload-logging backend cannot return messages; ClickHouse can)."`
 	Shape           string            `json:"shape,omitempty"            doc:"Wire shape of messages: the one the client sent, such as canonical, openai, openai_responses or anthropic."`
-	Messages        []json.RawMessage `json:"messages,omitzero"          doc:"The messages that are new in this turn, as the client sent them: those after the beginning the request's list has in common with that of base_request_id, without the reply of that turn the client sent back. The system prompt is left out, also where it is a system or developer message at the head of the list. An input sent as one string is one entry. Present when content is available."`
+	Messages        []json.RawMessage `json:"messages,omitzero"          doc:"The messages that are new in this turn, as the client sent them: those after the beginning the request's list has in common with that of base_request_id, without the reply of that turn the client sent back. Cache marks, and text sent as a string or as a single text block, make no difference. A request that continues from messages the provider holds, such as one with previous_response_id, has no base and is returned whole. The system prompt is left out, also where it is a system or developer message at the head of the list. An input sent as one string is one entry. Present when content is available."`
 	Reply           []json.RawMessage `json:"reply,omitzero"             doc:"The answer as canonical items, also when it was streamed; empty when the request got none. Present when content is available, and beside another content when the stored answer could be read."`
 	ReplyIncomplete bool              `json:"reply_incomplete,omitempty" doc:"The stored answer is not whole: it was cut at the capture size cap, broke off, or a part of it cannot be read. reply holds what could be read."`
 }
@@ -206,29 +206,45 @@ func (t *sessionTurn) addReply(c *capturedTurn) {
 	t.ReplyIncomplete = (answered || len(reply.items) > 0) && (!complete || c.record.ResponseTruncated)
 }
 
-// messagesOf returns the message list of a request body in spec's shape, each message as sent. A request without the member holds none.
-func messagesOf(spec *adapter.Spec, body []byte) ([]json.RawMessage, error) {
+// capturedRequest is the conversation in a request body, each message as sent.
+type capturedRequest struct {
+	messages []json.RawMessage
+	// continuesStored is true when the request names messages the provider holds and sends only those after them.
+	continuesStored bool
+}
+
+// requestOf reads a request body in spec's shape. A request without the messages member holds none.
+func requestOf(spec *adapter.Spec, body []byte) (capturedRequest, error) {
 	if spec == nil {
-		return nil, errors.New("unknown request shape")
+		return capturedRequest{}, errors.New("unknown request shape")
 	}
-	member := spec.RequestKeys().Messages
-	if member == "" {
-		return nil, fmt.Errorf("requests of shape %s hold no messages", spec.Name)
+	keys := spec.RequestKeys()
+	if keys.Messages == "" {
+		return capturedRequest{}, fmt.Errorf("requests of shape %s hold no messages", spec.Name)
 	}
-	var request map[string]json.RawMessage
-	if err := json.Unmarshal(body, &request); err != nil {
-		return nil, err
+	var members map[string]json.RawMessage
+	if err := json.Unmarshal(body, &members); err != nil {
+		return capturedRequest{}, err
 	}
-	raw := request[member]
-	if len(raw) > 0 && raw[0] == '"' {
-		return []json.RawMessage{raw}, nil
+	request := capturedRequest{messages: []json.RawMessage{}}
+	for _, key := range []string{keys.PreviousResponse, keys.StoredConversation} {
+		if key != "" && isSet(members[key]) {
+			request.continuesStored = true
+		}
 	}
-	messages := []json.RawMessage{}
-	if len(raw) == 0 || string(raw) == "null" {
-		return messages, nil
+	raw := members[keys.Messages]
+	switch {
+	case len(raw) == 0 || string(raw) == "null":
+	case raw[0] == '"':
+		request.messages = []json.RawMessage{raw}
+	default:
+		if err := json.Unmarshal(raw, &request.messages); err != nil {
+			return capturedRequest{}, fmt.Errorf("%s: %w", keys.Messages, err)
+		}
 	}
-	if err := json.Unmarshal(raw, &messages); err != nil {
-		return nil, fmt.Errorf("%s: %w", member, err)
-	}
-	return messages, nil
+	return request, nil
+}
+
+func isSet(member json.RawMessage) bool {
+	return len(member) > 0 && string(member) != "null" && string(member) != `""`
 }

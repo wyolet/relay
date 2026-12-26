@@ -26,6 +26,8 @@ type capturedTurn struct {
 	// messages is the request's list without its system prompt, digests one per message; both are empty unless content is available.
 	messages []json.RawMessage
 	digests  []messageDigest
+	// continuesStored says that the provider holds the messages before these, so the list does not begin where the conversation does.
+	continuesStored bool
 
 	reply func() capturedReply
 }
@@ -49,14 +51,17 @@ func readCapturedTurn(specs *adapter.Registry, digests messageDigests, ev usagel
 	case len(stored.Record.RequestBody) == 0:
 		c.content = contentNotCaptured
 	default:
-		messages, err := messagesOf(c.spec, stored.Record.RequestBody)
+		request, err := requestOf(c.spec, stored.Record.RequestBody)
 		if err != nil {
 			c.content = contentUnreadable
 			return c
 		}
-		c.content, c.messages = contentAvailable, withoutSystemPrompt(messages)
+		c.content, c.messages, c.continuesStored = contentAvailable, request.messages, request.continuesStored
+		if !c.continuesStored {
+			c.messages = withoutSystemPrompt(c.messages)
+		}
 		for _, m := range c.messages {
-			c.digests = append(c.digests, digests.of(m))
+			c.digests = append(c.digests, digests.of(c.spec, m))
 		}
 	}
 	return c
@@ -94,16 +99,19 @@ func withoutSystemPrompt(messages []json.RawMessage) []json.RawMessage {
 	return rest
 }
 
-// newMessages returns the turn c continues from and those of c's messages that turn did not return, as messages or as its reply; nil and all of them when c has nothing in common with any. The turn named by last_message_id is the only candidate when it can be read.
+// newMessages returns the turn c continues from and those of c's messages that turn did not return, as messages or as its reply; nil and all of them when c has nothing in common with any, or holds only what is new itself. The turn named by last_message_id is the only candidate when it can be read.
 func (c *capturedTurn) newMessages(named *capturedTurn, before []*capturedTurn) (*capturedTurn, []json.RawMessage) {
+	if c.continuesStored {
+		return nil, c.messages
+	}
 	candidates := slices.Clone(before)
-	if named.available() {
+	if named.canBeBase() {
 		candidates = []*capturedTurn{named}
 	}
 	var closest []*capturedTurn
 	shared, whole := 0, false
 	for _, b := range slices.Backward(candidates) {
-		if !b.available() {
+		if !b.canBeBase() {
 			continue
 		}
 		n := commonMessages(c.digests, b.digests)
@@ -130,7 +138,10 @@ func (c *capturedTurn) newMessages(named *capturedTurn, before []*capturedTurn) 
 	return base, fresh
 }
 
-func (c *capturedTurn) available() bool { return c != nil && c.content == contentAvailable }
+// canBeBase reports whether c can be the base of a turn.
+func (c *capturedTurn) canBeBase() bool {
+	return c != nil && c.content == contentAvailable && !c.continuesStored
+}
 
 func commonMessages(a, b []messageDigest) int {
 	n := 0
@@ -140,7 +151,7 @@ func commonMessages(a, b []messageDigest) int {
 	return n
 }
 
-// withoutReply drops the messages at the head of the list that repeat reply, which the client sends in its own shape. One that canonical has no item for, such as a hosted tool call, is not in reply: it stays, and the reply can go on after it.
+// withoutReply drops the messages at the head of the list that repeat reply, which the client sends in its own shape. One that canonical has no item for, such as a hosted tool call, is not in reply: it stays, and the reply can go on after it. So does one with a part like that, whole, since a message is returned as it was sent.
 func (c *capturedTurn) withoutReply(messages []json.RawMessage, reply []v1.Item) []json.RawMessage {
 	left := replyTextsOf(reply)
 	rest := []json.RawMessage{}
@@ -149,7 +160,7 @@ func (c *capturedTurn) withoutReply(messages []json.RawMessage, reply []v1.Item)
 		if err != nil || len(items) > 0 && !left.take(items) {
 			return append(rest, messages[i:]...)
 		}
-		if len(items) == 0 {
+		if len(items) == 0 || c.spec.HoldsUntranslated(raw) {
 			rest = append(rest, raw)
 		}
 	}
@@ -191,7 +202,7 @@ func replyTextsOf(items []v1.Item) replyTexts {
 		case *v1.Message:
 			r.messages = append(r.messages, textOf(i.Content))
 		case *v1.FunctionCall:
-			args := normalizeJSON([]byte(cmp.Or(i.Arguments, "{}")))
+			args := normalizeJSON([]byte(cmp.Or(i.Arguments, "{}")), nil)
 			r.calls = append(r.calls, jsonText([]string{i.Name, string(args)}))
 		case *v1.Reasoning:
 			text := i.Content
@@ -262,26 +273,34 @@ func takeRun(left *[]string, sent []string) bool {
 
 type messageDigest [sha256.Size]byte
 
-// messageDigests maps the digest of a message's bytes to that of its JSON value, since a session repeats its messages in every request.
-type messageDigests map[messageDigest]messageDigest
+// messageDigests maps the digest of a message's bytes in a shape to that of the message they spell, since a session repeats its messages in every request.
+type messageDigests map[spelledMessage]messageDigest
 
-func (d messageDigests) of(message json.RawMessage) messageDigest {
-	raw := messageDigest(sha256.Sum256(message))
-	value, ok := d[raw]
+type spelledMessage struct {
+	shape adapters.Name
+	raw   messageDigest
+}
+
+func (d messageDigests) of(spec *adapter.Spec, message json.RawMessage) messageDigest {
+	spelled := spelledMessage{shape: spec.Name, raw: sha256.Sum256(message)}
+	value, ok := d[spelled]
 	if !ok {
-		value = sha256.Sum256(normalizeJSON(message))
-		d[raw] = value
+		value = sha256.Sum256(normalizeJSON(message, spec.ComparableMessage))
+		d[spelled] = value
 	}
 	return value
 }
 
-// normalizeJSON spells a JSON value in one way, whatever its spacing and the order of its members; what is not JSON stays as it is. Numbers keep their digits, so two large ones never become equal.
-func normalizeJSON(raw []byte) []byte {
+// normalizeJSON spells a JSON value in one way, whatever its spacing and the order of its members, after edit has changed it; what is not JSON stays as it is. Numbers keep their digits, so two large ones never become equal.
+func normalizeJSON(raw []byte, edit func(any) any) []byte {
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()
 	var v any
 	if dec.Decode(&v) != nil || dec.More() {
 		return raw
+	}
+	if edit != nil {
+		v = edit(v)
 	}
 	out, err := json.Marshal(v)
 	if err != nil {

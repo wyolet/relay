@@ -10,6 +10,9 @@ type RequestKeys struct {
 
 	// Messages is the member that holds the conversation: an array of messages, or in some shapes one string.
 	Messages string
+
+	// PreviousResponse and StoredConversation are the members that name messages the provider has stored; a request with one of them set holds only what comes after those. Empty for a shape that always sends the whole conversation.
+	PreviousResponse, StoredConversation string
 }
 
 // RequestKeysProvider is an optional companion to Translator for wire shapes whose request bodies are read without being translated.
