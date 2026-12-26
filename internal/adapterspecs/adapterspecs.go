@@ -2,6 +2,8 @@
 package adapterspecs
 
 import (
+	"net/http"
+
 	"github.com/wyolet/relay/app/adapter"
 	"github.com/wyolet/relay/app/httpapi"
 	"github.com/wyolet/relay/pkg/adapters"
@@ -109,6 +111,12 @@ func Specs() []*adapter.Spec {
 			ParamPaths:    anthropicParams,
 			Overloaded:    &adapter.ErrorResponse{Status: pkganthropic.StatusOverloaded, Body: pkganthropic.OverloadedError(httpapi.OverloadMessage)},
 			WireRules:     MessagesWireRules,
+			AsyncTools: &adapter.AsyncTools{
+				Used: pkganthropic.UsesAsyncTools,
+				Refusal: func(msg string) adapter.ErrorResponse {
+					return adapter.ErrorResponse{Status: http.StatusBadRequest, Body: pkganthropic.InvalidRequestError(msg)}
+				},
+			},
 		}).Build(),
 		// Shares the anthropic spec's translator value, so a canonical route fails over between the two.
 		(&adapter.Spec{
