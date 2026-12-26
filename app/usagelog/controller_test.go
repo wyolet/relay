@@ -65,6 +65,9 @@ func (f *fakeBackend) TimeSeries(context.Context, TimeSeriesQuery) (TimeSeriesRe
 func (f *fakeBackend) Facet(context.Context, FacetQuery) ([]FacetValue, error) {
 	return nil, f.answer("Facet")
 }
+func (f *fakeBackend) Session(context.Context, string, string) (*Session, error) {
+	return nil, f.answer("Session")
+}
 
 // backends builds a fakeBackend per config and records them; "bad" fails to build.
 type backends struct {
@@ -101,8 +104,9 @@ func readAnswers(r Reader) []string {
 	_, e3 := r.Summary(ctx, SummaryQuery{})
 	_, e4 := r.TimeSeries(ctx, TimeSeriesQuery{})
 	_, e5 := r.Facet(ctx, FacetQuery{})
+	_, e6 := r.Session(ctx, "account", "session")
 	var out []string
-	for _, err := range []error{e1, e2, e3, e4, e5} {
+	for _, err := range []error{e1, e2, e3, e4, e5, e6} {
 		if err != nil {
 			out = append(out, err.Error())
 		}
@@ -152,7 +156,7 @@ func TestController_Reconcile(t *testing.T) {
 	if _, closed := b.built[1].state(); closed != 0 {
 		t.Fatal("the new sink was closed")
 	}
-	want := []string{"clickhouse.Events", "clickhouse.Count", "clickhouse.Summary", "clickhouse.TimeSeries", "clickhouse.Facet"}
+	want := []string{"clickhouse.Events", "clickhouse.Count", "clickhouse.Summary", "clickhouse.TimeSeries", "clickhouse.Facet", "clickhouse.Session"}
 	if got := readAnswers(c.Reader()); !slices.Equal(got, want) {
 		t.Fatalf("reads = %v, want every method delegated to the live backend", got)
 	}

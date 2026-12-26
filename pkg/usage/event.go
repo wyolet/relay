@@ -133,7 +133,15 @@ type Event struct {
 	Seq           *int64 `json:"seq,omitempty"             doc:"The caller's own number for the request within its session; absent when not sent, which is not the same as 0."`
 	// RequestShape is the wire shape of the request as the client sent it, whichever shape the upstream was sent.
 	RequestShape string `json:"request_shape,omitempty" doc:"Wire shape of the request as the client sent it, such as canonical, openai, openai_responses or anthropic."`
+
+	// SessionParentID, SessionTitle and SessionMetadata are what the request said about its session. They ride on the event to storage only: a reader returns them on the Session, never on an event. A nil title or metadata was not sent; an empty one clears the session's.
+	SessionParentID string            `json:"session_parent_id,omitempty" hidden:"true"`
+	SessionTitle    *string           `json:"session_title,omitempty"     hidden:"true"`
+	SessionMetadata map[string]string `json:"session_metadata,omitzero"   hidden:"true"`
 }
+
+// sourceCount is the Source of a request that only counted tokens.
+const sourceCount = "count"
 
 // ErrorKindUpstream is the kind of an event whose provider answered with an error status (Status >= 400), whether relay passed the response through, gave up after trying every key, or was told about the call by a client.
 const ErrorKindUpstream = "upstream_error"

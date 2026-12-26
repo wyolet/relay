@@ -27,10 +27,39 @@ func TestIntegration_Conformance(t *testing.T) {
 		}
 		t.Cleanup(func() { _ = s.Close() })
 		// insertBatch is synchronous; Write would leave the rows to the WAL flush.
+		usagetest.WriteInPairs(t, events, s.insertBatch)
+		return s
+	})
+}
+
+func TestIntegration_SessionRetention(t *testing.T) {
+	dsn := os.Getenv("RELAY_TEST_CH_DSN")
+	if dsn == "" {
+		t.Skip("RELAY_TEST_CH_DSN unset; skipping live ClickHouse retention check")
+	}
+	s, err := New(Config{DSN: scratchDatabase(t, dsn), WALDir: t.TempDir(), RetentionDays: 1})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	// The first prune of the loop must not fall between the inserts.
+	s.stopPrune()
+	<-s.pruneDone
+
+	write := func(events []usage.Event) {
+		t.Helper()
 		if err := s.insertBatch(events); err != nil {
 			t.Fatalf("insertBatch: %v", err)
 		}
-		return s
+	}
+	usagetest.RunSessionRetention(t, s, write, func() {
+		ctx := clickhouse.Context(t.Context(), clickhouse.WithSettings(clickhouse.Settings{"mutations_sync": 1}))
+		if err := s.conn.Exec(ctx, "OPTIMIZE TABLE "+chTable+" FINAL"); err != nil {
+			t.Fatalf("apply the events' TTL: %v", err)
+		}
+		if err := s.pruneSessions(ctx); err != nil {
+			t.Fatalf("pruneSessions: %v", err)
+		}
 	})
 }
 

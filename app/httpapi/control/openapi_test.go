@@ -36,6 +36,7 @@ func TestControlOpenAPI(t *testing.T) {
 			"HostSpec":           {"policies", "policyIds"},
 			"TeamSpec":           {"budget", "budgetId", "budgetIds"},
 			"ProjectSpec":        {"budget", "budgetId", "budgetIds"},
+			"Event":              {"session_parent_id", "session_title", "session_metadata"},
 		} {
 			props := schemaProps(t, doc, schema)
 			for _, f := range fields {
@@ -62,6 +63,7 @@ func TestControlOpenAPI(t *testing.T) {
 			"PoolSpec":               {"hostId", "accountIds", "credentialIds", "selection"},
 			"BudgetSpec":             {"amountUsd", "period", "mode"},
 			"Event":                  {"lane_account_id", "via_account_id", "session_id", "response_id", "last_message_id", "seq", "request_shape"},
+			"Session":                {"account_id", "id", "parent_id", "title", "metadata", "first_seen", "last_seen", "requests", "error_count", "tokens", "cache_hit_share", "cost_nanos", "unpriced", "models"},
 			"conflictBody":           {"blockers"},
 			"deletePlanConflictBody": {"error", "plan"},
 			"DeletePlan":             {"target", "deletes", "deletesHidden", "changes", "changesHidden", "blocks", "blocksHidden", "implicit", "fingerprint"},

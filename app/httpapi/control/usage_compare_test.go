@@ -44,6 +44,10 @@ func (f *filteringUsageReader) Facet(context.Context, usagelog.FacetQuery) ([]us
 	return nil, nil
 }
 
+func (f *filteringUsageReader) Session(context.Context, string, string) (*usagelog.Session, error) {
+	return nil, nil
+}
+
 func newCompareHarness(t *testing.T, authzr authz.Authorizer, reader usagelog.Reader) http.Handler {
 	t.Helper()
 	r, api := testAPI(t, scopeActors)

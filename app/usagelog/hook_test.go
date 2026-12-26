@@ -102,6 +102,7 @@ func fullEvent() Event {
 		CostNanos: &cost, CostBreakdown: map[string]int64{"tokens.input": 10_000_000, "tokens.output": 5_000_000},
 		Pricing:   "opus-sheet",
 		SessionID: "sess-1", ResponseID: "resp-2", LastMessageID: "resp-1", Seq: new(int64(21)), RequestShape: "canonical",
+		SessionParentID: "sess-0", SessionTitle: new("title"), SessionMetadata: map[string]string{"k": "v"},
 	}
 }
 

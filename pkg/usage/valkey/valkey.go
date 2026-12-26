@@ -87,7 +87,7 @@ func (sk *Sink) Events(ctx context.Context, q usage.EventQuery) ([]usage.Event, 
 	if err != nil {
 		return nil, err
 	}
-	return usage.SortAndLimit(usage.FilterEvents(all, q), q.Limit), nil
+	return usage.WithoutSessionFields(usage.SortAndLimit(usage.FilterEvents(all, q), q.Limit)), nil
 }
 
 // Count returns how many events Events would match, up to limit.
@@ -130,6 +130,15 @@ func (sk *Sink) Facet(ctx context.Context, q usage.FacetQuery) ([]usage.FacetVal
 		return nil, err
 	}
 	return usage.TopValues(usage.FilterEvents(all, q.EventQuery), q.Dim, q.Limit, usage.CountsRefused(q.EventQuery, q.Dim))
+}
+
+// Session builds the session from its events still in the store: a title whose event has expired is gone with it.
+func (sk *Sink) Session(ctx context.Context, accountID, id string) (*usage.Session, error) {
+	all, err := sk.scan(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return usage.SessionOf(all, accountID, id)
 }
 
 // scan fetches and decodes all events from the store, skipping malformed
