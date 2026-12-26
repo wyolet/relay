@@ -168,13 +168,14 @@ WITH numbers AS (
         sum(prompt + output) AS total_sum,
         sum(requests) AS count_sum
     FROM numbers
+    WHERE requests > 0
 )
 SELECT toInt64(sessions), toInt64(unpriced_sessions), toInt64(length(shares)),
     toInt64(cost_sum), toInt64(total_sum), toInt64(count_sum), toInt64(arraySum(share -> toInt64(round(share * {units})), shares)),
     {costs}, {totals}, {counts}, {shares}
 FROM sorted`
 
-// SessionStats works out the figures across the sessions with a matching request.
+// SessionStats works out the figures across the sessions with a counted request.
 func (s *Sink) SessionStats(ctx context.Context, q usage.EventQuery) (usage.SessionStats, error) {
 	where, counted, args := chQuery.SessionEvents(q)
 	ranks := func(sorted string) string {

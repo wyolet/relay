@@ -260,6 +260,7 @@ WITH numbers AS (
     SELECT requests, unpriced, cost, prompt + output AS tokens,
         CASE WHEN prompt > 0 THEN cache_read::float8 / prompt::float8 END AS share
     FROM numbers
+    WHERE requests > 0
 )
 SELECT count(*), count(*) FILTER (WHERE unpriced > 0), count(share),
     COALESCE(sum(cost), 0)::bigint, COALESCE(sum(tokens), 0)::bigint, COALESCE(sum(requests), 0)::bigint,
@@ -267,7 +268,7 @@ SELECT count(*), count(*) FILTER (WHERE unpriced > 0), count(share),
     {cost}, {tokens}, {requests}, {share}
 FROM sessions`
 
-// SessionStats works out the figures across the sessions with a matching request.
+// SessionStats works out the figures across the sessions with a counted request.
 func (s *Sink) SessionStats(ctx context.Context, q usage.EventQuery) (usage.SessionStats, error) {
 	where, counted, args := s.query().SessionEvents(q)
 	ranks := func(column string) string {

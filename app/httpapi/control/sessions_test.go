@@ -220,7 +220,7 @@ func TestSessionList_PagesReturnEachSessionOnce(t *testing.T) {
 	}
 }
 
-// What a session of a policy costs in a month, with more sessions than a page of the list holds.
+// What a session of a policy costs in a month, with more sessions than a page of the list holds and two in which no request ran.
 func TestSessionStats(t *testing.T) {
 	december := time.Date(2026, 12, 10, 9, 0, 0, 0, time.UTC)
 	reader := &fakeUsageReader{}
@@ -235,6 +235,11 @@ func TestSessionStats(t *testing.T) {
 	request("large", "p", december, nil, nil)
 	request("large", "q", december, map[string]int64{"input": 1000}, new(int64(5000)))
 	request("small-1", "p", december.AddDate(0, -1, 0), nil, new(int64(5000)))
+	request("refused", "p", december, nil, nil)
+	refused := &reader.events[len(reader.events)-1]
+	refused.Status, refused.ErrorKind, refused.Refusal = 429, "rate_limited", "no_capacity"
+	request("counted", "p", december, map[string]int64{"input": 1000}, nil)
+	reader.events[len(reader.events)-1].Source = "count"
 	h := sessionsHarness(t, testRBAC(), reader)
 
 	w := scopeReq(t, h, "root", http.MethodGet, "/sessions/stats?policy_id=p&from=2026-12-01T00:00:00Z&to=2026-12-31T23:59:59Z", "")
@@ -252,6 +257,9 @@ func TestSessionStats(t *testing.T) {
 	}
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("stats (-want +got):\n%s", diff)
+	}
+	if listed, _ := listSessions(t, h, "root", "limit=1000&policy_id=p&from=2026-12-01T00:00:00Z&to=2026-12-31T23:59:59Z"); len(listed) != 103 {
+		t.Errorf("%d listed sessions, want 103", len(listed))
 	}
 
 	reader.calls = 0
