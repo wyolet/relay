@@ -79,7 +79,7 @@ func runCommitGuardSuite(t *testing.T, newStore func(t *testing.T) kvtest.Script
 			t.Fatal(err)
 		}
 		call.Args = slices.Clone(call.Args)
-		call.Args[1] = int64(200)
+		call.Args[1] = int64(2000)
 		run := func() string {
 			t.Helper()
 			raw, err := store.RunScript(ctx, call.Name, call.Script, call.Keys, call.Args...)
@@ -100,7 +100,7 @@ func runCommitGuardSuite(t *testing.T, newStore func(t *testing.T) kvtest.Script
 				break
 			}
 			if time.Now().After(deadline) {
-				t.Fatal("guard key outlived its 200 ms ttl")
+				t.Fatal("guard key outlived its 2 s ttl")
 			}
 			time.Sleep(50 * time.Millisecond)
 		}

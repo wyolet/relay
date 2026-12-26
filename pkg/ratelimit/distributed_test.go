@@ -117,7 +117,7 @@ func TestReserveOrShedMatchesReserveRedis(t *testing.T) {
 // With the connection held and the one allowed waiter queued, an admission reserve is refused at once and counted as shed.
 func TestDistributed_ReserveOrShedRefusedAtWaitBound(t *testing.T) {
 	cfg := kvtest.Config(t)
-	cfg.PoolTimeout, cfg.MaxPoolWaiters = 500*time.Millisecond, 1
+	cfg.PoolTimeout, cfg.MaxPoolWaiters = 2*time.Second, 1
 	s := kvtest.ExhaustedPool(t, cfg)
 	l := New(s, discardLog(), nil)
 	shed := metrics.KVErrors.WithLabelValues("limit_reserve", metrics.KVShed)
@@ -138,7 +138,7 @@ func TestDistributed_ReserveOrShedRefusedAtWaitBound(t *testing.T) {
 
 	start := time.Now()
 	res, err := l.ReserveOrShed(context.Background(), "policy:p", []Rule{reqRule("r", "r", 10, time.Minute)})
-	if d := time.Since(start); d > 100*time.Millisecond {
+	if d := time.Since(start); d > time.Second {
 		t.Errorf("refusal took %v, want no pool wait", d)
 	}
 	if res != nil || !errors.Is(err, ErrUnavailable) {

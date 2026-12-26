@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -101,7 +102,9 @@ func TestReadiness_ReplicaBehindTheIndexServesItsFiles(t *testing.T) {
 	}
 }
 
-func TestGitHubHook_Debounced(t *testing.T) {
+func TestGitHubHook_Debounced(t *testing.T) { synctest.Test(t, testGitHubHookDebounced) }
+
+func testGitHubHookDebounced(t *testing.T) {
 	s, _ := newHookServer(t, false)
 	s.syncReqs.gap = 200 * time.Millisecond
 	signalled := func() bool {

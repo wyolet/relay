@@ -56,7 +56,9 @@ func proxyStreamDepsLimited(tb testing.TB, upstreamURL string, perHour int64, sy
 	tb.Cleanup(func() { _ = mem.Close() })
 	store := kvtest.NewRecording(mem)
 	reg := buildTestRegistry()
-	d := Deps{Catalog: cat, Plans: plans.Holder, Proxy: proxy.New(lua.New(pkgratelimit.New(store, slog.New(slog.DiscardHandler), nil)), nil, nil), Adapters: reg.AdapterMap(), Specs: reg}
+	now := time.Now()
+	clock := func() time.Time { return now } // no window ends between two requests of a test
+	d := Deps{Catalog: cat, Plans: plans.Holder, Proxy: proxy.New(lua.New(pkgratelimit.New(store, slog.New(slog.DiscardHandler), clock)), nil, nil), Adapters: reg.AdapterMap(), Specs: reg}
 	kp := plans.Root().Keys.Lookup(k.Spec.KeyHash, time.Now())
 	if kp == nil {
 		tb.Fatal("fixture key has no plan")

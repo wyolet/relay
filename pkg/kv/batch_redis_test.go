@@ -45,7 +45,7 @@ func TestBatchRedis_PoolTimeoutFailsEveryResult(t *testing.T) {
 // With the one connection held and the one allowed waiter queued, an admission batch is refused at once with nothing sent, while the waiter itself still waits out the pool timeout.
 func TestBatchRedis_ShedAtWaitBound(t *testing.T) {
 	cfg := kvtest.Config(t)
-	cfg.PoolTimeout, cfg.MaxPoolWaiters = 500*time.Millisecond, 1
+	cfg.PoolTimeout, cfg.MaxPoolWaiters = 2*time.Second, 1
 	s := kvtest.ExhaustedPool(t, cfg)
 	ctx := context.Background()
 
@@ -67,7 +67,7 @@ func TestBatchRedis_ShedAtWaitBound(t *testing.T) {
 	b.ShedWhenPoolBusy()
 	start := time.Now()
 	b.Exec(ctx)
-	if d := time.Since(start); d > 100*time.Millisecond {
+	if d := time.Since(start); d > time.Second {
 		t.Errorf("refusal took %v, want no pool wait", d)
 	}
 	for i, r := range results {

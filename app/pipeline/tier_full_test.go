@@ -33,6 +33,12 @@ func (a keyRecordingAdapter) Call(_ context.Context, _ Upstream, key string, _ [
 	return ok200(), nil
 }
 
+// hourStart is a limiter clock stopped at the start of the current hour: no window ends between two steps of a test.
+func hourStart() func() time.Time {
+	now := time.Now().Truncate(time.Hour)
+	return func() time.Time { return now }
+}
+
 type tierFullHarness struct {
 	p     *Pipeline
 	store *kvtest.Recording
@@ -79,7 +85,7 @@ func (h *tierFullHarness) newHops() []plan.RouteHop {
 // newPipeline is a pod's pipeline over the shared kv.
 func (h *tierFullHarness) newPipeline() *Pipeline {
 	return &Pipeline{
-		Limiter:    lua.New(pkgratelimit.New(h.store, slog.Default(), nil)),
+		Limiter:    lua.New(pkgratelimit.New(h.store, slog.Default(), hourStart())),
 		Selector:   keypool.New(h.store, slog.Default(), nil, nil),
 		Logger:     slog.Default(),
 		HostHealth: h.done,

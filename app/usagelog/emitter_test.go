@@ -10,6 +10,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/google/go-cmp/cmp"
@@ -338,60 +339,64 @@ func TestEmitter_DrainsServedBeforeRefused(t *testing.T) {
 	}
 }
 
-// trickleWrites emits n events one interval apart and returns how many sink
-// calls the drain made for them.
-func trickleWrites(t *testing.T, linger time.Duration, n int, interval time.Duration) int {
+// trickleBatches emits n events one interval apart on virtual time and returns
+// the sizes of the batches the sink received.
+func trickleBatches(t *testing.T, linger time.Duration, n int, interval time.Duration) []int {
 	t.Helper()
-	sink := openSink()
-	e := newEmitter(EmitterOptions{Logger: testLogger()}, linger, sink)
-	tick := time.NewTicker(interval)
-	defer tick.Stop()
-	for i := range n {
-		<-tick.C
-		e.Emit(served(fmt.Sprintf("t%d", i)))
-	}
-	e.Close()
-	sizes, written := sink.result()
-	if !slices.Equal(written, ids("t", n)) {
-		t.Fatalf("linger %v: written %d events, want %d in order", linger, len(written), n)
-	}
-	return len(sizes)
+	var sizes []int
+	synctest.Test(t, func(t *testing.T) {
+		sink := openSink()
+		e := newEmitter(EmitterOptions{Logger: testLogger()}, linger, sink)
+		for i := range n {
+			e.Emit(served(fmt.Sprintf("t%d", i)))
+			time.Sleep(interval)
+		}
+		e.Close()
+		var written []string
+		sizes, written = sink.result()
+		if !slices.Equal(written, ids("t", n)) {
+			t.Fatalf("linger %v: written %d events, want %d in order", linger, len(written), n)
+		}
+	})
+	return sizes
 }
 
 // A steady trickle shares writes once the drain lingers, instead of one
 // sink call per event.
 func TestEmitter_LingerBatchesTrickle(t *testing.T) {
 	const (
-		n        = 100
-		interval = time.Millisecond
+		n = 99
+		// No event is due at the instant a 5 ms linger ends, so each batch holds exactly three.
+		interval = 2 * time.Millisecond
 	)
-	without := trickleWrites(t, 0, n, interval)
-	with := trickleWrites(t, drainLinger, n, interval)
-	t.Logf("%d events %v apart: %d sink writes without linger, %d with %v", n, interval, without, with, drainLinger)
-	if with > n/3 || with*2 > without {
-		t.Fatalf("sink writes with linger = %d, without = %d; want under %d and under half", with, without, n/3)
+	if got, want := trickleBatches(t, 0, n, interval), slices.Repeat([]int{1}, n); !slices.Equal(got, want) {
+		t.Errorf("batch sizes without linger = %v, want one event each", got)
+	}
+	if got, want := trickleBatches(t, drainLinger, n, interval), slices.Repeat([]int{3}, n/3); !slices.Equal(got, want) {
+		t.Errorf("batch sizes with linger %v = %v, want three events each", drainLinger, got)
 	}
 }
 
 // Close writes a part-full batch at once rather than waiting out the linger.
 func TestEmitter_CloseSkipsLinger(t *testing.T) {
-	sink := openSink()
-	e := newEmitter(EmitterOptions{Logger: testLogger()}, time.Hour, sink)
-	e.Emit(served("a"))
-	for e.QueueDepth() != 0 {
-		time.Sleep(time.Millisecond)
-	}
-	if sizes, _ := sink.result(); len(sizes) != 0 {
-		t.Fatalf("a part-full batch was written before the linger ran out: %v", sizes)
-	}
-	start := time.Now()
-	e.Close()
-	if d := time.Since(start); d > 5*time.Second {
-		t.Fatalf("Close took %v with an hour-long linger, want it to skip the wait", d)
-	}
-	if sizes, written := sink.result(); !slices.Equal(sizes, []int{1}) || !slices.Equal(written, []string{"a"}) {
-		t.Fatalf("after Close: batches %v, written %v; want the one lingering batch", sizes, written)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		sink := openSink()
+		e := newEmitter(EmitterOptions{Logger: testLogger()}, time.Hour, sink)
+		defer e.Close()
+		e.Emit(served("a"))
+		synctest.Wait()
+		if sizes, _ := sink.result(); len(sizes) != 0 {
+			t.Fatalf("a part-full batch was written before the linger ran out: %v", sizes)
+		}
+		start := time.Now()
+		e.Close()
+		if d := time.Since(start); d != 0 {
+			t.Fatalf("Close took %v with an hour-long linger, want it to skip the wait", d)
+		}
+		if sizes, written := sink.result(); !slices.Equal(sizes, []int{1}) || !slices.Equal(written, []string{"a"}) {
+			t.Fatalf("after Close: batches %v, written %v; want the one lingering batch", sizes, written)
+		}
+	})
 }
 
 // A full batch is written without waiting for the linger, and while that

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/wyolet/relay/pkg/engine"
@@ -127,10 +128,15 @@ func TestCycleIsAbandoned(t *testing.T) {
 }
 
 func TestNotifyCoalescesIntoOneGeneration(t *testing.T) {
+	synctest.Test(t, testNotifyCoalescesIntoOneGeneration)
+}
+
+func testNotifyCoalescesIntoOneGeneration(t *testing.T) {
 	f := newFixture(t, engine.Options{Debounce: 20 * time.Millisecond}, nil)
 	f.teams.put(&team{ID: "t1", Name: "alpha", Limit: 30, Ver: 5})
 	f.users.put(&user{ID: "u9", Name: "zed", TeamID: "t2"})
 	f.e.Notify(engine.Event{Ref: engine.Ref{Kind: "team", ID: "t1"}, Op: engine.OpUpsert, Version: 4})
+	synctest.Wait() // a drain that does not wait for the debounce publishes here
 	f.e.Notify(engine.Event{Ref: engine.Ref{Kind: "team", ID: "t1"}, Op: engine.OpUpsert, Version: 5})
 	f.e.Notify(engine.Event{Ref: engine.Ref{Kind: "user", ID: "u9"}, Op: engine.OpUpsert})
 	f.waitGen(2)

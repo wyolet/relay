@@ -51,7 +51,9 @@ func meteredPipeline(t *testing.T, rules ...appratelimit.Rule) (*Pipeline, *kvte
 	for _, r := range rules {
 		cs = append(cs, limits.CallerRule(limits.RungLane, rl, r, "pol-1", "account:a", "account:a"))
 	}
-	return New(lua.New(pkgratelimit.New(store, slog.New(slog.DiscardHandler), nil)), nil, nil), store, cs
+	now := time.Now()
+	clock := func() time.Time { return now } // no window ends between two requests of a test
+	return New(lua.New(pkgratelimit.New(store, slog.New(slog.DiscardHandler), clock)), nil, nil), store, cs
 }
 
 // withPostFlight moves p's settles to a second recorded view of shared's store.

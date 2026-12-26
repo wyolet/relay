@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -77,6 +78,10 @@ func TestKeepAlive_NoWriteAfterStop(t *testing.T) {
 
 // Cancelling the request context stops future frames even though the stream emitted some before.
 func TestKeepAlive_ContextCancelStopsFutureFrames(t *testing.T) {
+	synctest.Test(t, testKeepAliveContextCancelStopsFutureFrames)
+}
+
+func testKeepAliveContextCancelStopsFutureFrames(t *testing.T) {
 	rec := &closableRecorder{ResponseRecorder: httptest.NewRecorder()}
 	k := NewKeepAlive(rec, testFrame, 20*time.Millisecond)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -103,6 +108,10 @@ func TestKeepAlive_ContextCancelStopsFutureFrames(t *testing.T) {
 
 // A partial frame blocks keepalives only until a write completes the frame; silence after that yields a frame spliced after the boundary.
 func TestKeepAlive_BoundaryWriteReenablesFrame(t *testing.T) {
+	synctest.Test(t, testKeepAliveBoundaryWriteReenablesFrame)
+}
+
+func testKeepAliveBoundaryWriteReenablesFrame(t *testing.T) {
 	w := httptest.NewRecorder()
 	k := NewKeepAlive(w, testFrame, 30*time.Millisecond)
 	k.Start(context.Background())

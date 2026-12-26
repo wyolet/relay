@@ -6,6 +6,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -158,6 +159,10 @@ func TestNotifierDropsWhenFull(t *testing.T) {
 }
 
 func TestNotifierTimedOutSendIsDropped(t *testing.T) {
+	synctest.Test(t, testNotifierTimedOutSendIsDropped)
+}
+
+func testNotifierTimedOutSendIsDropped(t *testing.T) {
 	s := newFakeStore()
 	gate := make(chan struct{})
 	s.gate = gate

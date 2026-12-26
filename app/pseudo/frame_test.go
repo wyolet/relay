@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/google/go-cmp/cmp"
@@ -201,6 +202,10 @@ func TestReads_Except(t *testing.T) {
 
 // A writer that waits for the check slot holds no transaction: past the bound it answers ErrCheckTimeout without having opened one; once the slot frees, it runs.
 func TestWriter_WaitsForTheSlotBeforeItsTransaction(t *testing.T) {
+	synctest.Test(t, testWriterWaitsForTheSlotBeforeItsTransaction)
+}
+
+func testWriterWaitsForTheSlotBeforeItsTransaction(t *testing.T) {
 	fw := newFrameWorld(t)
 	tx := &fakeTx{}
 	w := fw.writer(tx)

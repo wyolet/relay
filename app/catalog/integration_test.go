@@ -123,11 +123,10 @@ func TestIntegration_NotifyPropagatesUpsert(t *testing.T) {
 	if err := stores.Provider.Upsert(ctx, p); err != nil {
 		t.Fatalf("upsert: %v", err)
 	}
-	time.Sleep(flushPad)
-
-	if _, ok := cat.Current().Provider(p.Meta.ID); !ok {
-		t.Fatalf("provider %s not in snapshot after NOTIFY+debounce", p.Meta.ID)
-	}
+	waitFor(t, "the provider in the snapshot", func() bool {
+		_, ok := cat.Current().Provider(p.Meta.ID)
+		return ok
+	})
 }
 
 // TestIntegration_DeleteCascadesToPricing exercises the reverse-ref
@@ -174,15 +173,12 @@ func TestIntegration_DeleteCascadesToPricing(t *testing.T) {
 			t.Fatalf("seed write: %v", err)
 		}
 	}
-	time.Sleep(flushPad)
-
-	s := cat.Current()
-	if _, ok := s.Pricing(pr.Meta.ID); !ok {
-		t.Fatalf("pricing %s not in snapshot pre-delete", pr.Meta.ID)
-	}
-	if _, ok := s.PriceByModelHost(mdl.Meta.ID, hst.Meta.ID); !ok {
-		t.Fatalf("pricingByModelHost lookup failed pre-delete")
-	}
+	waitFor(t, "the pricing in the snapshot, by id and by model and host", func() bool {
+		s := cat.Current()
+		_, byID := s.Pricing(pr.Meta.ID)
+		_, byPair := s.PriceByModelHost(mdl.Meta.ID, hst.Meta.ID)
+		return byID && byPair
+	})
 
 	// Disable the model (the common operational toggle; hard-delete is
 	// blocked by FK RESTRICT until admin clears dependents). The Pricing's
@@ -193,15 +189,12 @@ func TestIntegration_DeleteCascadesToPricing(t *testing.T) {
 	if err := stores.Model.Upsert(ctx, mdl); err != nil {
 		t.Fatalf("disable model: %v", err)
 	}
-	time.Sleep(flushPad)
-
-	s = cat.Current()
-	if _, ok := s.Model(mdl.Meta.ID); ok {
-		t.Fatalf("model %s still present after disable", mdl.Meta.ID)
-	}
-	if _, ok := s.Pricing(pr.Meta.ID); ok {
-		t.Fatalf("pricing %s not cascaded out after model disable", pr.Meta.ID)
-	}
+	waitFor(t, "the disabled model and its pricing to leave the snapshot", func() bool {
+		s := cat.Current()
+		_, hasModel := s.Model(mdl.Meta.ID)
+		_, hasPricing := s.Pricing(pr.Meta.ID)
+		return !hasModel && !hasPricing
+	})
 }
 
 // TestIntegration_HostKeyStoredMode exercises the encrypt/decrypt path

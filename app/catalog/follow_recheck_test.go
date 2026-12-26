@@ -131,7 +131,7 @@ func TestFollowerGivesUpAfterOneRecheck(t *testing.T) {
 // A second nudge while a re-check is pending checks at once but adds no
 // timer; the one re-check looks for the newer release.
 func TestFollowerFoldsNudgesIntoOneRecheck(t *testing.T) {
-	const delay = 500 * time.Millisecond
+	const delay = 2 * time.Second
 	s := newIndexServer(t, func(n int32) string {
 		if n <= 2 {
 			return "v1.0.0"
@@ -145,7 +145,7 @@ func TestFollowerFoldsNudgesIntoOneRecheck(t *testing.T) {
 	waitFor(t, "the first check", func() bool { return s.reads.Load() >= 1 })
 	f.Nudge("v1.2.0")
 	waitFor(t, "the re-check", func() bool { return hintUnseenChecks() >= unseen+1 })
-	time.Sleep(2 * delay)
+	time.Sleep(500 * time.Millisecond) // room for a second timer, due just after the first
 	if n := s.reads.Load(); n != 3 {
 		t.Fatalf("index reads = %d, want 3 (two nudges, one re-check)", n)
 	}
@@ -157,7 +157,7 @@ func TestFollowerFoldsNudgesIntoOneRecheck(t *testing.T) {
 // Stopping Run cancels a pending re-check, and a pending re-check doesn't
 // hold the follower: Check still runs meanwhile.
 func TestFollowerRecheckStopsWithRun(t *testing.T) {
-	const delay = 100 * time.Millisecond
+	const delay = 2 * time.Second
 	s := newIndexServer(t, func(int32) string { return "v1.0.0" })
 	f, stop := runRecheckFollower(t, s, delay)
 
@@ -167,7 +167,7 @@ func TestFollowerRecheckStopsWithRun(t *testing.T) {
 		t.Fatalf("Check while a re-check is pending: %v", err)
 	}
 	stop()
-	time.Sleep(3 * delay)
+	time.Sleep(delay + 200*time.Millisecond)
 	if n := s.reads.Load(); n != 2 {
 		t.Fatalf("index reads = %d, want 2 (no re-check after Run stopped)", n)
 	}
