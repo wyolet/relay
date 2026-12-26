@@ -156,7 +156,7 @@ func (c *messageContent) splitToolResults(breakpoints *cacheBreakpoints) ([]*v1.
 		}
 		toolResults = append(toolResults, &v1.FunctionCallOutput{
 			CallID:      b.toolUseID,
-			Status:      toolResultStatus(b.isError),
+			Status:      toolResultStatus(b.isError, b.status),
 			Output:      output,
 			Content:     media,
 			CacheConfig: breakpoints.anchorIfMarked(b.cacheControl),

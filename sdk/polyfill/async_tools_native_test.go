@@ -69,3 +69,41 @@ func TestAsyncToolsForm(t *testing.T) {
 		t.Errorf("without a config: form %q, reason %q", form, reason)
 	}
 }
+
+func TestAsyncToolsAccepted(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		shape           Shape
+		provider, model string
+		host            string
+		want            bool
+	}{
+		{"listed host that offers it", Messages, "anthropic", "claude-opus-5", "anthropic", true},
+		{"older model, listed host", Messages, "anthropic", "claude-haiku-4-5", "anthropic", false},
+		{"unlisted host", Messages, "anthropic", "claude-opus-5", "my-gateway", true},
+		{"older model, unlisted host", Messages, "anthropic", "claude-haiku-4-5", "my-gateway", false},
+		{"platform that has it", Messages, "anthropic", "claude-opus-5-6", "google-vertex", true},
+		{"platform without it", Messages, "anthropic", "claude-opus-5-6", "amazon-bedrock", false},
+		{"another vendor's model", Messages, "openai", "gpt-6-astra", "my-gateway", false},
+		{"another vendor's model on its own host", Messages, "openai", "gpt-6-astra", "openai", false},
+		{"GPT on an unlisted host", Responses, "openai", "gpt-6-astra", "chatgpt", true},
+		{"shape without the form", ChatCompletions, "openai", "gpt-6-astra", "openai", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			target := Target{Providers: []string{tc.provider}, Model: tc.model, Host: tc.host, BaseURL: "https://upstream.example"}
+			if got := AsyncToolsAccepted(tc.shape, target); got != tc.want {
+				t.Errorf("AsyncToolsAccepted = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func BenchmarkAsyncToolsAccepted(b *testing.B) {
+	target := Target{Providers: []string{"anthropic"}, Model: "claude-opus-5", UpstreamModel: "claude-opus-5", Host: "anthropic", BaseURL: "https://api.anthropic.com"}
+	b.ReportAllocs()
+	for b.Loop() {
+		if !AsyncToolsAccepted(Messages, target) {
+			b.Fatal("refused")
+		}
+	}
+}
