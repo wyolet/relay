@@ -5,6 +5,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -176,24 +177,26 @@ func TestTickerLagCountsAsFailedBeat(t *testing.T) {
 }
 
 func TestTickerCloseFlushes(t *testing.T) {
-	s := newFakeStore()
-	tk := NewTicker(s, TickerOptions{MinPeriod: time.Millisecond})
-	c := &counter{key: "k", period: 1_000_000}
-	tk.Register(c)
-	done := make(chan error, 1)
-	go func() { done <- tk.Run(context.Background()) }()
-	c.delta.Add(9)
-	time.Sleep(5 * time.Millisecond)
-	if err := tk.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if err := <-done; err != nil {
-		t.Fatalf("Run = %v", err)
-	}
-	if s.counter("k") != 9 {
-		t.Fatalf("store total after Close = %d", s.counter("k"))
-	}
-	if err := tk.Run(context.Background()); err == nil {
-		t.Fatal("Run after Close succeeded")
-	}
+	synctest.Test(t, func(t *testing.T) {
+		s := newFakeStore()
+		tk := NewTicker(s, TickerOptions{MinPeriod: time.Millisecond})
+		c := &counter{key: "k", period: 1_000_000}
+		tk.Register(c)
+		done := make(chan error, 1)
+		go func() { done <- tk.Run(context.Background()) }()
+		c.delta.Add(9)
+		synctest.Wait()
+		if err := tk.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if err := <-done; err != nil {
+			t.Fatalf("Run = %v", err)
+		}
+		if s.counter("k") != 9 {
+			t.Fatalf("store total after Close = %d", s.counter("k"))
+		}
+		if err := tk.Run(context.Background()); err == nil {
+			t.Fatal("Run after Close succeeded")
+		}
+	})
 }
