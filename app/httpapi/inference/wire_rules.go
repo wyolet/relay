@@ -30,9 +30,9 @@ func hopTarget(hop *plan.RouteHop) polyfill.Target {
 	}
 }
 
-// serializeWithRules serializes req through t under rules, those with a canonical form first; when none are left t's plain SerializeRequest runs.
+// serializeWithRules serializes req through t under rules, those with a canonical form first; when none are left t's plain SerializeRequest runs. The outputs of running calls go out as text; req keeps them as they came.
 func serializeWithRules(t v1.Translator, req *v1.Request, rules v1.WireRules) ([]byte, error) {
-	req, rules = v1.ApplyCanonicalRules(req, rules)
+	req, rules = v1.ApplyCanonicalRules(polyfill.AsyncToolsFallback(req), rules)
 	if rules == (v1.WireRules{}) {
 		return t.SerializeRequest(req)
 	}

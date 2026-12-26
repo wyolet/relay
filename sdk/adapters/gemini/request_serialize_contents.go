@@ -178,6 +178,7 @@ func (t GeminiTranslator) canonicalItemsToGemini(items []v1.Item) ([]geminiConte
 			pendingFCs = append(pendingFCs, *v)
 
 		case *v1.FunctionCallOutput:
+			// canonical: FunctionCallOutput.Status/RunningSeconds/SilentSeconds dropped — a functionResponse has no field for them; polyfill.AsyncToolsFallback writes them out as text.
 			// canonical: ItemCacheConfig.Anchor dropped — Gemini caches implicitly; it has no breakpoint.
 			seenConversation = true
 			flushFCs()

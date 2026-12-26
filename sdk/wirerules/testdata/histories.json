@@ -239,5 +239,24 @@
         {"type": "message", "role": "system", "content": [{"type": "input_text", "text": "Answer in French."}]}
       ]
     }
+  },
+  {
+    "name": "running_tool_calls",
+    "request": {
+      "model": "m",
+      "instructions": "Be brief.",
+      "request_config": {"translation": {"async_tools": "native"}},
+      "input": [
+        {"type": "message", "role": "user", "content": [{"type": "input_text", "text": "Test and lint."}]},
+        {"type": "function_call", "call_id": "c1", "name": "shell", "arguments": "{\"command\":\"make test\"}"},
+        {"type": "function_call", "call_id": "c2", "name": "shell", "arguments": "{\"command\":\"make lint\"}"},
+        {"type": "function_call_output", "call_id": "c1", "status": "in_progress"},
+        {"type": "function_call_output", "call_id": "c2", "status": "in_progress"},
+        {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "Both are running."}]},
+        {"type": "function_call_output", "call_id": "c1", "status": "in_progress", "running_seconds": 600, "silent_seconds": 240, "output": "120 of 228 done"},
+        {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": "Still running."}]},
+        {"type": "function_call_output", "call_id": "c1", "status": "failed", "running_seconds": 905, "output": "3 tests failed"}
+      ]
+    }
   }
 ]

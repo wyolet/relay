@@ -42,6 +42,7 @@ func (AnthropicTranslator) SerializeRequestWithRules(req *v1.Request, rules v1.W
 	}
 	// canonical: Metadata dropped — Anthropic metadata accepts only user_id,
 	// which User already fills; arbitrary keys 400.
+	// canonical: RequestConfig dropped — it tells the translating side what to do, not the model.
 	// canonical: Extensions dropped — no Anthropic-owned extension keys exist;
 	// rule 7 has an adapter ignore keys it does not own.
 	// canonical: CacheConfig.Key dropped — Anthropic breakpoints are

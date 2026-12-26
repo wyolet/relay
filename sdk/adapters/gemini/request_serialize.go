@@ -22,6 +22,7 @@ func (t GeminiTranslator) SerializeRequest(req *v1.Request) ([]byte, error) {
 	// canonical: User dropped — generateContent has no end-user identifier.
 	// canonical: Metadata dropped — generateContent takes no request metadata
 	// (labels exist only on Vertex, a different endpoint).
+	// canonical: RequestConfig dropped — it tells the translating side what to do, not the model.
 	// canonical: Extensions dropped — no Gemini-owned extension keys exist;
 	// rule 7 has an adapter ignore keys it does not own.
 	// canonical: CacheConfig dropped — Gemini caches implicitly; it has no
