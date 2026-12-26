@@ -1,6 +1,7 @@
 package usage
 
 import (
+	"maps"
 	"slices"
 	"testing"
 )
@@ -50,7 +51,7 @@ func TestTokensBillable(t *testing.T) {
 func TestWholeOf(t *testing.T) {
 	for part, want := range map[string]string{
 		"reasoning": "output", "audio_output": "output", "accepted_prediction": "output", "rejected_prediction": "output",
-		"audio_input": "input", "cache_creation_1h": "cache_creation",
+		"audio_input": "input", "cache_creation_1h": "cache_creation", "cache_creation_12h": "cache_creation",
 	} {
 		if got, ok := WholeOf(part); !ok || got != want {
 			t.Errorf("WholeOf(%q) = %q, %v, want %q, true", part, got, ok, want)
@@ -60,6 +61,38 @@ func TestWholeOf(t *testing.T) {
 		if got, ok := WholeOf(key); ok || got != "" {
 			t.Errorf("WholeOf(%q) = %q, %v, want \"\", false", key, got, ok)
 		}
+	}
+}
+
+func TestTokensUnratedWritesAsInput(t *testing.T) {
+	rated := func(keys ...string) func(string) bool {
+		return func(k string) bool { return slices.Contains(keys, k) }
+	}
+	written := Tokens{"input": 10, "cache_read": 5, "cache_creation": 900, "cache_creation_12h": 600, "output": 7}
+	tests := []struct {
+		name   string
+		tokens Tokens
+		rated  func(string) bool
+		want   Tokens
+	}{
+		{"writes rated", written, rated("input", "cache_creation"), written},
+		{"neither rated", written, rated("input"), Tokens{"input": 910, "cache_read": 5, "output": 7}},
+		{"only the part rated", written, rated("input", "cache_creation_12h"), Tokens{"input": 310, "cache_read": 5, "cache_creation_12h": 600, "output": 7}},
+		{"the rated part covers every write", Tokens{"cache_creation": 600, "cache_creation_12h": 600}, rated("input", "cache_creation_12h"), Tokens{"cache_creation_12h": 600}},
+		{"no input counted", Tokens{"cache_creation": 900}, rated("input"), Tokens{"input": 900}},
+		{"input unrated too", written, rated("output"), written},
+		{"no writes", Tokens{"input": 10}, rated("input"), Tokens{"input": 10}},
+		{"nil tokens", nil, rated("input"), nil},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := tc.tokens.UnratedWritesAsInput(tc.rated); !maps.Equal(got, tc.want) {
+				t.Errorf("got %v, want %v", got, tc.want)
+			}
+		})
+	}
+	if written["input"] != 10 || written["cache_creation"] != 900 {
+		t.Errorf("the stored counts changed: %v", written)
 	}
 }
 

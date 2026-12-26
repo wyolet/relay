@@ -234,3 +234,29 @@ func TestIndexedCatalog_Cost(t *testing.T) {
 		t.Fatal("unknown ref should not resolve to a price")
 	}
 }
+
+// Cache writes without a rate are charged as input and so are not unpriced; without an input rate either they are.
+func TestCostBreakdown_UnratedCacheWrites(t *testing.T) {
+	input := Rate{Meter: "tokens.input", Unit: "per_million", Amount: 1}
+	write12h := Rate{Meter: "tokens.cache_creation_12h", Unit: "per_million", Amount: 2.5}
+	output := Rate{Meter: "tokens.output", Unit: "per_million", Amount: 6}
+	tokens := usage.Tokens{"input": 1_000_000, "cache_creation": 7_000_000, "cache_creation_12h": 4_000_000}
+	for name, tc := range map[string]struct {
+		rates    []Rate
+		tokens   usage.Tokens
+		want     float64
+		unpriced string
+	}{
+		"neither write rate":     {[]Rate{input}, tokens, 8, ""},
+		"only the 12-hour rate":  {[]Rate{input, write12h}, tokens, 4 + 4*2.5, ""},
+		"every write is 12-hour": {[]Rate{input, write12h}, usage.Tokens{"cache_creation": 4_000_000, "cache_creation_12h": 4_000_000}, 10, ""},
+		"no rate for the prompt": {[]Rate{output}, tokens, 0, "cache_creation,cache_creation_12h,input"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cost, unpriced, ok := Binding{Pricing: tc.rates}.CostBreakdown(tc.tokens)
+			if !ok || math.Abs(cost-tc.want) > 1e-9 || strings.Join(unpriced, ",") != tc.unpriced {
+				t.Errorf("cost = %v unpriced = %v ok = %v, want %v and %q", cost, unpriced, ok, tc.want, tc.unpriced)
+			}
+		})
+	}
+}

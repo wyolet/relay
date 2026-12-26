@@ -36,8 +36,8 @@ func (b Binding) CostForServiceTier(tokens usage.Tokens, serviceTier string) (fl
 // once: a part with a rate of its own (see usage.Tokens) is left out of its
 // whole's charge. A part without a rate of its own is billed inside its whole,
 // so it is listed unpriced only when the whole is unpriced too or the part's
-// tokens do not fit inside the whole's count. Prices at the base rates; see
-// CostBreakdownForServiceTier.
+// tokens do not fit inside the whole's count. Cache writes without a rate are
+// charged as input. Prices at the base rates; see CostBreakdownForServiceTier.
 func (b Binding) CostBreakdown(tokens usage.Tokens) (cost float64, unpriced []string, ok bool) {
 	return b.CostBreakdownForServiceTier(tokens, "")
 }
@@ -55,6 +55,7 @@ func (b Binding) CostBreakdownForServiceTier(tokens usage.Tokens, serviceTier st
 		_, ok := b.rateForKey(key, tier, serviceTier)
 		return ok
 	}
+	tokens = tokens.UnratedWritesAsInput(hasRate)
 	for key, count := range tokens {
 		if count == 0 {
 			continue
@@ -136,6 +137,8 @@ func meterForUsageKey(k string) (string, bool) {
 		return "tokens.cache_creation", true
 	case "cache_creation_1h":
 		return "tokens.cache_creation_1h", true
+	case "cache_creation_12h":
+		return "tokens.cache_creation_12h", true
 	case "reasoning":
 		return "tokens.reasoning", true
 	case "audio_input":

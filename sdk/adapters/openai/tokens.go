@@ -39,12 +39,9 @@ func ExtractTokens(body []byte) usage.Tokens {
 func extractTokensObject(body []byte) usage.Tokens {
 	var resp struct {
 		Usage struct {
-			PromptTokens        int64 `json:"prompt_tokens"`
-			CompletionTokens    int64 `json:"completion_tokens"`
-			PromptTokensDetails *struct {
-				CachedTokens int64 `json:"cached_tokens"`
-				AudioTokens  int64 `json:"audio_tokens"`
-			} `json:"prompt_tokens_details,omitempty"`
+			PromptTokens            int                `json:"prompt_tokens"`
+			CompletionTokens        int64              `json:"completion_tokens"`
+			PromptTokensDetails     PromptTokenDetails `json:"prompt_tokens_details"`
 			CompletionTokensDetails *struct {
 				ReasoningTokens          int64 `json:"reasoning_tokens"`
 				AudioTokens              int64 `json:"audio_tokens"`
@@ -61,23 +58,13 @@ func extractTokensObject(body []byte) usage.Tokens {
 	}
 
 	t := usage.Tokens{}
-	cached := int64(0)
-	if d := resp.Usage.PromptTokensDetails; d != nil {
-		cached = d.CachedTokens
-	}
-	if v := resp.Usage.PromptTokens - cached; v > 0 {
-		t["input"] = v
-	}
+	details := resp.Usage.PromptTokensDetails
+	addPromptTokens(t, resp.Usage.PromptTokens, details.CachedTokens, details.CacheWriteTokens, details.CacheWriteDetails)
 	if v := resp.Usage.CompletionTokens; v > 0 {
 		t["output"] = v
 	}
-	if d := resp.Usage.PromptTokensDetails; d != nil {
-		if cached > 0 {
-			t["cache_read"] = cached
-		}
-		if d.AudioTokens > 0 {
-			t["audio_input"] = d.AudioTokens
-		}
+	if details.AudioTokens > 0 {
+		t["audio_input"] = int64(details.AudioTokens)
 	}
 	if d := resp.Usage.CompletionTokensDetails; d != nil {
 		if d.ReasoningTokens > 0 {

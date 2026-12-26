@@ -491,7 +491,7 @@ func (p *Pipeline) runPostFlight(
 	// client path, so ordering them last is safe.
 	body = nil
 
-	u := limits.Usage{Tokens: limitTokens, CostNanos: st.cost(req.Lifecycle, limitTokens)}
+	u := limits.Usage{Tokens: lifecycle.LimitTokens(st.adapter, limitTokens), CostNanos: st.cost(req.Lifecycle, limitTokens)}
 	if !p.settleQueued(ctx, st, u) {
 		st.settle(u)
 		if st.cur.cand.SuccessNeedsWrite() {

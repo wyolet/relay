@@ -111,10 +111,17 @@ func ccScanUsage(r *jsonscan.Reader, u *Usage, prompt *PromptTokenDetails, compl
 		case jsonscan.KeyIs(key, "prompt_tokens_details"):
 			first := !seenPrompt
 			seenPrompt = true
+			seenWrites := false
 			return first && r.StructField(func(k []byte) bool {
 				switch {
 				case jsonscan.KeyIs(k, "cached_tokens"):
 					return r.IntField(&prompt.CachedTokens)
+				case jsonscan.KeyIs(k, "cache_write_tokens"):
+					return r.IntField(&prompt.CacheWriteTokens)
+				case jsonscan.KeyIs(k, "cache_write_tokens_details"):
+					first := !seenWrites
+					seenWrites = true
+					return first && scanCacheWrites(r, &prompt.CacheWriteDetails)
 				case jsonscan.KeyIs(k, "audio_tokens"):
 					return r.IntField(&prompt.AudioTokens)
 				}
@@ -136,6 +143,21 @@ func ccScanUsage(r *jsonscan.Reader, u *Usage, prompt *PromptTokenDetails, compl
 				}
 				return true
 			})
+		}
+		return true
+	})
+}
+
+// scanCacheWrites reads cache_write_tokens_details as encoding/json decodes it into a *CacheWriteDetails, except that null yields zero counts instead of nil, which addPromptTokens reads the same.
+func scanCacheWrites(r *jsonscan.Reader, details **CacheWriteDetails) bool {
+	d := &CacheWriteDetails{}
+	*details = d
+	return r.StructField(func(key []byte) bool {
+		switch {
+		case jsonscan.KeyIs(key, "ttl_30m_tokens"):
+			return r.IntField(&d.TTL30mTokens)
+		case jsonscan.KeyIs(key, "ttl_12h_tokens"):
+			return r.IntField(&d.TTL12hTokens)
 		}
 		return true
 	})

@@ -22,6 +22,7 @@ import (
 	"github.com/wyolet/relay/pkg/meta"
 	"github.com/wyolet/relay/pkg/metrics"
 	pkgratelimit "github.com/wyolet/relay/pkg/ratelimit"
+	sdkusage "github.com/wyolet/relay/sdk/usage"
 )
 
 // oneRequestPerHour is a token bucket a cancelled reservation refunds.
@@ -116,6 +117,44 @@ func TestRunSettlesReservationOnBodyClose(t *testing.T) {
 	var refused *limits.Refused
 	if !errors.As(err, &refused) || refused.Counter.PolicyID != "pol-1" {
 		t.Fatalf("second Run: err = %v, want a refusal naming pol-1", err)
+	}
+}
+
+// cacheWriteExtractor reports a prompt that was written to the cache whole, by an upstream that counts it as input.
+type cacheWriteExtractor struct{}
+
+func (cacheWriteExtractor) ExtractTokens([]byte) sdkusage.Tokens {
+	return sdkusage.Tokens{"cache_creation": 40, "output": 1}
+}
+
+func (cacheWriteExtractor) CacheWritesInInput() bool { return true }
+
+func TestRunChargesCacheWritesInsideInputToTheInputLimit(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	defer upstream.Close()
+	p, store, cs := meteredPipeline(t, appratelimit.Rule{
+		Meter: appratelimit.MeterTokensInput, Amount: 39, Window: appratelimit.Window(time.Hour),
+		Strategy: appratelimit.StrategySlidingWindow,
+	})
+	run := func() (*Result, error) {
+		req := meteredRequest(upstream.URL, cs)
+		req.Extractor = cacheWriteExtractor{}
+		return p.Run(context.Background(), req)
+	}
+	res, err := run()
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	_, _ = io.Copy(io.Discard, res.Body)
+	_ = res.Body.Close()
+	awaitCommits(t, store, 1)
+
+	_, err = run()
+	var refused *limits.Refused
+	if !errors.As(err, &refused) {
+		t.Fatalf("second Run: err = %v, want a refusal by the input limit", err)
 	}
 }
 

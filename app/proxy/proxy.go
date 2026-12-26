@@ -344,7 +344,7 @@ func (p *Pipeline) runPostFlight(req *Request, res limits.Reservation, body []by
 	if res == nil {
 		return
 	}
-	u := limits.Usage{Tokens: tokens, CostNanos: costNanos(req.Pricing, req.Lifecycle, tokens)}
+	u := limits.Usage{Tokens: lifecycle.LimitTokens(req.Extractor, tokens), CostNanos: costNanos(req.Pricing, req.Lifecycle, tokens)}
 	if bs, ok := res.(limits.BatchSettler); ok && p.Settles != nil {
 		b := p.Settles.NewBatch()
 		p.Settles.Settle(ctx, b, bs.PrepareSettle(b, u))
