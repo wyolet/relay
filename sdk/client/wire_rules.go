@@ -49,20 +49,24 @@ func (c *Client) speaksCanonical() bool {
 	return false
 }
 
-// serializeRequest serializes req through the client's translator. For a vendor's shape it first does what relay does with a canonical request: it refuses what v1.Request.Validate refuses and gives the outputs of running calls the form of polyfill.AsyncToolsForm. The rules are those WithWireRules set, else those of sdk/wirerules for req's first model; zero rules take the plain SerializeRequest.
-func (c *Client) serializeRequest(req *v1.Request) ([]byte, error) {
+// serializeRequest serializes req through the client's translator. For a vendor's shape it first does what relay does with a canonical request: it refuses what v1.Request.Validate refuses and gives the outputs of running calls the form of polyfill.AsyncToolsForm. The rules are those WithWireRules set, else those of sdk/wirerules for req's first model; zero rules take the plain SerializeRequest. The warnings say where the body is not what req asked for.
+func (c *Client) serializeRequest(req *v1.Request) (body []byte, warnings []string, err error) {
 	if c.speaksCanonical() {
-		return c.serializeWithRules(req, c.wireRules)
+		body, err = c.serializeWithRules(req, c.wireRules)
+		return body, nil, err
 	}
 	if err := req.Validate(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	var model string
 	if len(req.Model) > 0 {
 		model = req.Model[0]
 	}
 	shape, target := shapeOf(c.translator), c.targetFor(model)
-	form, _ := polyfill.AsyncToolsForm(shape, target, req)
+	form, noNative := polyfill.AsyncToolsForm(shape, target, req)
+	if noNative != "" {
+		warnings = []string{noNative.Warning()}
+	}
 	rules := c.wireRules
 	if !c.wireRulesSet {
 		rules = wirerules.For(shape, target)
@@ -73,7 +77,8 @@ func (c *Client) serializeRequest(req *v1.Request) ([]byte, error) {
 	if !c.wireRulesSet {
 		req, rules = v1.ApplyCanonicalRules(req, rules)
 	}
-	return c.serializeWithRules(req, rules)
+	body, err = c.serializeWithRules(req, rules)
+	return body, warnings, err
 }
 
 func (c *Client) serializeWithRules(req *v1.Request, rules v1.WireRules) ([]byte, error) {

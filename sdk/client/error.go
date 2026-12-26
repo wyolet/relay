@@ -14,6 +14,7 @@ type APIError struct {
 	Code       string
 	Message    string
 	Raw        []byte
+	Warnings   []Warning // changes made to the request before the target refused it
 }
 
 func (e *APIError) Error() string {

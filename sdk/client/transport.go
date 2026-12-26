@@ -23,11 +23,13 @@ type transport interface {
 	Close() error
 }
 
-// rtResponse is the transport-neutral response: the status and a body the
-// caller must Close. Closing triggers connection release / reuse.
+// rtResponse is the transport-neutral response: the status, the warnings
+// that came with it and a body the caller must Close. Closing triggers
+// connection release / reuse.
 type rtResponse struct {
-	status int
-	body   io.ReadCloser
+	status   int
+	warnings []string
+	body     io.ReadCloser
 }
 
 // httpTransport is the default: one HTTP POST per request.
@@ -47,7 +49,7 @@ func (httpTransport) roundTrip(ctx context.Context, c *Client, path string, body
 	if err != nil {
 		return nil, err
 	}
-	return &rtResponse{status: resp.StatusCode, body: resp.Body}, nil
+	return &rtResponse{status: resp.StatusCode, warnings: resp.Header.Values(headerWarnings), body: resp.Body}, nil
 }
 
 func (httpTransport) Close() error { return nil }

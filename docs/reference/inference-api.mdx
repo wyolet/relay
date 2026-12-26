@@ -201,7 +201,7 @@ The upgrade request authenticates with the same headers as any inference request
 {"id": "turn-1", "event": "end", "status": 200}
 ```
 
-- `start` carries the HTTP status and content type the same request would get over HTTP.
+- `start` carries the HTTP status and content type the same request would get over HTTP. When Relay changed the request, it also has `warnings`, an array with the value of each `X-WR-Warnings` header, such as `["async_tools=fallback; reason=unsupported_by_shape"]`.
 - `chunk` frames carry the response body as a byte stream. Concatenate `data` across a request's chunks: for a streamed request the result is the canonical SSE stream, otherwise the JSON response body. A chunk boundary is not an event boundary.
 - `end` closes the request. Frames for different ids interleave.
 

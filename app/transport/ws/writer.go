@@ -3,6 +3,8 @@ package ws
 import (
 	"context"
 	"net/http"
+
+	"github.com/wyolet/relay/pkg/httpheader"
 )
 
 // respWriter is the synthetic http.ResponseWriter handed to the injected
@@ -29,9 +31,9 @@ func newRespWriter(ctx context.Context, id string, out chan<- serverFrame) *resp
 
 func (w *respWriter) Header() http.Header { return w.header }
 
-// WriteHeader emits the start frame carrying the status and a minimal
-// header set (Content-Type only — clients distinguish streaming SSE from
-// a buffered JSON body by it). Subsequent calls are no-ops, matching
+// WriteHeader emits the start frame carrying the status, the warnings and a
+// minimal header set (Content-Type only — clients distinguish streaming SSE
+// from a buffered JSON body by it). Subsequent calls are no-ops, matching
 // net/http semantics.
 func (w *respWriter) WriteHeader(status int) {
 	if w.started {
@@ -40,10 +42,11 @@ func (w *respWriter) WriteHeader(status int) {
 	w.started = true
 	w.status = status
 	w.send(serverFrame{
-		ID:      w.id,
-		Event:   eventStart,
-		Status:  status,
-		Headers: map[string]string{"content-type": w.header.Get("Content-Type")},
+		ID:       w.id,
+		Event:    eventStart,
+		Status:   status,
+		Headers:  map[string]string{"content-type": w.header.Get("Content-Type")},
+		Warnings: w.header.Values(httpheader.HeaderWarnings),
 	})
 }
 

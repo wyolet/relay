@@ -82,6 +82,11 @@ const (
 	NoNativeKnown NoNativeReason = "not_known_on_host"
 )
 
+// Warning is the text that tells the caller of the fallback and of r. Relay and the SDK's client both report it, so it reads the same on every path.
+func (r NoNativeReason) Warning() string {
+	return "async_tools=" + string(AsyncToolsText) + "; reason=" + string(r)
+}
+
 // AsyncToolsForm returns the form that the outputs of running calls get when req is sent in shape to t: AsyncToolsText or AsyncToolsNative. The request's own choice wins over the list AsyncTools; where the native form is not written or not known to work the answer is AsyncToolsText, with the reason when the request asked for native.
 func AsyncToolsForm(shape Shape, t Target, req *v1.Request) (Version, NoNativeReason) {
 	var asked v1.AsyncTools
