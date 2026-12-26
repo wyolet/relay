@@ -20,8 +20,8 @@ Two workflows, so a run lists only the jobs its tier has: `.github/workflows/ci-
 | Event | Runs |
 |---|---|
 | PR into `dev` (or any branch other than `main`) | one `dev` job: gofmt, golangci-lint, the codebase-rule checks, the build, unit tests without `-race` |
-| … that touches `migrations/`, `internal/storage/`, `pkg/kv/` or a kv consumer with store tests, `app/pipeline/`, the ClickHouse sinks or `integration/` | the above, plus the integration tests the change can reach |
-| … that touches `chart/` or `versions.env` | the above, plus `helm lint` or the boot smoke |
+| … from any branch but `ticket/**` that touches `migrations/`, `internal/storage/`, `pkg/kv/` or a kv consumer with store tests, `app/pipeline/`, the ClickHouse sinks or `integration/` | the above, plus the integration tests the change can reach |
+| … that touches `chart/` or `versions.env` | the above, plus `helm lint` or the boot smoke (`versions.env` also runs the `dev` job, so a pin is unit-tested before the full run) |
 | PR into `main`, push to `main`, full run on `dev` | everything: unit tests under `-race` with coverage, Postgres/Dragonfly and ClickHouse integration tests, fuzzing, the allocation gate, govulncheck, trivy, CodeQL |
 | weekly schedule on `main` | the security scans |
 
@@ -31,11 +31,49 @@ On the cluster, PRs into `dev` run the `dev` job on the warm pool `relay-ci-warm
 
 The `changes` job in each workflow decides which of its jobs a run needs. Jobs are gated with `if:` rather than workflow-level `paths`, so every required check reports on every PR; skipped jobs report as passed, so `changes` itself must stay a required check: if it fails, everything behind it is skipped. Both workflows keep the job names the rulesets require (`changes`, `dev`, `boot` in `ci-dev.yml`; the `main` list in `ci.yml`).
 
-Docs and markdown changes run nothing beyond `changes`.
+Docs and markdown changes run nothing beyond `changes` and, on a ticket or a hotfix, the review.
+
+Every job of these two workflows and of the [review and gate workflows](#reviews-and-the-gate) has a time limit. A job that runs out of time does not let the next stage start.
 
 A newer push to a PR cancels that PR's run in progress, and so does merging or closing it. Pushes to `main`, full runs on `dev` and release runs are never cancelled.
 
 Locally, `make check` runs gofmt, the codebase-rule checks, golangci-lint, the unit tests and `helm lint`; `make test-changed` limits the build, the lint and the unit tests to what the branch changed; `make vulncheck` runs govulncheck. The ClickHouse tests run locally with `make test-clickhouse-run` against the server `RELAY_TEST_CH_DSN` names.
+
+## Reviews and the gate
+
+Reviewers are agents of the shared `ci` plugin. They run on GitHub-hosted runners, with Postgres, Dragonfly and ClickHouse beside them so a finding can be reproduced, and post on the pull request as the [CI app](#ci-app). Each one's whole report is its run's summary.
+
+| Event | Runs |
+|---|---|
+| PR from `ticket/**` into any branch but `main`, on opening and each push | the light tier, then the bug-reviewer |
+| PR from `fix/**` into `main`, on opening and each push | the full tier, then the bug-reviewer |
+| PR from `epic/**` leaving draft | `gate.yml`: the full tier, then the spec check, then the bug, test, performance and cleanup reviewers side by side |
+| PR from `batch/**` leaving draft | `gate.yml`: the full tier, then the test and cleanup reviewers |
+| New code on an epic's PR | `approval.yml`: a gate still running is cancelled, and the bug-reviewer's earlier approval is dismissed |
+
+Each stage starts only after the one before it passed. The spec check reads the ClickUp Doc on the `Spec:` line of the epic's pull request description. The gate's full tier reports as `check / <job>`, beside the PR's own checks.
+
+To run the gate again, for example after the findings were fixed:
+
+```sh
+gh workflow run gate.yml --ref epic/<slug> -f pr=<n> -f spec=false -f reviewers='["bug-reviewer"]'
+```
+
+`--ref` is the pull request's own branch; the gate fails on any other. `spec=false` leaves out the spec check, which is also how an epic whose spec holds something private runs. Without `reviewers` the usual ones for the branch run. GitHub accepts a dispatch only for a workflow that `main` has; until then, turn the pull request to draft and back, which runs every stage.
+
+The jobs that hold secrets run only for branches of this repository. A pull request from a fork gets the light or the full tier and no review, and the gate refuses its number when started by hand.
+
+Configuration, set by the repository's owner:
+
+| Name | Kind | Holds |
+|---|---|---|
+| `CI_PLUGIN_REPOSITORY` | variable | the plugin's repository, as `owner/name` |
+| `CI_PLUGIN_KEY` | secret | a read-only deploy key of that repository |
+| `ANTHROPIC_BASE_URL` | variable | relay's Anthropic-shape base URL |
+| `RELAY_API_KEY` | secret | the relay key the reviewers use |
+| `CLICKUP_TOKEN` | secret | a token that can read the spec's Doc; the spec check only |
+
+They post with the CI app's `RELAY_CI_APP_ID` and `RELAY_CI_APP_KEY`. A job that misses a setting fails and names it.
 
 ## Full run on `dev`
 
@@ -83,18 +121,6 @@ Claude Code runs as a plain `claude -p --bare` at a pinned version (`CLAUDE_CODE
 Configuration: the `DEV_FIXER_RELAY_KEY` secret (a relay key dedicated to the fixer, on a policy with a tight token rate limit), the `DEV_FIXER_BASE_URL` variable (relay's Anthropic-shape base URL), and optionally `DEV_FIXER_MODEL` and `DEV_FIXER_MAX_OUTPUT_TOKENS`. Without the key, the run reports that and stops. Every outcome goes to the run summary, and to Telegram when `RELEASE_TELEGRAM_TOKEN` (secret) and `RELEASE_TELEGRAM_CHAT` (variable) are set at repository level.
 
 `full.yml` dispatches it on `dev` (`--ref dev`), so it runs in dev's context. A workflow file that isn't on `main` can't be dispatched by name; to try a change on another branch, register it there once (a push run whose jobs skip), then dispatch by id: `gh api -X POST repos/{owner}/{repo}/actions/workflows/<id>/dispatches -f ref=<branch> -f 'inputs[sha]=…' -f 'inputs[run_id]=…' -f 'inputs[base]=<branch>'`.
-
-## AI review of `dev`
-
-Every day `.github/workflows/review-dev.yml` reviews the code that changed on `dev` since the `ai-reviewed` tag (or, before the first run, since the latest release). The schedule only dispatches the workflow on `dev`, so the review runs in dev's context.
-
-- `plan` splits the range into units with `scripts/review-units.sh`: one per area (a Go package; the `auth`, `sdk` and `secret` modules as one each; `migrations/`, `.github/` and `chart/`), large areas split by file, and one approach unit per PR that touched reviewed code.
-- `review` runs one unit per matrix job through `scripts/review-run.sh`: a bare `claude -p` with only Read and read-only Bash, no GitHub token, and a final answer validated against `scripts/review-schema.json`. Area units get the changed files, the area's diff and the PRs' descriptions; approach units judge one PR's approach (`fine` unless an alternative wins on a named, concrete criterion). Then `cross` makes one pass over the interactions between areas.
-- `report` (`scripts/review-report.sh`) files the issues. A high- or medium-severity finding with at least medium confidence, or one that needs a design call (`needs-decision`), gets an issue labelled `ai-review` plus `severity:<level>`. If an open `ai-review` issue already covers the same file and kind, it gets a comment instead. Everything else goes into one digest issue per run, along with the approach verdicts and the units that didn't complete. The tag moves only when every unit completed.
-
-To run a review now, or on another range: `gh workflow run review-dev.yml --ref dev [-f from=<sha>] [-f to=<sha>] [-f dry_run=true]`. A dry run prints the issues and the tag move instead of making them.
-
-Configuration: the `AI_REVIEW_RELAY_KEY` secret (a relay key of its own, so review spend shows separately) and the `AI_REVIEW_BASE_URL` variable. `AI_REVIEW_MODEL` (areas and approach) and `AI_REVIEW_CROSS_MODEL` both default to Opus. `AI_REVIEW_MAX_PARALLEL` (default 4) caps the concurrent reviews. Without the key the run plans, says so, and opens nothing.
 
 ## Releasing
 

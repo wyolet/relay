@@ -1,0 +1,59 @@
+name: Approval
+
+# New code on an epic takes back the bug-reviewer's approval of what was there.
+on:
+  pull_request:
+    types: [synchronize]
+
+permissions:
+  contents: read
+
+jobs:
+  # Joining the group of gate.yml cancels a gate that still runs, so it cannot
+  # approve the earlier code after the reset.
+  stop-gate:
+    if: startsWith(github.head_ref, 'epic/') && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: gate-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    steps:
+      - run: echo "No gate runs on the earlier code."
+
+  # Outside the group and whatever became of stop-gate: a gate started right
+  # after the push cancels that job, and must not cancel the reset.
+  reset:
+    needs: stop-gate
+    if: >-
+      always() && startsWith(github.head_ref, 'epic/')
+      && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Settings
+        env:
+          CI_PLUGIN_REPOSITORY: ${{ vars.CI_PLUGIN_REPOSITORY != '' }}
+          CI_PLUGIN_KEY: ${{ secrets.CI_PLUGIN_KEY != '' }}
+          RELAY_CI_APP_ID: ${{ vars.RELAY_CI_APP_ID != '' }}
+          RELAY_CI_APP_KEY: ${{ secrets.RELAY_CI_APP_KEY != '' }}
+        run: |
+          missing=0
+          for name in CI_PLUGIN_REPOSITORY CI_PLUGIN_KEY RELAY_CI_APP_ID RELAY_CI_APP_KEY; do
+            [ "${!name}" = true ] || { echo "::error::$name is not set in this repository"; missing=1; }
+          done
+          exit "$missing"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: ${{ vars.CI_PLUGIN_REPOSITORY }}
+          ssh-key: ${{ secrets.CI_PLUGIN_KEY }}
+          path: .ci-plugin
+          persist-credentials: false
+
+      - uses: ./.ci-plugin/.github/actions/reset-approval
+        with:
+          pr: ${{ github.event.pull_request.number }}
+          head: ${{ github.event.pull_request.head.sha }}
+          app-id: ${{ vars.RELAY_CI_APP_ID }}
+          app-private-key: ${{ secrets.RELAY_CI_APP_KEY }}
