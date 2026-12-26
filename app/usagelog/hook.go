@@ -64,6 +64,12 @@ const ExtrasKeyServiceTier = "service_tier"
 // captured request only, and absent when it is the request's own shape.
 const ExtrasKeyResponseShape = "response_shape"
 
+// ExtrasKeyWaitToolAdded is "true" when relay declared its own wait tool
+// (polyfill.WaitTool) to the upstream, whose calls of it the caller never got:
+// the captured response body still holds them. Recorded for a captured request
+// only.
+const ExtrasKeyWaitToolAdded = "wait_tool_added"
+
 // stampInstance records which relay instance emitted the event. Stamped
 // here rather than per runner so every source (pipeline/proxy/ws)
 // carries it without each runner knowing the config.
@@ -146,6 +152,9 @@ func buildEventWithSummary(lc *lifecycle.Context, status int, errKind, errMsg st
 	if s := lc.Session; s != nil {
 		out.SessionID, out.LastMessageID, out.Seq = s.ID, s.LastMessageID, s.Seq
 		out.SessionParentID, out.SessionTitle, out.SessionMetadata = s.ParentID, s.Title, s.Metadata
+	}
+	if lc.RunningCalls != nil {
+		out.RunningCalls = lc.RunningCalls()
 	}
 	if !lc.EventTime.IsZero() {
 		out.Timestamp = lc.EventTime

@@ -7,7 +7,7 @@ import (
 	v1 "github.com/wyolet/relay/sdk/v1"
 )
 
-// DecodeSummary implements v1.SummaryDecoder: ParseResponse's usage, service tier, id and finish reason (choices[0]'s, lifted to refusal by its message's refusal), read in one pass that skips the messages' content.
+// DecodeSummary implements v1.SummaryDecoder: ParseResponse's usage, service tier, id and finish reason (choices[0]'s, lifted by its message as ccLiftStop does), read in one pass that skips the messages' content.
 func (CCTranslator) DecodeSummary(body []byte) (v1.Summary, error) {
 	if sum, ok := ccScanSummary(body); ok {
 		return sum, nil
@@ -19,8 +19,8 @@ func (CCTranslator) DecodeSummary(body []byte) (v1.Summary, error) {
 func ccScanSummary(body []byte) (v1.Summary, bool) {
 	r := jsonscan.Read(body)
 	var (
-		id, tier, finish       []byte
-		refused                bool
+		id, tier               []byte
+		choice, ignored        ccChoice
 		choices                int
 		u                      Usage
 		prompt                 PromptTokenDetails
@@ -43,11 +43,9 @@ func ccScanSummary(body []byte) (v1.Summary, bool) {
 			return first && r.SliceField(func(i int) bool {
 				choices = i + 1
 				if i == 0 {
-					return ccScanChoice(&r, &finish, &refused)
+					return ccScanChoice(&r, &choice)
 				}
-				var f []byte
-				var ref bool
-				return ccScanChoice(&r, &f, &ref)
+				return ccScanChoice(&r, &ignored)
 			})
 		}
 		return true
@@ -61,40 +59,51 @@ func ccScanSummary(body []byte) (v1.Summary, bool) {
 	sum.ServiceTier, _ = jsonscan.String(tier)
 	sum.ResponseID, _ = jsonscan.String(id)
 	if choices > 0 {
-		reason, _ := jsonscan.String(finish)
+		reason, _ := jsonscan.String(choice.finish)
 		_, sum.FinishReason, _ = ccFinishReasonToCanonical(reason)
-		if refused && sum.FinishReason == v1.FinishReasonStop {
-			sum.FinishReason = v1.FinishReasonRefusal
-		}
+		sum.FinishReason = ccLiftStop(sum.FinishReason, choice.refused, choice.calls)
 	}
 	return sum, true
 }
 
-// ccScanChoice reads one choice's finish reason and whether its message holds a non-empty refusal.
-func ccScanChoice(r *jsonscan.Reader, finish *[]byte, refused *bool) bool {
+// ccChoice is what the Summary needs of a choice: its raw finish reason, and whether its message holds a non-empty refusal and tool calls.
+type ccChoice struct {
+	finish         []byte
+	refused, calls bool
+}
+
+func ccScanChoice(r *jsonscan.Reader, c *ccChoice) bool {
 	seenMessage := false
 	return r.StructField(func(key []byte) bool {
 		switch {
 		case jsonscan.KeyIs(key, "finish_reason"):
-			return r.StringField(finish)
+			return r.StringField(&c.finish)
 		case jsonscan.KeyIs(key, "message"):
 			first := !seenMessage
 			seenMessage = true
-			return first && r.StructField(func(k []byte) bool {
-				if !jsonscan.KeyIs(k, "refusal") {
-					return true
-				}
-				// A *string: null clears it, and any string longer than "" decodes to a non-empty one.
-				switch v := r.Value(); {
-				case jsonscan.IsNull(v):
-					*refused = false
-				case len(v) > 0 && v[0] == '"':
-					*refused = len(v) > len(`""`)
-				default:
-					return false
-				}
-				return true
-			})
+			return first && ccScanMessage(r, c)
+		}
+		return true
+	})
+}
+
+func ccScanMessage(r *jsonscan.Reader, c *ccChoice) bool {
+	return r.StructField(func(key []byte) bool {
+		refusal := jsonscan.KeyIs(key, "refusal")
+		if !refusal && !jsonscan.KeyIs(key, "tool_calls") {
+			return true
+		}
+		v := r.Value()
+		null := jsonscan.IsNull(v)
+		switch {
+		case refusal && (null || len(v) > 0 && v[0] == '"'):
+			// A *string: null clears it, and any string longer than "" decodes to a non-empty one.
+			c.refused = !null && len(v) > len(`""`)
+		case !refusal && (null || len(v) > 0 && v[0] == '['):
+			calls := jsonscan.Array(v)
+			c.calls = calls.Next()
+		default:
+			return false
 		}
 		return true
 	})
@@ -173,7 +182,8 @@ func ccUnmarshalSummary(body []byte) (v1.Summary, error) {
 		ServiceTier string                 `json:"service_tier,omitempty"`
 		Choices     []struct {
 			Message struct {
-				Refusal *string `json:"refusal,omitempty"`
+				Refusal   *string           `json:"refusal,omitempty"`
+				ToolCalls []json.RawMessage `json:"tool_calls,omitempty"`
 			} `json:"message"`
 			FinishReason string `json:"finish_reason"`
 		} `json:"choices"`
@@ -186,9 +196,8 @@ func ccUnmarshalSummary(body []byte) (v1.Summary, error) {
 	if len(cc.Choices) > 0 {
 		ch := &cc.Choices[0]
 		_, sum.FinishReason, _ = ccFinishReasonToCanonical(ch.FinishReason)
-		if ch.Message.Refusal != nil && *ch.Message.Refusal != "" && sum.FinishReason == v1.FinishReasonStop {
-			sum.FinishReason = v1.FinishReasonRefusal
-		}
+		refused := ch.Message.Refusal != nil && *ch.Message.Refusal != ""
+		sum.FinishReason = ccLiftStop(sum.FinishReason, refused, len(ch.Message.ToolCalls) > 0)
 	}
 	return sum, nil
 }

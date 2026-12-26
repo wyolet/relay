@@ -72,18 +72,18 @@ func TestHopBody(t *testing.T) {
 		{"renaming host, other shape", renaming, adapters.OpenAIResponses, base},
 		{"table for the shape sent, not the binding's", otherShape, adapters.OpenAIResponses, `{"model":"m","x":5}`},
 	} {
-		if got, _ := HopBody(tc.hop, tc.shape, body); string(got) != tc.want {
+		if got, _, _ := HopBody(tc.hop, tc.shape, body); string(got) != tc.want {
 			t.Errorf("%s: body = %s, want %s", tc.name, got, tc.want)
 		}
 		if string(body) != base {
 			t.Fatalf("%s: base body modified to %s", tc.name, body)
 		}
 	}
-	if _, dropped := HopBody(renaming, adapters.OpenAI, []byte(`{"max_tokens":5,"max_completion_tokens":9}`)); !slices.Equal(dropped, []string{"max_tokens"}) {
+	if _, dropped, _ := HopBody(renaming, adapters.OpenAI, []byte(`{"max_tokens":5,"max_completion_tokens":9}`)); !slices.Equal(dropped, []string{"max_tokens"}) {
 		t.Errorf("dropped = %v, want [max_tokens]", dropped)
 	}
 	for _, h := range []*plan.RouteHop{plain, otherShape} {
-		if n := testing.AllocsPerRun(100, func() { HopBody(h, adapters.OpenAI, body) }); n != 0 && !raceInstrumented {
+		if n := testing.AllocsPerRun(100, func() { _, _, _ = HopBody(h, adapters.OpenAI, body) }); n != 0 && !raceInstrumented {
 			t.Errorf("HopBody for a host without renames for the shape allocates %v times", n)
 		}
 	}
@@ -101,18 +101,18 @@ func TestHopBodyFor(t *testing.T) {
 	body := []byte(base)
 	hopBody := HopBodyFor(nil, hops, "m", "", true)
 	for i, want := range []string{base, `{"model":"acme/m-v1:0","max_completion_tokens":5}`} {
-		if got, _ := hopBody(&hops[i], adapters.OpenAI, body); string(got) != want {
+		if got, _, _ := hopBody(&hops[i], adapters.OpenAI, body); string(got) != want {
 			t.Errorf("hop %d: body = %s, want %s", i, got, want)
 		}
 	}
-	if got, _ := hopBody(&hops[1], adapters.Gemini, []byte(`{"contents":[]}`)); string(got) != `{"contents":[]}` {
+	if got, _, _ := hopBody(&hops[1], adapters.Gemini, []byte(`{"contents":[]}`)); string(got) != `{"contents":[]}` {
 		t.Errorf("body without a model member = %s, want it untouched", got)
 	}
 	if string(body) != base {
 		t.Fatalf("base body modified to %s", body)
 	}
 	same := hops[:1]
-	if n := testing.AllocsPerRun(100, func() { HopBodyFor(nil, same, "m", "", true)(&same[0], adapters.OpenAI, body) }); n != 0 && !raceInstrumented {
+	if n := testing.AllocsPerRun(100, func() { _, _, _ = HopBodyFor(nil, same, "m", "", true)(&same[0], adapters.OpenAI, body) }); n != 0 && !raceInstrumented {
 		t.Errorf("HopBodyFor over hops sending the body's name allocates %v times", n)
 	}
 }
@@ -183,27 +183,29 @@ func TestHopBodyFor_Envelope(t *testing.T) {
 	body := []byte(sent)
 	hopBody := HopBodyFor(specs, hops, "m", "", true)
 	for i, want := range []string{sent, `{"x":1,"version":"v1"}`} {
-		if got, _ := hopBody(&hops[i], hops[i].Binding.Spec.Adapter, body); string(got) != want {
+		if got, _, _ := hopBody(&hops[i], hops[i].Binding.Spec.Adapter, body); string(got) != want {
 			t.Errorf("hop %d: body = %s, want %s", i, got, want)
 		}
 	}
 	if string(body) != sent {
 		t.Fatalf("base body modified to %s", body)
 	}
-	if got, _ := HopBodyFor(nil, hops, "m", "", true)(&hops[1], "shape-member", body); string(got) != sent {
+	if got, _, _ := HopBodyFor(nil, hops, "m", "", true)(&hops[1], "shape-member", body); string(got) != sent {
 		t.Errorf("without specs: body = %s, want the base untouched", got)
 	}
 	plain := hops[:1]
-	if n := testing.AllocsPerRun(100, func() { HopBodyFor(specs, plain, "m", "", true)(&plain[0], "shape-base", body) }); n != 0 && !raceInstrumented {
+	if n := testing.AllocsPerRun(100, func() { _, _, _ = HopBodyFor(specs, plain, "m", "", true)(&plain[0], "shape-base", body) }); n != 0 && !raceInstrumented {
 		t.Errorf("HopBodyFor over hops without an envelope allocates %v times", n)
 	}
 
 	// Without per-hop adapters every hop is called in the one shape given: its envelope decides, not the bindings'.
-	if got, _ := HopBodyFor(specs, plain, "m", "shape-member", false)(&plain[0], "shape-member", body); string(got) != `{"x":1,"version":"v1"}` {
+	if got, _, _ := HopBodyFor(specs, plain, "m", "shape-member", false)(&plain[0], "shape-member", body); string(got) != `{"x":1,"version":"v1"}` {
 		t.Errorf("base binding called in the member shape: body = %s, want the member's envelope", got)
 	}
 	members := hops[1:]
-	if n := testing.AllocsPerRun(100, func() { HopBodyFor(specs, members, "m", "shape-base", false)(&members[0], "shape-base", body) }); n != 0 && !raceInstrumented {
+	if n := testing.AllocsPerRun(100, func() {
+		_, _, _ = HopBodyFor(specs, members, "m", "shape-base", false)(&members[0], "shape-base", body)
+	}); n != 0 && !raceInstrumented {
 		t.Errorf("member binding called in the base shape allocates %v times, want the plain HopBody", n)
 	}
 }

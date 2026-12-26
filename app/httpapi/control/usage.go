@@ -132,7 +132,7 @@ type UsageFilterInput struct {
 	ModelID       []string `query:"model_id,explode" doc:"Match any of the given Model.metadata.id values."`
 	HostID        []string `query:"host_id,explode" doc:"Match any of the given Host.metadata.id values."`
 	Source        []string `query:"source,explode" doc:"Match any of \"pipeline\" | \"proxy\" | \"ws\"."`
-	FinishReason  []string `query:"finish_reason,explode" doc:"Match any of \"stop\" | \"length\" | \"tool_calls\" | \"content_filter\" | \"refusal\" | \"other\"."`
+	FinishReason  []string `query:"finish_reason,explode" doc:"Match any of \"stop\" | \"waiting\" | \"length\" | \"tool_calls\" | \"content_filter\" | \"refusal\" | \"other\"."`
 	ErrorKind     []string `query:"error_kind,explode" doc:"Match any of the given error_kind values."`
 	Refusal       []string `query:"refusal,explode" enum:"model_not_allowed,host_not_reachable,no_capacity" doc:"Match requests relay refused itself, by any of the given classes: model_not_allowed, host_not_reachable, no_capacity."`
 	SessionID     []string `query:"session_id,explode" doc:"Match any of the given session ids, in every account and on records without one; add lane_account_id for the session of one account."`

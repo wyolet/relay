@@ -1,7 +1,6 @@
 package gemini
 
 import (
-	"cmp"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -36,7 +35,7 @@ type geminiToCanonicalStream struct {
 	argsBuf           strings.Builder
 	thinkBuf          strings.Builder
 	currentFCName     string
-	currentFCID       string // functionCall.id when Gemini sent one
+	currentFCID       string
 	currentThoughtSig string // thoughtSignature for the current item, if any
 	sigOnEmptyPart    bool   // the current message's signature came on a part of its own with empty text
 	// sawFunctionCall records whether any function_call part appeared across
@@ -145,6 +144,9 @@ func (s *geminiToCanonicalStream) translateEvent(data []byte) ([]byte, error) {
 			s.currentIndex = idx
 			s.currentFCName = p.FunctionCall.Name
 			s.currentFCID = p.FunctionCall.ID
+			if s.currentFCID == "" {
+				s.currentFCID = newGeminiCallID(p.FunctionCall.Name)
+			}
 			s.currentThoughtSig = p.ThoughtSignature
 			s.sawFunctionCall = true
 			s.argsBuf.Reset()
@@ -160,7 +162,7 @@ func (s *geminiToCanonicalStream) translateEvent(data []byte) ([]byte, error) {
 				ItemType: v1.ItemTypeFunctionCall,
 				Index:    idx,
 				Name:     p.FunctionCall.Name,
-				CallID:   cmp.Or(p.FunctionCall.ID, geminiCallID(p.FunctionCall.Name, idx)),
+				CallID:   s.currentFCID,
 			})
 			out = append(out, (v1.SSEFrame{Event: v1.EventItemStarted, Data: startData}).Bytes()...)
 
@@ -277,13 +279,9 @@ func (s *geminiToCanonicalStream) closeCurrentItem() []byte {
 			ProviderData: s.signatureJSON(),
 		}
 	case v1.ItemTypeFunctionCall:
-		callID := s.currentFCID
-		if callID == "" {
-			callID = geminiCallID(s.currentFCName, s.currentIndex)
-		}
 		fc := &v1.FunctionCall{
 			ID:        s.currentItemID,
-			CallID:    callID,
+			CallID:    s.currentFCID,
 			Name:      s.currentFCName,
 			Arguments: s.argsBuf.String(),
 			Status:    v1.StatusCompleted,

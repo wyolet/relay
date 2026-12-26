@@ -14,11 +14,11 @@ import (
 // field). Mid-conversation system/developer items stay positional, so the
 // cached prefix before them is untouched — merging them into the system field
 // would invalidate it: role:"system" messages where they stand when
-// systemInPlace is set, marker-wrapped user turns otherwise. Hoist-flagged
+// rules.SystemInPlace is set, marker-wrapped user turns otherwise. Hoist-flagged
 // items must be split off by the caller (v1.SplitHoistedSystem) before this
 // runs. cacheTTL is the request-level retention tier applied to item-anchor
 // breakpoints.
-func canonicalItemsToAnthropic(items []v1.Item, cacheTTL string, systemInPlace bool) ([]anthropicCanonMsg, string, error) {
+func canonicalItemsToAnthropic(items []v1.Item, cacheTTL string, rules v1.WireRules) ([]anthropicCanonMsg, string, error) {
 	var msgs []anthropicCanonMsg
 	var systemParts []string
 
@@ -112,8 +112,11 @@ func canonicalItemsToAnthropic(items []v1.Item, cacheTTL string, systemInPlace b
 					hasMedia = true
 				}
 			}
+			// The API refuses is_error on a result that holds anything but text, so one with media says it in text.
+			isError := fco.Status == v1.StatusFailed && !hasMedia
 			var content any
 			if hasMedia {
+				fco = *v1.FailureAsText(&fco)
 				var contentBlocks []map[string]any
 				hasText := false
 				for _, p := range fco.Content {
@@ -154,12 +157,24 @@ func canonicalItemsToAnthropic(items []v1.Item, cacheTTL string, systemInPlace b
 					}
 					text = sb.String()
 				}
+				// The API refuses is_error with empty content.
+				if isError && strings.TrimSpace(text) == "" {
+					text = v1.FailureAsText(&fco).Output
+				}
 				content = text
 			}
 			block := map[string]any{
 				"type":        "tool_result",
 				"tool_use_id": fco.CallID,
 				"content":     content,
+			}
+			switch {
+			case rules.AsyncToolsNative:
+				if status := asyncResultStatus(fco.Status); status != "" {
+					block["status"] = status
+				}
+			case isError:
+				block["is_error"] = true
 			}
 			if fco.CacheConfig != nil && fco.CacheConfig.Anchor {
 				block["cache_control"] = anthropicEphemeralCacheControl(cacheTTL)
@@ -172,7 +187,7 @@ func canonicalItemsToAnthropic(items []v1.Item, cacheTTL string, systemInPlace b
 		pendingSystem = pendingSystem[:0]
 	}
 
-	for _, item := range items {
+	for i, item := range items {
 		switch v := item.(type) {
 		case *v1.Message:
 			// canonical: Message.ID/Status/ProviderData dropped — Anthropic messages carry no item id, status, or opaque payload.
@@ -194,7 +209,8 @@ func canonicalItemsToAnthropic(items []v1.Item, cacheTTL string, systemInPlace b
 					systemParts = append(systemParts, s)
 					continue
 				}
-				if systemInPlace {
+				// The API takes a system message only before a reply or at the end, and in the native form of async tools the reply after it can be one that only waited and was left out.
+				if rules.SystemInPlace && !(rules.AsyncToolsNative && userFollows(items[i+1:])) {
 					var content any = s
 					if v.CacheConfig != nil && v.CacheConfig.Anchor {
 						content = withCacheBreakpoint(content, cacheTTL)
@@ -256,6 +272,7 @@ func canonicalItemsToAnthropic(items []v1.Item, cacheTTL string, systemInPlace b
 			runToolUses = append(runToolUses, *v)
 
 		case *v1.FunctionCallOutput:
+			// canonical: FunctionCallOutput.Status/RunningSeconds/SilentSeconds dropped — a tool_result block has a field for StatusFailed only (is_error); polyfill.AsyncToolsFallback writes the others out as text, asyncToolResults all of them in Anthropic's own form.
 			seenConversation = true
 			flushAssistant()
 			pendingToolResults = append(pendingToolResults, *v)
@@ -314,4 +331,18 @@ func canonicalItemsToAnthropic(items []v1.Item, cacheTTL string, systemInPlace b
 	msgs = append(msgs, pendingSystem...)
 
 	return msgs, strings.Join(systemParts, "\n"), nil
+}
+
+// userFollows reports whether items goes on with a user message, after any more system messages.
+func userFollows(items []v1.Item) bool {
+	for _, it := range items {
+		m, ok := it.(*v1.Message)
+		if !ok {
+			return false
+		}
+		if m.Role != v1.RoleSystem && m.Role != v1.RoleDeveloper {
+			return m.Role == v1.RoleUser
+		}
+	}
+	return false
 }

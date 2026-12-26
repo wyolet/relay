@@ -36,7 +36,7 @@ func TestCCParseResponse(t *testing.T) {
 		{
 			name: "reasoning_content as a part array wins over reasoning",
 			body: ccResponse(`{"index":0,"finish_reason":"stop","message":{"role":"assistant","reasoning":"x","reasoning_content":[{"type":"text","text":"a"},{"type":"text","text":"b"}],"content":null,"tool_calls":[{"id":"call_1","type":"function","function":{"name":"f","arguments":"{}"}}]}}`, ""),
-			canon: `{` + head + `,"status":"completed","finish_reason":"stop","output":[
+			canon: `{` + head + `,"status":"completed","finish_reason":"tool_calls","output":[
 				{"type":"reasoning","id":"rs_c1","summary":[{"text":"ab"}],"content":"ab","status":"completed","provider_data":{"cc_reasoning_field":"reasoning_content"}},
 				{"type":"function_call","id":"call_1","call_id":"call_1","name":"f","arguments":"{}","status":"completed"}]}`,
 		},

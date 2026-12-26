@@ -22,6 +22,9 @@ func (CCTranslator) SerializeRequestWithRules(req *v1.Request, rules v1.WireRule
 	if rules.SystemInPlace && rules.SystemAsUser {
 		return nil, fmt.Errorf("cc serialize_request: wire rules SystemInPlace and SystemAsUser contradict")
 	}
+	if rules.AsyncToolsNative {
+		return nil, fmt.Errorf("cc serialize_request: Chat Completions has no form of its own for async tool calls")
+	}
 	if rules.InstructionsAsMessage {
 		return nil, fmt.Errorf("cc serialize_request: wire rule InstructionsAsMessage does not apply to Chat Completions")
 	}
@@ -41,6 +44,7 @@ func (CCTranslator) SerializeRequestWithRules(req *v1.Request, rules v1.WireRule
 		// canonical: CacheConfig.Instructions/Tools/History dropped — OpenAI
 		// caches prefixes automatically; the breakpoint flags have no wire form.
 	}
+	// canonical: RequestConfig dropped — it tells the translating side what to do, not the model.
 	var err error
 	if out.PromptCacheRetention, out.PromptCacheOptions, err = openaiCacheLifetime(req.CacheConfig, rules.CacheLifetime, shortCacheOption); err != nil {
 		return nil, fmt.Errorf("cc serialize_request: %w", err)
@@ -212,8 +216,9 @@ func canonicalItemsToCC(instructions string, items []v1.Item, rules v1.WireRules
 			reasoning = reasoning[:0]
 
 		case *v1.FunctionCallOutput:
+			// canonical: FunctionCallOutput.Status/RunningSeconds/SilentSeconds dropped — a CC tool message has no field for them; v1.FailureAsText writes StatusFailed out as text, polyfill.AsyncToolsFallback the others.
 			// canonical: ItemCacheConfig.Anchor dropped — OpenAI caches prefixes automatically; a per-item breakpoint has no wire form.
-			content := ccSerializeFunctionCallOutput(v)
+			content := ccSerializeFunctionCallOutput(v1.FailureAsText(v))
 			reasoning = reasoning[:0]
 			msgs = append(msgs, ChatMessage{
 				Role:       "tool",

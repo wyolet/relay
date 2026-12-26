@@ -48,6 +48,8 @@ func WithClientOptions(opts ...Option) ModeOption {
 }
 
 // ForMode builds a client for the model ref in one of three modes. The mode is WithMode, else WR_MODE, else proxy when WR_BASE_URL and WR_API_KEY are set, else direct; telemetry is never implied. Proxy sends every call through relay with ref as its model. Telemetry and direct resolve ref against the embedded catalog like For and call the provider; telemetry also reports each call (to WR_BASE_URL + "/otlp" with WR_API_KEY, or the OTEL_EXPORTER_OTLP_* settings, unless WithEmitter is given).
+//
+// In every mode the client replaces Request.Model with the model of ref. To change models between requests, use Relay.
 func ForMode(ref string, opts ...ModeOption) (*Client, error) {
 	var cfg modeConfig
 	for _, o := range opts {

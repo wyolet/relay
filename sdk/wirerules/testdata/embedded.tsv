@@ -75,8 +75,8 @@ anthropic	https://api.anthropic.com	anthropic	claude-sonnet-4-5	claude-sonnet-4-
 anthropic	https://api.anthropic.com	anthropic	claude-sonnet-4-5-20250929	claude-sonnet-4-5-20250929	anthropic	-	-	anthropic	-	-	anthropic
 anthropic	https://api.anthropic.com	anthropic	claude-sonnet-4-6	claude-sonnet-4-6	anthropic	-	-	anthropic	-	-	anthropic
 anthropic	https://api.anthropic.com	anthropic	claude-sonnet-4-6	claude-sonnet-4-6[1m]	anthropic	-	-	anthropic	-	-	anthropic
-anthropic	https://api.anthropic.com	anthropic	claude-sonnet-5	claude-sonnet-5	anthropic	-	-	anthropic	-	-	anthropic
-anthropic	https://api.anthropic.com	anthropic	claude-sonnet-5	claude-sonnet-5[1m]	anthropic	-	-	anthropic	-	-	anthropic
+anthropic	https://api.anthropic.com	anthropic	claude-sonnet-5	claude-sonnet-5	anthropic	-	-	anthropic.b960346b	-	-	anthropic.b960346b
+anthropic	https://api.anthropic.com	anthropic	claude-sonnet-5	claude-sonnet-5[1m]	anthropic	-	-	anthropic.b960346b	-	-	anthropic.b960346b
 anthropic	https://api.anthropic.com	anthropic	claude-sonnet-5-5	claude-sonnet-5-5	anthropic	-	system_in_place	anthropic.system_in_place	-	system_in_place	anthropic.system_in_place
 anthropic	https://api.anthropic.com	anthropic	claude-sonnet-5-5	claude-sonnet-5-5[1m]	anthropic	-	system_in_place	anthropic.system_in_place	-	system_in_place	anthropic.system_in_place
 google	https://generativelanguage.googleapis.com	google	gemini-2-5-flash-image	gemini-2.5-flash-image	gemini	system_as_user	-	gemini	system_as_user	-	gemini
@@ -753,10 +753,10 @@ openai	https://api.openai.com	openai	gpt-5-4-nano-2026-03-17	gpt-5.4-nano-2026-0
 openai	https://api.openai.com	openai	gpt-5-5	gpt-5.5	openai_responses	cache_24h	-	openai_responses.cache_24h	cache_24h	-	openai_responses.cache_24h
 openai	https://api.openai.com	openai	gpt-5-5-2026-04-23	gpt-5.5-2026-04-23	openai_responses	cache_24h	-	openai_responses.cache_24h	cache_24h	-	openai_responses.cache_24h
 openai	https://api.openai.com	openai	gpt-5-5-pro	gpt-5.5-pro	openai_responses	cache_24h	-	openai_responses.cache_24h	cache_24h	-	openai_responses.cache_24h
-openai	https://api.openai.com	openai	gpt-5-6	gpt-5.6	openai_responses	cache_options	-	openai_responses.cache_options	cache_options	-	openai_responses.cache_options
-openai	https://api.openai.com	openai	gpt-5-6-luna	gpt-5.6-luna	openai_responses	cache_options	-	openai_responses.cache_options	cache_options	-	openai_responses.cache_options
-openai	https://api.openai.com	openai	gpt-5-6-sol	gpt-5.6-sol	openai_responses	cache_options	-	openai_responses.cache_options	cache_options	-	openai_responses.cache_options
-openai	https://api.openai.com	openai	gpt-5-6-terra	gpt-5.6-terra	openai_responses	cache_options	-	openai_responses.cache_options	cache_options	-	openai_responses.cache_options
+openai	https://api.openai.com	openai	gpt-5-6	gpt-5.6	openai_responses	cache_options	-	openai_responses.cache_options.426db1a1	cache_options	-	openai_responses.cache_options.426db1a1
+openai	https://api.openai.com	openai	gpt-5-6-luna	gpt-5.6-luna	openai_responses	cache_options	-	openai_responses.cache_options.426db1a1	cache_options	-	openai_responses.cache_options.426db1a1
+openai	https://api.openai.com	openai	gpt-5-6-sol	gpt-5.6-sol	openai_responses	cache_options	-	openai_responses.cache_options.426db1a1	cache_options	-	openai_responses.cache_options.426db1a1
+openai	https://api.openai.com	openai	gpt-5-6-terra	gpt-5.6-terra	openai_responses	cache_options	-	openai_responses.cache_options.426db1a1	cache_options	-	openai_responses.cache_options.426db1a1
 openai	https://api.openai.com	openai	gpt-5-chat	gpt-5-chat	openai_responses	-	-	openai_responses	-	-	openai_responses
 openai	https://api.openai.com	openai	gpt-5-chat-latest	gpt-5-chat-latest	openai_responses	-	-	openai_responses	-	-	openai_responses
 openai	https://api.openai.com	openai	gpt-5-mini	gpt-5-mini	openai_responses	-	-	openai_responses	-	-	openai_responses

@@ -2,6 +2,8 @@ package clickhouse
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
@@ -142,6 +144,20 @@ func (s *Sink) setStored(ctx context.Context, sessions []usage.Session) error {
 		return fmt.Errorf("usage/clickhouse: session entries query: %w", err)
 	}
 	return nil
+}
+
+// RunningCalls returns the calls the newest matching event reports as running.
+func (s *Sink) RunningCalls(ctx context.Context, q usage.EventQuery) ([]usage.RunningCall, error) {
+	where, args := chQuery.RunningCalls(q)
+	var stored string
+	err := s.conn.QueryRow(ctx, "SELECT running_calls FROM "+chTable+where+" ORDER BY "+chQuery.EventOrder(usage.EventQuery{})+" LIMIT 1", args...).Scan(&stored)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("usage/clickhouse: running calls query: %w", err)
+	}
+	return usage.DecodeRunningCalls(stored)
 }
 
 // sessionStatsSQL reads the percentiles out of sorted arrays: the quantile functions pick another rank than usage.SessionFigures says.

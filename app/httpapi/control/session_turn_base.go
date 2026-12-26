@@ -13,6 +13,7 @@ import (
 	"github.com/wyolet/relay/app/payloadlog"
 	"github.com/wyolet/relay/app/usagelog"
 	"github.com/wyolet/relay/pkg/adapters"
+	"github.com/wyolet/relay/sdk/polyfill"
 	v1 "github.com/wyolet/relay/sdk/v1"
 )
 
@@ -74,7 +75,16 @@ func replyOf(specs *adapter.Registry, ev usagelog.Event, body []byte) capturedRe
 		return capturedReply{}
 	}
 	items, complete := v1.ExtractOutput(spec.Translator, body)
+	if ev.Extras[usagelog.ExtrasKeyWaitToolAdded] != "" {
+		items = slices.DeleteFunc(items, isWaitCall)
+	}
 	return capturedReply{items: items, complete: complete, decodable: true}
+}
+
+// isWaitCall reports whether item is a call of the wait tool, whoever declared it.
+func isWaitCall(item v1.Item) bool {
+	call, ok := item.(*v1.FunctionCall)
+	return ok && call.Name == polyfill.WaitTool
 }
 
 // withoutSystemPrompt drops the system and developer messages at the head of the list, and those a request asks to be moved there.

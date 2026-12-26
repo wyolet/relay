@@ -1,0 +1,1 @@
+{"candidates":[{"content":{"parts":[{"text":"The first three reasons are"}],"role":"model"},"finishReason":"MAX_TOKENS","index":0}],"usageMetadata":{"promptTokenCount":20,"candidatesTokenCount":16,"totalTokenCount":36},"modelVersion":"gemini-2.5-flash","responseId":"cut"}

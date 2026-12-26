@@ -42,8 +42,10 @@ type WireRules struct {
 	SystemAsUser bool
 	// UserTurnRequired ends a request made of system messages only with a user turn repeating the last one in the WrapSystemMarker form, for an upstream that answers such a request with nothing. The system messages keep their form; the added turn is dropped once the conversation has a turn of its own, so the prefix before it still matches.
 	UserTurnRequired bool
-	// SystemInPlace sends every system or developer message past the start of the conversation as the shape's own system message where it stands, for an upstream model that takes one in a shape whose definition has none: Anthropic Messages without it sends the message as a user turn in the WrapSystemMarker form. The form depends only on the upstream model, so it never changes for a message already sent; a position the upstream refuses is its error to return. Chat Completions keeps such a message in place without it. Contradicts SystemAsUser.
+	// SystemInPlace sends every system or developer message past the start of the conversation as the shape's own system message where it stands, for an upstream model that takes one in a shape whose definition has none: Anthropic Messages without it sends the message as a user turn in the WrapSystemMarker form. The form depends only on the upstream model, so it never changes for a message already sent; a position the upstream refuses is its error to return. The exception is AsyncToolsNative on Anthropic Messages, where a reply that only waited is left out: a system message then followed by a user message is a user turn. Chat Completions keeps such a message in place without it. Contradicts SystemAsUser.
 	SystemInPlace bool
+	// AsyncToolsNative writes tool calls and their outputs in the vendor's own form for calls that run in the background. A shape without one refuses it. Unlike the other rules it can follow from the request (TranslationConfig.AsyncTools) and not only from the upstream.
+	AsyncToolsNative bool
 	// CacheLifetime is the form CacheConfig.TTL is sent in, for an upstream model that does not take the one the shape's translator uses by itself. Empty keeps that one.
 	CacheLifetime CacheLifetimeForm
 	// InstructionsAsMessage sends Request.Instructions, with the text of the hoisted messages after them, as a developer message at the start of the input instead of in the shape's top-level field, for an upstream model that does not cache that field. Only a shape that has both forms takes it: OpenAI Responses.
@@ -63,6 +65,11 @@ const (
 // WireRulesSerializer is an optional companion to Translator for shapes whose request rendering depends on WireRules. A rule the shape cannot apply is an error, never ignored. SerializeRequestWithRules with zero rules equals SerializeRequest.
 type WireRulesSerializer interface {
 	SerializeRequestWithRules(req *Request, rules WireRules) ([]byte, error)
+}
+
+// WireRulesReader is an optional companion to WireRulesSerializer for a shape whose response can hold what only the rules put into the request, and the caller must not see. ReaderFor returns the Translator that reads the response to req as SerializeRequestWithRules wrote it under rules: the receiver itself when that reads it already. Like it, the result holds no per-stream state.
+type WireRulesReader interface {
+	ReaderFor(req *Request, rules WireRules) Translator
 }
 
 // RequestAwareStream is an optional companion to Translator for wire shapes whose outbound stream cannot be rendered from the canonical events alone — the shape of an item can depend on how the matching tool was DEFINED on the request. Callers holding the canonical request should prefer it; the seed becomes per-stream closure state, so the Translator value stays stateless.

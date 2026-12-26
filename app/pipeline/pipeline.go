@@ -89,6 +89,9 @@ type OrgObserver interface {
 	ObserveOrg(accountID, credentialID, orgID string)
 }
 
+// HopBody returns the body to send to hop: body itself unless the hop's host, its model or the shape the hop is called with needs another one, plus the top-level keys a host rename dropped. It must not modify body. Run calls it on the first attempt at each hop, so a failover sends each host its own form. An error means that this hop cannot be sent the request: Run passes the hop over.
+type HopBody func(hop *plan.RouteHop, shape adapters.Name, body []byte) ([]byte, []string, error)
+
 // Request is the pre-resolved input. Built by the handler/router.
 type Request struct {
 	// Body is the upstream wire body. Run sets it to nil once an upstream response is accepted: no retry can follow, and a long stream must not pin it.
@@ -109,10 +112,13 @@ type Request struct {
 	// Hops are the route's pools in failover order, each with the credentials that may serve and the counters each one's request must fit. No slot in any hop → ErrNoKeys. Body is built once, so every hop must accept it in the shape it is called with, after HopBody.
 	Hops []plan.RouteHop
 
-	// HopBody, when set, returns the body to send to hop: Body itself unless the hop's host or the shape the hop is called with rewrites it, plus the top-level keys a host rename dropped. It must not modify Body. Run calls it on the first attempt at each hop, so a failover sends each host its own form.
-	HopBody func(hop *plan.RouteHop, shape adapters.Name, body []byte) ([]byte, []string)
+	// HopBody, when set, writes each hop's body from Body.
+	HopBody HopBody
 	// BodyShape is the wire shape every hop is called with when HopAdapters is nil, handed to HopBody. It also picks each hop's upstream path (Host.Spec.PathFor).
 	BodyShape adapters.Name
+
+	// ReaderFor returns the translator that reads the response of hop, given the one of the shape hop was called in: a response can depend on the request and on the form hop was sent it in. Nil when Body is in the caller's own shape. Run sets it to nil together with Body.
+	ReaderFor func(hop *plan.RouteHop, tr v1.Translator) v1.Translator
 
 	ModelName string
 
@@ -142,6 +148,8 @@ type Result struct {
 	Headers http.Header
 	Body    io.ReadCloser
 	KeyHash string
+	// Hop is the hop that served.
+	Hop *plan.RouteHop
 	// BodyDropped are the keys Request.HopBody dropped from the body the serving hop was sent.
 	BodyDropped []string
 }
@@ -243,6 +251,7 @@ type UpstreamFailureError struct {
 	Body   []byte
 	// BodyTruncated is set when the upstream sent more than Body retains.
 	BodyTruncated bool
+	Hop           *plan.RouteHop // the hop whose upstream answered
 	Cause         error
 }
 
@@ -260,6 +269,16 @@ func (e *UpstreamFailureError) statusText() string {
 }
 
 func (e *UpstreamFailureError) Unwrap() error { return e.Cause }
+
+// UnwritableBodyRecord is what a stored record says of a request that could not be written for its upstream. The cause can quote values of the request, so it is for the caller and the log only.
+const UnwritableBodyRecord = "the request could not be written in the upstream's wire shape"
+
+// UnwritableBodyError ends a Run that called no upstream because HopBody failed for the hops it could have called.
+type UnwritableBodyError struct{ Cause error }
+
+func (e *UnwritableBodyError) Error() string { return e.Cause.Error() }
+
+func (e *UnwritableBodyError) Unwrap() error { return e.Cause }
 
 // bodyExcerpt trims b to a short summary for logs and error strings, leaving the retained body itself untouched so it can still be forwarded verbatim.
 func bodyExcerpt(b []byte, max int) string {
@@ -388,7 +407,11 @@ func (p *Pipeline) makeResult(req *Request, st *runState, resp *http.Response, c
 		if tp, ok := st.adapter.(TranslatorProvider); ok && req.HopAdapters != nil {
 			req.Lifecycle.Translator = tp.Translator()
 		}
+		if req.ReaderFor != nil {
+			req.Lifecycle.Translator = req.ReaderFor(st.cur.hop, req.Lifecycle.Translator)
+		}
 	}
+	req.ReaderFor = nil
 
 	// The first-byte reader stamps the upstream TTFT + response-end marks as
 	// the caller drains the tee. What the tee feeds differs by mode:
@@ -452,6 +475,7 @@ func (p *Pipeline) makeResult(req *Request, st *runState, resp *http.Response, c
 		Headers:     resp.Header,
 		Body:        body,
 		KeyHash:     st.cur.slot.Credential.KeyHash,
+		Hop:         st.cur.hop,
 		BodyDropped: st.bodyDropped,
 	}
 }
@@ -551,6 +575,9 @@ func (p *Pipeline) fireFailure(req *Request, h *host.Host, runErr error) {
 		// An error answer has no usage or finish reason; without a summary the usage hook would decode one from it.
 		req.Lifecycle.SetResponseSummary(v1.Summary{})
 	}
+	if _, ok := errors.AsType[*UnwritableBodyError](runErr); ok {
+		ev.ErrorMessage = UnwritableBodyRecord
+	}
 	if a, ok := AnswerOf(runErr); ok && a.Kind != "" {
 		// A refusal's row records what the caller was answered, not the internal error (which names counter keys).
 		ev.Status, ev.Refusal, ev.ErrorMessage = a.Status, string(a.Kind), a.Message
@@ -625,7 +652,10 @@ func classifyFailure(err error) (kind string, status int) {
 	var unfilled *PathPlaceholderError
 	var refused *limits.Refused
 	var limited *UpstreamLimitedError
+	var unwritable *UnwritableBodyError
 	switch {
+	case errors.As(err, &unwritable):
+		return "marshal_request", 0
 	case errors.As(err, &unreachable):
 		return plan.CodeUpstreamUnreachable, 0
 	case errors.As(err, &unfilled):

@@ -328,6 +328,42 @@ func TestSessionTurns_HostedCallSentBack(t *testing.T) {
 	}
 }
 
+// The caller never gets the calls of a wait tool that relay declared, so its session does not show them, also when the stored request was cut. A tool the caller named wait itself stays.
+func TestSessionTurns_AddedWaitToolIsNotInTheReply(t *testing.T) {
+	for _, tc := range []struct {
+		added     string
+		truncated bool
+		want      string
+	}{{"true", false, "shell"}, {"true", true, "shell"}, {"", false, "shell wait"}} {
+		reader := &fakeUsageReader{events: []usagelog.Event{turnEvent("t1", 0, func(ev *usagelog.Event) {
+			ev.RequestShape, ev.Extras = "canonical", map[string]string{"response_shape": "anthropic"}
+			if tc.added != "" {
+				ev.Extras["wait_tool_added"] = tc.added
+			}
+		})}}
+		record := payload.Record{
+			RequestID:    "t1",
+			RequestBody:  []byte(`{"model":"m","input":"go"}`),
+			ResponseBody: []byte(`{"id":"m1","type":"message","role":"assistant","content":[{"type":"tool_use","id":"c1","name":"shell","input":{}},{"type":"tool_use","id":"c2","name":"wait","input":{}}],"stop_reason":"tool_use"}`),
+		}
+		if tc.truncated {
+			record.RequestBody, record.RequestTruncated = record.RequestBody[:10], true
+		}
+		got := readSessionTurns(t, turnsAPI(t, Deps{Authz: testRBAC(), UsageReader: reader, PayloadReader: storedBatch(record)}, scopeActors), "root", "")
+		var names []string
+		for _, raw := range got.turns[0].Reply {
+			var call struct{ Name string }
+			if err := json.Unmarshal(raw, &call); err != nil {
+				t.Fatal(err)
+			}
+			names = append(names, call.Name)
+		}
+		if calls := strings.Join(names, " "); calls != tc.want {
+			t.Errorf("added %q, request cut %t: the reply calls %q, want %q", tc.added, tc.truncated, calls, tc.want)
+		}
+	}
+}
+
 // Digits beyond a float's precision still tell two messages apart.
 func TestSessionTurns_LargeNumbersDiffer(t *testing.T) {
 	reader := &fakeUsageReader{events: []usagelog.Event{turnEvent("t1", 0, nil), turnEvent("t2", time.Millisecond, nil)}}

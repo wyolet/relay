@@ -27,6 +27,9 @@ type anthropicToCanonicalStream struct {
 	nextIndex        int
 	lifecycleEmitted bool
 	currentBlock     *anthropicStreamBlock
+	// dropWait leaves the calls of waitTool out.
+	dropWait bool
+	calls    callsSeen
 	// accumulated usage from message_start + message_delta
 	inputTokens         int
 	outputTokens        int
@@ -158,7 +161,7 @@ func (s *anthropicToCanonicalStream) handleMessageStop() ([]byte, error) {
 	gen := v1.GenerationCompletedEvent{
 		ID:                s.responseID,
 		Status:            status,
-		FinishReason:      finish,
+		FinishReason:      s.calls.finishReason(finish),
 		Usage:             anthropicTokens(s.inputTokens, s.outputTokens, s.cachedTokens, s.cacheCreationTokens, s.cacheCreation1h),
 		IncompleteDetails: incomplete,
 		ServiceTier:       s.serviceTier,

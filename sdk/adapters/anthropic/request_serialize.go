@@ -14,7 +14,7 @@ func (t AnthropicTranslator) SerializeRequest(req *v1.Request) ([]byte, error) {
 	return t.SerializeRequestWithRules(req, v1.WireRules{})
 }
 
-// SerializeRequestWithRules is SerializeRequest for an upstream model that reads Messages under rules. Only rules.SystemInPlace changes the body; rules.SystemAsUser is the form without it, and the reasoning, user-turn, cache-lifetime and instructions rules are errors, since Messages carries thinking back in its own blocks and has one form of cache lifetime and of system prompt.
+// SerializeRequestWithRules is SerializeRequest for an upstream model that reads Messages under rules. Only rules.SystemInPlace and rules.AsyncToolsNative change the body; rules.SystemAsUser is the form without the first, and the other rules are errors: Messages carries thinking back in its own blocks and has one form of cache lifetime and of system prompt. The response to a body with rules.AsyncToolsNative is read through ReaderFor.
 func (AnthropicTranslator) SerializeRequestWithRules(req *v1.Request, rules v1.WireRules) ([]byte, error) {
 	if rules.ReasoningField != "" || rules.EmptyReasoning || rules.UserTurnRequired || rules.CacheLifetime != "" || rules.InstructionsAsMessage {
 		return nil, fmt.Errorf("anthropic serialize_request: wire rules %+v do not apply to Messages", rules)
@@ -26,6 +26,9 @@ func (AnthropicTranslator) SerializeRequestWithRules(req *v1.Request, rules v1.W
 		return nil, fmt.Errorf("anthropic serialize_request: model is required")
 	}
 	model := req.Model[0]
+	if rules.AsyncToolsNative {
+		req = asyncToolResults(req)
+	}
 
 	out := &anthropicCanonReq{
 		Model: model,
@@ -42,6 +45,7 @@ func (AnthropicTranslator) SerializeRequestWithRules(req *v1.Request, rules v1.W
 	}
 	// canonical: Metadata dropped — Anthropic metadata accepts only user_id,
 	// which User already fills; arbitrary keys 400.
+	// canonical: RequestConfig dropped — it tells the translating side what to do, not the model.
 	// canonical: Extensions dropped — no Anthropic-owned extension keys exist;
 	// rule 7 has an adapter ignore keys it does not own.
 	// canonical: SessionConfig dropped — it names the session in relay's records and never reaches a provider.
@@ -57,6 +61,9 @@ func (AnthropicTranslator) SerializeRequestWithRules(req *v1.Request, rules v1.W
 	// Tools are task-level (req.Tools), shared across models — not per-model.
 	if tc := req.Tools; tc != nil {
 		allowed := allowedToolNames(tc.Choice)
+		if addsWaitTool(req, rules) {
+			out.Tools = append(out.Tools, waitTool)
+		}
 		for _, tool := range tc.Definitions {
 			ft, ok := tool.(*v1.FunctionTool)
 			if !ok {
@@ -87,6 +94,12 @@ func (AnthropicTranslator) SerializeRequestWithRules(req *v1.Request, rules v1.W
 			// Anthropic disables parallel calls only via tool_choice, so a
 			// parallel=false with no explicit choice rides an "auto" choice.
 			callerToolChoice = &v1.ToolChoice{Mode: "auto"}
+		}
+	}
+
+	if rules.AsyncToolsNative {
+		if err := checkAsyncToolsDefined(req.Input, out.Tools); err != nil {
+			return nil, fmt.Errorf("anthropic serialize_request: %w", err)
 		}
 	}
 
@@ -191,7 +204,7 @@ func (AnthropicTranslator) SerializeRequestWithRules(req *v1.Request, rules v1.W
 	// merges, in order: Instructions, leading system/developer items, then
 	// hoist-flagged items; non-hoisted positional system items ride in msgs.
 	input, hoistedSys := v1.SplitHoistedSystem(req.Input)
-	msgs, sysFromItems, err := canonicalItemsToAnthropic(input, cacheTTL, rules.SystemInPlace)
+	msgs, sysFromItems, err := canonicalItemsToAnthropic(input, cacheTTL, rules)
 	if err != nil {
 		return nil, fmt.Errorf("anthropic serialize_request: %w", err)
 	}

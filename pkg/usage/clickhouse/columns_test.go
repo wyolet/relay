@@ -39,6 +39,7 @@ func sampleEvents() []usage.Event {
 			CredentialKind: "key", CredentialID: "key-1", RelayKey: "indexer-prod",
 			PoolID: "pool-1", AccountID: "acct-1", LaneAccountID: "lane-1", ViaAccountID: "via-1",
 			SessionID: "sess-1", ResponseID: "resp-2", LastMessageID: "resp-1", Seq: &zero, RequestShape: "canonical",
+			RunningCalls: []usage.RunningCall{{CallID: "c1", Status: "in_progress", RunningSeconds: new(600)}},
 		},
 		{},
 		{

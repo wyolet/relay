@@ -60,14 +60,14 @@ func firstDifference(want, got []byte) string {
 }
 
 // pretty renders JSON indented, with HTML-safe escapes undone so markers like
-// <system> read as written, and volatile values (timestamps and ids minted
-// from the clock) replaced by "<now>".
+// <system> read as written, volatile values (timestamps and ids minted
+// from the clock) replaced by "<now>", and random call ids numbered.
 func pretty(raw []byte) ([]byte, error) {
 	var b bytes.Buffer
 	if err := json.Indent(&b, unescapeHTML(raw), "", "  "); err != nil {
 		return nil, fmt.Errorf("indent %s: %w", raw, err)
 	}
-	out := scrubClock(b.Bytes())
+	out := numberMadeUpCallIDs(scrubClock(b.Bytes()))
 	return append(out, '\n'), nil
 }
 
@@ -100,6 +100,22 @@ func unescapeHTML(raw []byte) []byte {
 		i++
 	}
 	return out
+}
+
+var madeUpCallID = regexp.MustCompile(`(__relay_call_)([A-Z2-7]{8})\b`)
+
+// numberMadeUpCallIDs replaces the random suffix of each call id relay made up
+// with its number in order of first appearance, so equal ids stay equal.
+func numberMadeUpCallIDs(b []byte) []byte {
+	numbers := map[string]int{}
+	return madeUpCallID.ReplaceAllFunc(b, func(id []byte) []byte {
+		m := madeUpCallID.FindSubmatch(id)
+		suffix := string(m[2])
+		if numbers[suffix] == 0 {
+			numbers[suffix] = len(numbers) + 1
+		}
+		return fmt.Appendf(nil, "%s<random %d>", m[1], numbers[suffix])
+	})
 }
 
 var digitRun = regexp.MustCompile(`\d{10,19}`)

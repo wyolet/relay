@@ -47,6 +47,7 @@ func TestSerializeRequest_CanonicalFieldFidelity(t *testing.T) {
 			"Tools.Choice.Allowed":                  "moot: the fixture's choice forces one tool",
 			"CacheConfig.Key":                       "deterministic breakpoints need no routing key",
 			"Metadata":                              "metadata accepts user_id only",
+			"RequestConfig.Translation.AsyncTools":  "an instruction to the translating side",
 			"SessionConfig.ID":                      "relay's own record of the session",
 			"SessionConfig.ParentID":                "relay's own record of the session",
 			"SessionConfig.LastMessageID":           "relay's own record of the session",

@@ -17,6 +17,7 @@ import (
 	"github.com/wyolet/relay/app/keypool"
 	"github.com/wyolet/relay/app/limits/lua"
 	"github.com/wyolet/relay/app/plan"
+	"github.com/wyolet/relay/pkg/adapters"
 	appratelimit "github.com/wyolet/relay/pkg/catalogkind/ratelimit"
 	"github.com/wyolet/relay/pkg/kv"
 	"github.com/wyolet/relay/pkg/lifecycle"
@@ -205,6 +206,36 @@ func TestRunUnreachableHostCancelsInboundAndHeldKeyReservations(t *testing.T) {
 	}
 	if rec, found := h.selector.ReadCircuit(context.Background(), h.key.KeyHash); found {
 		t.Fatalf("circuit record after host-unreachable failure = %+v, want no key RecordFailure", rec)
+	}
+}
+
+func TestRunUnwritableBodyCancelsInboundAndHeldKeyReservations(t *testing.T) {
+	t.Parallel()
+
+	h := newReservationHarness()
+	unwritable := errors.New("unwritable")
+	_, err := h.pipeline.Run(context.Background(), &Request{
+		Adapter: reservationTestAdapter{call: func(context.Context) (*http.Response, error) {
+			t.Error("the hop was called")
+			return ok200(), nil
+		}},
+		Hops: h.hops,
+		HopBody: func(*plan.RouteHop, adapters.Name, []byte) ([]byte, []string, error) {
+			return nil, nil, unwritable
+		},
+	})
+	if !errors.Is(err, unwritable) {
+		t.Fatalf("Run error = %v, want %v", err, unwritable)
+	}
+
+	commits := h.store.snapshotCommits()
+	if len(commits) != 2 {
+		t.Fatalf("commit count = %d, want 2 (inbound + held key rollback)", len(commits))
+	}
+	for _, commit := range commits {
+		if !commit.cancelled {
+			t.Fatalf("commit %q used Cancelled=false, want Cancelled=true rollback", commit.guardKey)
+		}
 	}
 }
 

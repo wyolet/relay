@@ -133,6 +133,10 @@ func (r *queryRecorder) Facet(context.Context, FacetQuery) ([]FacetValue, error)
 
 func (r *queryRecorder) Sessions(context.Context, SessionQuery) ([]Session, error) { return nil, nil }
 
+func (r *queryRecorder) RunningCalls(context.Context, EventQuery) ([]RunningCall, error) {
+	return nil, nil
+}
+
 func (r *queryRecorder) SessionStats(context.Context, EventQuery) (SessionStats, error) {
 	return SessionStats{}, nil
 }

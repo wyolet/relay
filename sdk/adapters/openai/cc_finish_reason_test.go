@@ -61,6 +61,41 @@ func TestCCFinishReason(t *testing.T) {
 	}
 }
 
+// OpenAI ends a call of a function tool_choice forces with stop. The response, the stream and both summaries read it as a call.
+func TestCCToolCallLiftsOnlyStop(t *testing.T) {
+	const call = `"tool_calls":[{"index":0,"id":"call_1","type":"function","function":{"name":"f","arguments":"{}"}}]`
+	for _, tc := range []struct {
+		name, more, reason string
+		want               v1.FinishReason
+	}{
+		{"stop", "", "stop", v1.FinishReasonToolCalls},
+		{"cut off", "", "length", v1.FinishReasonLength},
+		{"refused", `,"refusal":"no"`, "stop", v1.FinishReasonRefusal},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body := []byte(ccResponse(`{"index":0,"message":{"role":"assistant",`+call+tc.more+`},"finish_reason":"`+tc.reason+`"}`, ""))
+			stream := []byte(ccChunk(`{`+call+tc.more+`}`) + "\n\n" + ccChunk(`{"tool_calls":[{"index":0,"function":{"arguments":""}}]}`) + "\n\n" +
+				`data: {"id":"c1","choices":[{"index":0,"delta":{},"finish_reason":"` + tc.reason + `"}]}` + "\n\ndata: [DONE]\n\n")
+			resp, err := CCTranslator{}.ParseResponse(body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if resp.FinishReason != tc.want {
+				t.Errorf("response: %s, want %s", resp.FinishReason, tc.want)
+			}
+			slow, err := ccUnmarshalSummary(body)
+			if err != nil || slow.FinishReason != tc.want {
+				t.Errorf("unmarshaled summary: %s (%v), want %s", slow.FinishReason, err, tc.want)
+			}
+			for name, b := range map[string][]byte{"buffered": body, "streamed": stream} {
+				if sum, err := v1.ExtractSummary(CCTranslator{}, b); err != nil || sum.FinishReason != tc.want {
+					t.Errorf("%s summary: %s (%v), want %s", name, sum.FinishReason, err, tc.want)
+				}
+			}
+		})
+	}
+}
+
 // A refusal lifts a stop and nothing else, buffered or streamed.
 func TestCCRefusalLiftsOnlyStop(t *testing.T) {
 	for reason, want := range map[string]v1.FinishReason{"stop": v1.FinishReasonRefusal, "length": v1.FinishReasonLength, "tool_calls": v1.FinishReasonToolCalls} {

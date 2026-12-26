@@ -2,7 +2,7 @@
 //
 // A polyfill can be offered as a choice: a request may then ask for one of its versions by name, see Choose.
 //
-// A lookup only names a version. Applying it is out of scope, and a lookup needs neither a serializer nor a parsed request.
+// A lookup only names a version and needs neither a serializer nor a parsed request. A version that is the same for every vendor is applied here, canonical in and canonical out (WriteAsyncTools); any other form belongs to the vendor's adapter.
 package polyfill
 
 import (
@@ -125,7 +125,7 @@ func ambiguous(a, b modelref.Ref) bool {
 //
 // An entry matches by the catalog's names (provider, model, host) or by the upstream model name in slug form, which has no provider: then the provider of an entry naming a model is ignored and an entry naming only a provider does not match. At equal rank the catalog's names win over the upstream name, the host's own name over the one its address stands for (ListedHost), and an earlier provider over a later one.
 func (p *Polyfill) Version(shape Shape, t Target) Version {
-	if !slices.Contains(p.shapes, shape) {
+	if len(p.entries) == 0 || !slices.Contains(p.shapes, shape) {
 		return p.def
 	}
 	var modelBuf, upstreamBuf [slug.MaxLen]byte

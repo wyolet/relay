@@ -99,3 +99,40 @@ func TestOpenAIResponses_SystemPromptKeepsThePrefix(t *testing.T) {
 			&v1.Message{Role: v1.RoleUser, Content: []v1.Part{&v1.TextPart{Text: "go on"}}})
 	}
 }
+
+// The placeholder is replaced before the system prompt becomes the first message, in the instructions and in a hoisted message.
+func TestOpenAIResponses_AsyncToolsPlaceholderInThePromptAsMessage(t *testing.T) {
+	const start = "How tool calls work here: a call that ends quickly returns its "
+	for asked, paragraph := range map[v1.AsyncTools]string{
+		v1.AsyncToolsNative:   start + "result directly.",
+		v1.AsyncToolsFallback: start + "output directly.",
+	} {
+		t.Run(string(asked), func(t *testing.T) {
+			sent := &bodyCapture{}
+			req := systemPromptRequest("gpt-6.2-sol")
+			req.RequestConfig = &v1.RequestConfig{Translation: &v1.TranslationConfig{AsyncTools: asked}}
+			req.Instructions = "I: " + v1.AsyncToolsPlaceholder
+			req.Input[2].(*v1.Message).Content = []v1.Part{&v1.TextPart{Text: "H: " + v1.AsyncToolsPlaceholder}}
+
+			body := generateOn(t, OpenAIResponses("https://api.openai.com", "sk", withPromptAsMessage, WithHTTPClient(&http.Client{Transport: sent})), sent, req)
+
+			var wire struct {
+				Instructions string
+				Input        []struct {
+					Role    string
+					Content []struct{ Text string }
+				}
+			}
+			if err := json.Unmarshal([]byte(body), &wire); err != nil {
+				t.Fatal(err)
+			}
+			if wire.Instructions != "" || len(wire.Input) == 0 || wire.Input[0].Role != "developer" || len(wire.Input[0].Content) != 1 {
+				t.Fatalf("sent %s, want the system prompt as the first developer message", body)
+			}
+			text := wire.Input[0].Content[0].Text
+			if !strings.HasPrefix(text, "I: "+paragraph) || !strings.Contains(text, "\nH: "+paragraph) || strings.Contains(text, "{{relay.") {
+				t.Errorf("first message %q, want %q in both places of the placeholder", text, paragraph)
+			}
+		})
+	}
+}

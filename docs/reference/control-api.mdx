@@ -803,7 +803,7 @@ curl -H "Authorization: Bearer $RELAY_ADMIN_TOKEN" \
   http://localhost:8081/api/sessions/01a1f3c2-7b1e-7d44-8a90-52c6b1f0e911/01a2b073-3cd3-7aaa-b43f-7bed65f0006b
 ```
 
-The answer is the row above over everything still kept, whatever the time, and a page of `turns`. A turn is one request and its reply. Turns are in the order the requests started; `seq` does not change it. Failed and refused requests are turns, requests that only count tokens are not. `limit` (default 20, max 100) and `cursor` page through them, the oldest first. Percent-encode both ids: the `/` in the id of a Claude Code subagent is `%2F`.
+The answer is the row above over everything still kept, whatever the time, the `running_calls`, and a page of `turns`. A turn is one request and its reply. Turns are in the order the requests started; `seq` does not change it. Failed and refused requests are turns, requests that only count tokens are not. `limit` (default 20, max 100) and `cursor` page through them, the oldest first. Percent-encode both ids: the `/` in the id of a Claude Code subagent is `%2F`.
 
 ```json
 {
@@ -811,6 +811,9 @@ The answer is the row above over everything still kept, whatever the time, and a
   "id": "01a2b073-3cd3-7aaa-b43f-7bed65f0006b",
   "requests": 14,
   "...": "...",
+  "running_calls": [
+    {"call_id": "c1", "status": "in_progress", "running_seconds": 600, "silent_seconds": 240}
+  ],
   "turns": [
     {
       "request_id": "01MARZKZ39NPRGMMJDDHZEP468",
@@ -830,7 +833,13 @@ The answer is the row above over everything still kept, whatever the time, and a
 }
 ```
 
-`messages` holds what is new in the turn, in the wire shape `shape` names, as the client sent it. It is compared with the turn `base_request_id` names: the one that got the response `last_message_id` names, else, of the 20 turns before it, the one with the longest common beginning. Without a base, the turn returns every message it was sent with. The system prompt, the tools and the reply the client sent back are left out. `reply` is the answer as canonical items; a call of a tool the provider runs itself, and its result, are not in it. `GET /api/logs/{request_id}` returns both bodies whole.
+`running_calls` holds the tool calls that were running in the session's newest canonical request, by start time, among those the caller may read: the calls whose latest `function_call_output` has the status `in_progress`. It is stored with request capture off too.
+
+- An entry has the call's id, its status and the times the client reported with it: `running_seconds` and `silent_seconds`, each absent when the client did not send it. They are as old as that request. The call's name, arguments and output are not stored for it.
+- The list is empty when that request reported no running call. A request in another wire shape cannot report one and leaves the list as it is, and so does a request Relay could not read.
+- At most 100 calls are kept, the latest ones in the order they were made. A call whose id is longer than 1,024 bytes is left out.
+
+`messages` holds what is new in the turn, in the wire shape `shape` names, as the client sent it. It is compared with the turn `base_request_id` names: the one that got the response `last_message_id` names, else, of the 20 turns before it, the one with the longest common beginning. Without a base, the turn returns every message it was sent with. The system prompt, the tools and the reply the client sent back are left out. `reply` is the answer as canonical items; a call of a tool the provider runs itself, and its result, are not in it, nor is a call of the `wait` tool Relay [declared to Claude](/reference/inference-api#native-async-tool-calls) for the caller. `GET /api/logs/{request_id}` returns both bodies whole.
 
 `content` says whether the messages could be read:
 

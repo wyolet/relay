@@ -66,13 +66,47 @@ for {
 
 A non-`2xx` answer is returned as `*client.APIError`, with `StatusCode`, `Code`, `Message` and the raw body. Missing or invalid configuration does not fail construction: it is returned by the first `Generate` or `GenerateStream`.
 
+### Warnings
+
+`resp.Warnings()` lists what was changed in a request that was sent all the same. A stream has the same method, complete before the first `Recv`, and an `*client.APIError` has the field `Warnings`:
+
+```go
+for _, w := range resp.Warnings() {
+	log.Printf("%s: %s (%s)", w.Name, w.Value, w.Reason) // async_tools: fallback (unsupported_by_shape)
+}
+```
+
+Through Relay, over HTTP or WebSocket, these are its [`X-WR-Warnings`](/reference/headers). A client that calls a provider directly reports the fallback for [native async tool calls](/reference/inference-api#native-async-tool-calls) itself, in the same words.
+
+### Async tool calls
+
+A harness can report that a tool call still runs, so the model goes on without its result. The outputs of a call are `v1.FunctionCallOutput` items with a `Status`, and `v1.FinishReasonWaiting` says that the model has ended its turn while a call runs. [Async tool calls](/reference/inference-api#async-tool-calls) has the rules, and the [SDK's README](https://github.com/wyolet/relay/blob/main/sdk/README.md#async-tool-calls) a whole harness.
+
+```go
+history = append(history, &v1.FunctionCallOutput{CallID: "c1", Status: v1.StatusInProgress})
+// ... requests later
+history = append(history, &v1.FunctionCallOutput{CallID: "c1", Status: v1.StatusCompleted, Output: "228 passed"})
+```
+
+- `v1.RunningCalls(history)` returns the calls that run, for example to compare them with your processes after a restart.
+- `req.Validate()` returns what Relay would refuse. A broken history is a `v1.HistoryFinding`.
+- `v1.AsyncToolsPlaceholder` in the system prompt is replaced by a paragraph that explains slow calls to the model.
+
+The default form is recommended. `client.WithAsyncTools` sets [another one](/reference/inference-api#choosing-the-form) for every request of a client. A value on a request wins over it, `v1.AsyncToolsAuto` included, and the request you pass is not changed:
+
+```go
+c := client.Relay("https://relay.example.com", key, client.WithAsyncTools(v1.AsyncToolsFallback))
+```
+
+A client that calls a provider directly takes the same option and sends the model the same messages, system prompt and tools as Relay does. It needs SDK v0.9.0; through Relay, also Relay v0.33.0.
+
 ### Relay client environment
 
 Empty arguments to `client.Relay` fall back to the environment:
 
 | Variable | Meaning |
 | --- | --- |
-| `WR_BASE_URL` | Relay's inference URL, used when `baseURL` is empty |
+| `WR_BASE_URL` | Relay's inference URL without `/v1`, used when `baseURL` is empty |
 | `WR_API_KEY` | Relay key, used when `relayKey` is empty |
 | `WR_USAGE` | Default `X-WR-Usage` header. `full` adds the `relay_usage` block (request id, tokens, attempts, timing) to every response. |
 | `WR_HEADERS` | Extra headers on every request, as `name1=value1,name2=value2`. Options passed to `client.Relay` override them. |

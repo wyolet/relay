@@ -39,11 +39,8 @@ func (CCTranslator) ParseResponse(body []byte) (*v1.Response, error) {
 
 	ch := &cc.Choices[0]
 	resp.Status, resp.FinishReason, resp.IncompleteDetails = ccFinishReasonToCanonical(ch.FinishReason)
-	// OpenAI pairs a refusal with finish_reason "stop"; the refusal field is the
-	// only signal, so it must lift the canonical finish_reason (rule 9).
-	if ch.Message.Refusal != nil && *ch.Message.Refusal != "" && resp.FinishReason == v1.FinishReasonStop {
-		resp.FinishReason = v1.FinishReasonRefusal
-	}
+	refused := ch.Message.Refusal != nil && *ch.Message.Refusal != ""
+	resp.FinishReason = ccLiftStop(resp.FinishReason, refused, len(ch.Message.ToolCalls) > 0)
 	resp.Output = ccChoiceToCanonicalOutput(cc.ID, ch)
 	ext := map[string]json.RawMessage{}
 	if ch.Logprobs != nil {
@@ -103,7 +100,7 @@ func (CCTranslator) SerializeResponse(resp *v1.Response, _ *v1.Request) ([]byte,
 	var finishReason string
 
 	switch resp.FinishReason {
-	case v1.FinishReasonStop:
+	case v1.FinishReasonStop, v1.FinishReasonWaiting:
 		finishReason = "stop"
 	case v1.FinishReasonLength:
 		finishReason = "length"
@@ -229,6 +226,19 @@ func ccFinishReasonToCanonical(reason string) (v1.Status, v1.FinishReason, *v1.I
 	default:
 		return v1.StatusIncomplete, v1.FinishReasonOther, &v1.IncompleteDetails{Reason: ccUnknownFinishPrefix + reason}
 	}
+}
+
+// ccLiftStop names what a "stop" leaves to the message: OpenAI ends a refusal with it, and also a call of the function tool_choice forces.
+func ccLiftStop(reason v1.FinishReason, refused, calls bool) v1.FinishReason {
+	switch {
+	case reason != v1.FinishReasonStop:
+		return reason
+	case refused:
+		return v1.FinishReasonRefusal
+	case calls:
+		return v1.FinishReasonToolCalls
+	}
+	return reason
 }
 
 // ccFinishReasonForOther writes a CC upstream's own unknown finish_reason back

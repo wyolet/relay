@@ -44,6 +44,11 @@ func newParseError(status int, errType, code, msg string) *parseError {
 	return &parseError{status: status, body: b}
 }
 
+// InvalidRequestError returns a body in the form OpenAI's API sends with the 400 for a request it refuses.
+func InvalidRequestError(code, msg string) []byte {
+	return newParseError(http.StatusBadRequest, "invalid_request_error", code, msg).body
+}
+
 // ParseError returns the HTTP status and JSON envelope body if err is a *parseError,
 // otherwise reports ok=false.
 func ParseError(err error) (status int, body []byte, ok bool) {

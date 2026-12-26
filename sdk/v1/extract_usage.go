@@ -47,6 +47,11 @@ type Summary struct {
 	ResponseID string
 }
 
+// SummaryOf returns the Summary of a parsed response.
+func SummaryOf(resp *Response) Summary {
+	return Summary{Tokens: resp.Usage, FinishReason: resp.FinishReason, ServiceTier: resp.ServiceTier, ResponseID: resp.ID}
+}
+
 func (s Summary) isEmpty() bool {
 	return len(s.Tokens) == 0 && s.FinishReason == "" && s.ServiceTier == "" && s.ResponseID == ""
 }
@@ -100,7 +105,7 @@ func ExtractSummary(tr Translator, body []byte) (Summary, error) {
 		if err != nil || resp == nil {
 			return Summary{}, nil
 		}
-		return Summary{Tokens: resp.Usage, FinishReason: resp.FinishReason, ServiceTier: resp.ServiceTier, ResponseID: resp.ID}, nil
+		return SummaryOf(resp), nil
 	}
 
 	return extractSummaryFromSSE(tr, body), nil

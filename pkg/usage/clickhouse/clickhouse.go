@@ -108,7 +108,8 @@ var createTableSQL = `CREATE TABLE IF NOT EXISTS usage_events (
     response_id              String,
     last_message_id          String,
     seq                      Int64 DEFAULT -1,
-    request_shape            LowCardinality(String)
+    request_shape            LowCardinality(String),
+    running_calls            String                      CODEC(ZSTD)
 ) ENGINE = MergeTree
 PARTITION BY toYYYYMMDD(ts)
 ORDER BY (ts, model_id, policy_id)`
@@ -131,7 +132,7 @@ var insertColumns = []string{
 	"relay_key",
 	"pool_id", "account_id",
 	"refusal", "lane_account_id", "via_account_id",
-	"session_id", "response_id", "last_message_id", "seq", "request_shape",
+	"session_id", "response_id", "last_message_id", "seq", "request_shape", "running_calls",
 }
 
 var insertSQL = "INSERT INTO " + chTable + " (" + strings.Join(insertColumns, ", ") + ")"
@@ -170,6 +171,7 @@ var alterTableSQL = []string{
 	// Sentinel -1 = not sent, as for cost_nanos: a sent 0 stays 0.
 	`ALTER TABLE usage_events ADD COLUMN IF NOT EXISTS seq Int64 DEFAULT -1`,
 	`ALTER TABLE usage_events ADD COLUMN IF NOT EXISTS request_shape LowCardinality(String)`,
+	`ALTER TABLE usage_events ADD COLUMN IF NOT EXISTS running_calls String CODEC(ZSTD)`,
 	// Scoped reads (one project's events, one team's, one key's) filter on
 	// columns the ORDER BY does not lead with, so without a skip index every
 	// partition in the window is read.
@@ -483,6 +485,7 @@ func insertValues(ev usage.Event) []any {
 		ev.LastMessageID,
 		seq,
 		ev.RequestShape,
+		usage.EncodeRunningCalls(ev.RunningCalls),
 	}
 }
 

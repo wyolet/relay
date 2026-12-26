@@ -14,6 +14,7 @@ func TestListedHost(t *testing.T) {
 		{"", "http://api.deepseek.com:443/beta", "deepseek"},
 		{"", "https://user:pw@api.deepseek.com", "deepseek"},
 		{"", "api.deepseek.com", "deepseek"},
+		{"", "https://api.openai.com/v1", "openai"},
 		{"my-openai", "https://api.openai.com/v1", "openai"},
 		{"", "https://eu.api.openai.com", "openai"},
 		{"", "https://api.deepseek.com.example", ""},

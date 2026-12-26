@@ -35,6 +35,7 @@ import (
 	"github.com/wyolet/relay/pkg/metrics"
 	"github.com/wyolet/relay/pkg/reqid"
 	"github.com/wyolet/relay/pkg/sse"
+	"github.com/wyolet/relay/pkg/usage"
 	v1 "github.com/wyolet/relay/sdk/v1"
 )
 
@@ -168,6 +169,9 @@ func Dispatch(d Deps, w http.ResponseWriter, r *http.Request, in DispatchInput) 
 		writeAPIError(w, http.StatusBadRequest, "invalid_request_error", "translate_request", err.Error())
 		return
 	}
+	if in.Inbound == adapters.Canonical && lc.Session != nil {
+		lc.RunningCalls = func() []usage.RunningCall { return runningCallsIn(d.Specs, in.Body) }
+	}
 
 	// Fold the X-WR-Upstream-Host header into the model ref as a host pin,
 	// unless the ref already pins one with "@host" (explicit pin wins).
@@ -180,7 +184,6 @@ func Dispatch(d Deps, w http.ResponseWriter, r *http.Request, in DispatchInput) 
 	if !ok {
 		return
 	}
-	first := &route.Hops[0]
 	lc.PayloadLog = principal.CapturesPayload()
 	if lc.PayloadLog {
 		lc.RequestBody = in.Body
@@ -193,6 +196,14 @@ func Dispatch(d Deps, w http.ResponseWriter, r *http.Request, in DispatchInput) 
 			"no adapter spec registered for "+string(in.Inbound))
 		return
 	}
+
+	candidates := asyncToolsHops(d.Specs, inboundSpec, in.Body, route.Hops)
+	if len(candidates) == 0 {
+		applyRouteIdentity(lc, route, nil, principal)
+		refuseAsyncTools(ctx, d, w, inboundSpec, in.ModelName)
+		return
+	}
+	first := &candidates[0]
 
 	// Native and byte-pass paths use the inbound adapter for every hop.
 	// Otherwise each hop uses its binding, within the family or translator
@@ -224,7 +235,7 @@ func Dispatch(d Deps, w http.ResponseWriter, r *http.Request, in DispatchInput) 
 	var hops []plan.RouteHop
 	switch {
 	case inboundSpec.BytePass:
-		hops = keepHops(route.Hops, func(h *plan.RouteHop) bool { return h.Binding.Spec.Adapter == adapters.OpenAI })
+		hops = keepHops(candidates, func(h *plan.RouteHop) bool { return h.Binding.Spec.Adapter == adapters.OpenAI })
 		if len(hops) == 0 {
 			d.fireUsageFailure(ctx, "embeddings_unsupported_host", "host does not support OpenAI-compatible embeddings")
 			writeAPIError(w, http.StatusBadRequest, "invalid_request_error", "embeddings_unsupported_host",
@@ -233,9 +244,9 @@ func Dispatch(d Deps, w http.ResponseWriter, r *http.Request, in DispatchInput) 
 			return
 		}
 	case fixed:
-		hops = keepHops(route.Hops, func(h *plan.RouteHop) bool { return native(h.Binding, h.Host) })
-	case in.Inbound == upstreamName || in.Inbound == family:
-		hops = keepHops(route.Hops, func(h *plan.RouteHop) bool {
+		hops = keepHops(candidates, func(h *plan.RouteHop) bool { return native(h.Binding, h.Host) })
+	case sentUntouched(specs, inboundSpec, first):
+		hops = keepHops(candidates, func(h *plan.RouteHop) bool {
 			return h.Binding.Spec.Adapter == upstreamName || specs.Spec(h.Binding.Spec.Adapter).FamilyName() == family
 		})
 	default:
@@ -247,7 +258,7 @@ func Dispatch(d Deps, w http.ResponseWriter, r *http.Request, in DispatchInput) 
 		}
 		shape = upstreamName
 		group := specs.TranslatorGroup(upstreamName)
-		hops = keepHops(route.Hops, func(h *plan.RouteHop) bool {
+		hops = keepHops(candidates, func(h *plan.RouteHop) bool {
 			return h.Binding.Spec.Adapter == upstreamName || group != 0 && specs.TranslatorGroup(h.Binding.Spec.Adapter) == group
 		})
 	}
@@ -258,7 +269,7 @@ func Dispatch(d Deps, w http.ResponseWriter, r *http.Request, in DispatchInput) 
 	if shape == in.Inbound {
 		req.Body, hideUsage = bytePassBody(d, w, in, req, inboundSpec)
 	} else {
-		canon = prepareCanonical(ctx, d, w, in.Body, req, inboundSpec.Translator, upstreamSpec.Translator)
+		canon = prepareCanonical(ctx, d, w, in, req, upstreamSpec.Translator)
 		if canon == nil {
 			return
 		}
@@ -288,6 +299,15 @@ func sessionConfigOf(in DispatchInput) (*v1.SessionConfig, error) {
 		return nil, nil
 	}
 	return v1.ParseSessionConfig(raw)
+}
+
+// runningCallsIn returns the calls a canonical body reports as running, nil when it cannot be parsed.
+func runningCallsIn(specs *adapter.Registry, body []byte) []usage.RunningCall {
+	req, err := specs.Spec(adapters.Canonical).Translator.ParseRequest(body)
+	if err != nil {
+		return nil
+	}
+	return usage.RunningCallsOf(req.Input)
 }
 
 // runPreFlight runs the lifecycle pre-flight phase (the in-flight cap among it) for a request in inbound's shape whose lc is already on ctx. Every path past a true return must end in a Finalize — success and runner failures fire it themselves; pre-runner rejections go through fireUsageFailure — so pre-flight and post-flight stay paired. A shed is the one false return with no Finalize. On false the response is written.
@@ -404,17 +424,23 @@ func effectiveModelOpts(req *v1.Request) *v1.ModelOpts {
 // What a usage record says when a translation fails. A translator's own error can quote values of the body it read, so only the caller and the server log get that one.
 const (
 	recordRequestUnparsed      = "the request could not be read in its wire shape"
-	recordRequestUnserialized  = "the request could not be written in the upstream's wire shape"
+	recordRequestUnserialized  = pipeline.UnwritableBodyRecord
 	recordResponseUnparsed     = "the upstream response could not be read in its wire shape"
 	recordResponseUnserialized = "the response could not be written in the caller's wire shape"
 )
 
-func prepareCanonical(ctx context.Context, d Deps, w http.ResponseWriter, body []byte, req *pipeline.Request, inboundV1, upstreamV1 v1.Translator) *v1.Request {
-	canonReq, err := inboundV1.ParseRequest(body)
+// prepareCanonical parses in's body, makes req.Body of it in the upstream's shape and returns the parsed request, which keeps what the caller sent. Only a canonical request has the outputs of running calls written in a form of their own (hopBodies).
+func prepareCanonical(ctx context.Context, d Deps, w http.ResponseWriter, in DispatchInput, req *pipeline.Request, upstreamV1 v1.Translator) *v1.Request {
+	canonReq, err := d.Specs.Spec(in.Inbound).Translator.ParseRequest(in.Body)
 	if err != nil {
 		d.fireUsageFailure(ctx, "translate_request", recordRequestUnparsed)
 		writeAPIError(w, http.StatusBadRequest, "invalid_request_error", "translate_request", err.Error())
 		return nil
+	}
+	if lc := req.Lifecycle; lc.RunningCalls != nil {
+		// Replaces the function that keeps the body.
+		calls := usage.RunningCallsOf(canonReq.Input)
+		lc.RunningCalls = func() []usage.RunningCall { return calls }
 	}
 	canonReq.Model = v1.ModelRefs{req.UpstreamModel}
 	applyOutputDefaults(canonReq, req.Model.Spec.MaxOutputTokens)
@@ -422,8 +448,9 @@ func prepareCanonical(ctx context.Context, d Deps, w http.ResponseWriter, body [
 		surfaceDroppedParams(w, req.Model.Meta.Name, stripCanonicalParams(canonReq, u), metrics.DropUnsupportedByModel)
 	}
 
-	rules := hopWireRules(d.Specs, &req.Hops[0])
-	wireBody, err := serializeWithRules(upstreamV1, canonReq, rules)
+	bodies := hopBodies{specs: d.Specs, to: upstreamV1, shape: hopShape(d.Specs, &req.Hops[0]), req: canonReq, canonical: in.Inbound == adapters.Canonical}
+	rules := bodies.rules(&req.Hops[0])
+	wireBody, err := bodies.serialize(rules)
 	if err != nil {
 		d.fireUsageFailure(ctx, "marshal_request", recordRequestUnserialized)
 		if errors.Is(err, v1.ErrUnsupportedRequest) {
@@ -435,7 +462,8 @@ func prepareCanonical(ctx context.Context, d Deps, w http.ResponseWriter, body [
 	}
 
 	req.Body = wireBody
-	req.HopBody = hopBodyWithRules(req.HopBody, d.Specs, req.Hops, rules, upstreamV1, canonReq)
+	req.ReaderFor = bodies.readerFor
+	req.HopBody = bodies.forHops(req.HopBody, req.Hops, rules)
 	return canonReq
 }
 
@@ -445,14 +473,23 @@ func serveResponse(d Deps, w http.ResponseWriter, r *http.Request, in DispatchIn
 	spec := d.Specs.Spec(in.Inbound)
 	result, err := d.Pipeline.Run(r.Context(), req)
 	if err != nil {
+		if refused, ok := errors.AsType[*pipeline.UpstreamFailureError](err); ok && in.Inbound == adapters.Canonical {
+			surfaceAsyncToolsFallback(w, d.Specs, refused.Hop, canon)
+		}
 		mapRunErr(w, spec, err)
 		return
 	}
 	defer result.Body.Close()
 	ForwardUpstreamHeaders(w.Header(), result.Headers)
 	surfaceDroppedParams(w, req.ModelName, result.BodyDropped, metrics.DropSupersededByRename)
+	if in.Inbound == adapters.Canonical {
+		surfaceAsyncToolsFallback(w, d.Specs, result.Hop, canon)
+	}
 
 	lc := req.Lifecycle
+	if lc.PayloadLog && in.Inbound == adapters.Canonical && waitToolAdded(d.Specs, result.Hop, canon) {
+		lc.Metadata[usagelog.ExtrasKeyWaitToolAdded] = "true"
+	}
 	var failure *lifecycle.PostFlightEvent
 	if canon == nil {
 		w.WriteHeader(result.Status)
@@ -723,7 +760,7 @@ func bufferCanonical(d Deps, w http.ResponseWriter, r *http.Request, body io.Rea
 		return &lifecycle.PostFlightEvent{Status: http.StatusBadGateway, ErrorKind: "translate_response", ErrorMessage: recordResponseUnparsed}
 	}
 	// The translation already decoded raw in full; post-flight reuses its Summary instead of reading the tee'd copy again.
-	lifecycle.FromContext(ctx).SetResponseSummary(v1.Summary{Tokens: canResp.Usage, FinishReason: canResp.FinishReason, ServiceTier: canResp.ServiceTier, ResponseID: canResp.ID})
+	lifecycle.FromContext(ctx).SetResponseSummary(v1.SummaryOf(canResp))
 	if echo {
 		setRelayUsage(d, r, status, raw, canResp)
 	}
@@ -774,24 +811,24 @@ func setRelayUsage(d Deps, r *http.Request, status int, raw []byte, canResp *v1.
 	}
 }
 
-// injectRelayUsageSSE splices relay_usage into the JSON of an SSE frame's
-// `data:` line (the canonical generation.completed terminal event). No-op
-// when the frame has no JSON-object data line.
-func injectRelayUsageSSE(frame []byte, ru *v1.RelayUsage) []byte {
+// injectRelayUsageSSE splices relay_usage into the last event of frames, the
+// canonical generation.completed: one upstream frame can end an item and the
+// generation at once. No-op when that event has no JSON-object data line.
+func injectRelayUsageSSE(frames []byte, ru *v1.RelayUsage) []byte {
 	const marker = "data: "
-	idx := bytes.Index(frame, []byte(marker))
-	if idx < 0 {
-		return frame
+	idx := bytes.LastIndex(frames, []byte("\n"+marker)) + 1
+	if idx == 0 && !bytes.HasPrefix(frames, []byte(marker)) {
+		return frames
 	}
 	start := idx + len(marker)
-	dataJSON := frame[start:]
+	dataJSON := frames[start:]
 	var tail []byte
 	if nl := bytes.IndexByte(dataJSON, '\n'); nl >= 0 {
 		dataJSON, tail = dataJSON[:nl], dataJSON[nl:]
 	}
 	spliced := injectRelayUsage(dataJSON, ru)
 	out := make([]byte, 0, start+len(spliced)+len(tail))
-	out = append(out, frame[:start]...)
+	out = append(out, frames[:start]...)
 	out = append(out, spliced...)
 	out = append(out, tail...)
 	return out

@@ -40,7 +40,7 @@ func TestCCToCanonicalStream(t *testing.T) {
 				`item.started {"item_id":"call_a","item_type":"function_call","index":1,"name":"f","call_id":"call_a"}`,
 				`item.delta {"item_id":"call_a","index":1,"kind":"arguments","delta":"{}"}`,
 				`item.completed {"item_id":"call_a","index":1,"item":{"type":"function_call","id":"call_a","call_id":"call_a","name":"f","arguments":"{}","status":"completed"}}`,
-				`generation.completed {"id":"c1","status":"completed","finish_reason":"stop"}`,
+				`generation.completed {"id":"c1","status":"completed","finish_reason":"tool_calls"}`,
 			},
 		},
 		{
@@ -80,7 +80,7 @@ func TestCCToCanonicalStream(t *testing.T) {
 				`generation.created {"id":"c1","model":"m"}`,
 				`item.started {"item_id":"call_a","item_type":"function_call","index":0,"call_id":"call_a"}`,
 				`item.completed {"item_id":"call_a","index":0,"item":{"type":"function_call","id":"call_a","call_id":"call_a","name":"f","arguments":"","status":"completed"}}`,
-				`generation.completed {"id":"c1","status":"completed","finish_reason":"stop"}`,
+				`generation.completed {"id":"c1","status":"completed","finish_reason":"tool_calls"}`,
 			},
 		},
 		{

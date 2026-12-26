@@ -9,7 +9,7 @@
     {
       "type": "function_call",
       "id": "fc_0",
-      "call_id": "get_weather__relay_call_0",
+      "call_id": "get_weather__relay_call_<random 1>",
       "name": "get_weather",
       "arguments": "{\"city\":\"Lima\"}",
       "status": "completed"
@@ -17,7 +17,7 @@
     {
       "type": "function_call",
       "id": "fc_1",
-      "call_id": "get_weather__relay_call_1",
+      "call_id": "get_weather__relay_call_<random 2>",
       "name": "get_weather",
       "arguments": "{\"city\":\"Quito\"}",
       "status": "completed"

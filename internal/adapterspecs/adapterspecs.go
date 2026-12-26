@@ -2,6 +2,8 @@
 package adapterspecs
 
 import (
+	"net/http"
+
 	"github.com/wyolet/relay/app/adapter"
 	"github.com/wyolet/relay/app/httpapi"
 	"github.com/wyolet/relay/pkg/adapters"
@@ -10,6 +12,7 @@ import (
 	pkganthropic "github.com/wyolet/relay/sdk/adapters/anthropic"
 	pkggemini "github.com/wyolet/relay/sdk/adapters/gemini"
 	pkgopenai "github.com/wyolet/relay/sdk/adapters/openai"
+	"github.com/wyolet/relay/sdk/polyfill"
 	relayv1 "github.com/wyolet/relay/sdk/v1"
 )
 
@@ -59,6 +62,7 @@ func Specs() []*adapter.Spec {
 			Org:                openaiOrg,
 			Auth:               openaiAuth,
 			Translator:         pkgopenai.CCTranslator{},
+			Shape:              polyfill.ChatCompletions,
 			ExtractTokens:      pkgopenai.ExtractTokens,
 			CacheWritesInInput: true,
 			StreamUsage:        &adapter.StreamUsageOptIn{Request: pkgopenai.RequestStreamUsage, IsUsageFrame: pkgopenai.IsUsageOnlyChunk},
@@ -74,6 +78,7 @@ func Specs() []*adapter.Spec {
 			Org:                openaiOrg,
 			Auth:               openaiAuth,
 			Translator:         pkgopenai.ResponsesTranslator{},
+			Shape:              polyfill.Responses,
 			ExtractTokens:      pkgopenai.ExtractTokens,
 			CacheWritesInInput: true,
 			ParamPaths:         map[string]string{"temperature": "temperature", "top_p": "top_p"},
@@ -81,6 +86,12 @@ func Specs() []*adapter.Spec {
 			WireRules:          ResponsesWireRules,
 			IsNativePath: func(b *binding.Binding, h *host.Host) bool {
 				return b.Spec.Adapter == adapters.OpenAI && h.Meta.Name == "openai"
+			},
+			AsyncTools: &adapter.AsyncTools{
+				Used: pkgopenai.ResponsesUsesAsyncTools,
+				Refusal: func(code, msg string) adapter.ErrorResponse {
+					return adapter.ErrorResponse{Status: http.StatusBadRequest, Body: pkgopenai.InvalidRequestError(code, msg)}
+				},
 			},
 		}).Build(),
 		(&adapter.Spec{
@@ -104,10 +115,17 @@ func Specs() []*adapter.Spec {
 			Org:           anthropicOrg,
 			Auth:          anthropicAuth,
 			Translator:    pkganthropic.AnthropicTranslator{},
+			Shape:         polyfill.Messages,
 			ExtractTokens: pkganthropic.ExtractTokens,
 			ParamPaths:    anthropicParams,
 			Overloaded:    &adapter.ErrorResponse{Status: pkganthropic.StatusOverloaded, Body: pkganthropic.OverloadedError(httpapi.OverloadMessage)},
 			WireRules:     MessagesWireRules,
+			AsyncTools: &adapter.AsyncTools{
+				Used: pkganthropic.UsesAsyncTools,
+				Refusal: func(_, msg string) adapter.ErrorResponse {
+					return adapter.ErrorResponse{Status: http.StatusBadRequest, Body: pkganthropic.InvalidRequestError(msg)}
+				},
+			},
 		}).Build(),
 		// Shares the anthropic spec's translator value, so a canonical route fails over between the two.
 		(&adapter.Spec{
@@ -116,6 +134,7 @@ func Specs() []*adapter.Spec {
 			UpstreamPathFn: vertexAnthropicUpstreamPath,
 			Auth:           adapter.AuthStrategy{Header: "Authorization", Scheme: "Bearer"},
 			Translator:     pkganthropic.AnthropicTranslator{},
+			Shape:          polyfill.Messages,
 			ExtractTokens:  pkganthropic.ExtractTokens,
 			ParamPaths:     anthropicParams,
 			// Vertex takes the API version in the body, not the header, and reads only the first anthropic-beta line.
@@ -135,6 +154,7 @@ func Specs() []*adapter.Spec {
 			UpstreamPathFn: geminiUpstreamPath,
 			Auth:           geminiAuth,
 			Translator:     pkggemini.GeminiTranslator{},
+			Shape:          polyfill.Gemini,
 			ExtractTokens:  pkggemini.ExtractTokens,
 			ParamPaths: map[string]string{
 				"temperature": "generationConfig.temperature",
@@ -147,6 +167,7 @@ func Specs() []*adapter.Spec {
 			UpstreamPathFn: vertexGeminiUpstreamPath,
 			Auth:           adapter.AuthStrategy{Header: "Authorization", Scheme: "Bearer"},
 			Translator:     pkggemini.GeminiTranslator{Vertex: true},
+			Shape:          polyfill.Gemini,
 			ExtractTokens:  pkggemini.ExtractTokens,
 			ParamPaths: map[string]string{
 				"temperature": "generationConfig.temperature",

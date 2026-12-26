@@ -41,9 +41,19 @@ func (ResponsesTranslator) SerializeRequestWithRules(req *v1.Request, rules v1.W
 	if err != nil {
 		return nil, fmt.Errorf("responses serialize_request: %w", err)
 	}
+	async := rules.AsyncToolsNative
+	if async {
+		req = responsesAsyncOutputs(req)
+	}
 	rreq, err := canonicalToResponsesRequest(req)
 	if err != nil {
 		return nil, err
+	}
+
+	if async {
+		if err := responsesMarkToolsAsync(rreq.Tools); err != nil {
+			return nil, err
+		}
 	}
 
 	// Serialize Input as a JSON array. Hoist-flagged system items were merged
@@ -56,10 +66,15 @@ func (ResponsesTranslator) SerializeRequestWithRules(req *v1.Request, rules v1.W
 	}
 	inputRaws := make([]json.RawMessage, 0, len(input))
 	custom := newResponsesCustomLowering(req)
+	sentIDs := map[string]bool{}
 	for _, item := range input {
 		ritem := responsesInputItemFromCanonical(item, custom)
 		if ritem == nil {
 			continue
+		}
+		responsesDropRepeatedID(ritem, sentIDs)
+		if async {
+			responsesMarkCallAsync(ritem)
 		}
 		b, err := json.Marshal(ritem)
 		if err != nil {

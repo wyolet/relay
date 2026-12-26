@@ -83,6 +83,7 @@ func fullRequest(shapeName string) *v1.Request {
 			Parallel: ptr(false),
 		},
 		CacheConfig:   &v1.CacheConfig{Instructions: true, Tools: true, History: true, Key: "conv-1", TTL: "24h"},
+		RequestConfig: &v1.RequestConfig{Translation: &v1.TranslationConfig{AsyncTools: v1.AsyncToolsAuto}},
 		SessionConfig: &v1.SessionConfig{ID: "s-1", ParentID: "s-0", LastMessageID: "msg_0", Seq: ptr(int64(3)), Title: ptr("A title"), Metadata: map[string]string{"project": "p"}},
 		OutputMode:    v1.OutputModeStream,
 		User:          "user-1",
@@ -138,7 +139,7 @@ func fullRequest(shapeName string) *v1.Request {
 				CacheConfig:  &v1.ItemCacheConfig{Anchor: true},
 				ProviderData: or(pd.functionCall),
 			},
-			&v1.FunctionCallOutput{CallID: "call_1", Output: "a cat", CacheConfig: &v1.ItemCacheConfig{Anchor: true}},
+			&v1.FunctionCallOutput{CallID: "call_1", Status: v1.StatusCompleted, RunningSeconds: ptr(90), SilentSeconds: ptr(5), Output: "a cat", CacheConfig: &v1.ItemCacheConfig{Anchor: true}},
 			&v1.FunctionCall{CallID: "call_2", Name: "lookup", Arguments: `{"q":"pdf"}`},
 			&v1.FunctionCallOutput{CallID: "call_2", Content: []v1.Part{
 				&v1.TextPart{Text: "page one"},

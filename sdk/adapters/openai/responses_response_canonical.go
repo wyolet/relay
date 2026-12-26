@@ -211,7 +211,7 @@ func canonicalResponsesStatus(status v1.Status, fr v1.FinishReason, inc *v1.Inco
 		}
 		return ResponsesStatusIncomplete, id
 	}
-	// stop / tool_calls / refusal / empty: honor an explicit non-completed
+	// stop / waiting / tool_calls / refusal / empty: honor an explicit non-completed
 	// canonical status (failed/cancelled/queued from a Responses-native
 	// upstream) verbatim; otherwise the response completed.
 	if status != "" && status != v1.StatusCompleted {

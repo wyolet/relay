@@ -101,6 +101,7 @@ func messages(items []v1.Item) []any {
 				appendPart(string(v1.RoleAssistant), p)
 			}
 		case *v1.FunctionCallOutput:
+			// canonical: FunctionCallOutput.Status, RunningSeconds and SilentSeconds dropped — a tool_call_response part has no field for them.
 			var response any = x.Output
 			if x.Output == "" && len(x.Content) > 0 {
 				response = contentParts(x.Content)

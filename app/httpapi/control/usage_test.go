@@ -510,6 +510,13 @@ func (f *fakeUsageReader) Sessions(_ context.Context, q usagelog.SessionQuery) (
 	return usage.Sessions(f.events, q)
 }
 
+func (f *fakeUsageReader) RunningCalls(_ context.Context, q usagelog.EventQuery) ([]usagelog.RunningCall, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls++
+	return usage.NewestRunningCalls(f.events, q), nil
+}
+
 func (f *fakeUsageReader) SessionStats(_ context.Context, q usagelog.EventQuery) (usagelog.SessionStats, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

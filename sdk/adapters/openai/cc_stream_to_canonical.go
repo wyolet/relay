@@ -62,6 +62,8 @@ type ccToCanonicalStream struct {
 	// refused records a refusal delta: CC terminates a refusal with "stop",
 	// so handleDone lifts the finish_reason from it (rule 9).
 	refused bool
+	// calls records a tool call delta, which lifts a "stop" the same way.
+	calls bool
 	// finishSeen separates "no finish_reason arrived" (defaults to stop) from
 	// an unknown one, which maps to other on an incomplete status.
 	finishSeen bool
@@ -334,9 +336,7 @@ func (s *ccToCanonicalStream) handleDone() ([]byte, error) {
 	if !s.finishSeen {
 		status, finish, incomplete = v1.StatusCompleted, v1.FinishReasonStop, nil
 	}
-	if s.refused && finish == v1.FinishReasonStop {
-		finish = v1.FinishReasonRefusal
-	}
+	finish = ccLiftStop(finish, s.refused, s.calls)
 	completedData, _ := json.Marshal(v1.GenerationCompletedEvent{
 		ID:                s.responseID,
 		Status:            status,

@@ -48,6 +48,10 @@ func (f *filteringUsageReader) Sessions(context.Context, usagelog.SessionQuery) 
 	return nil, nil
 }
 
+func (f *filteringUsageReader) RunningCalls(context.Context, usagelog.EventQuery) ([]usagelog.RunningCall, error) {
+	return nil, nil
+}
+
 func (f *filteringUsageReader) SessionStats(context.Context, usagelog.EventQuery) (usagelog.SessionStats, error) {
 	return usagelog.SessionStats{}, nil
 }

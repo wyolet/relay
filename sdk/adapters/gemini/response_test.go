@@ -3,6 +3,7 @@ package gemini
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/wyolet/relay/sdk/usage"
@@ -205,7 +206,7 @@ func TestSerializeResponse_KeepsThoughtSignatures(t *testing.T) {
 		{"type":"message","id":"msg_2","status":"completed","role":"assistant","content":[{"type":"output_text","text":"a"}],"provider_data":{"thoughtSignature":"sig-a"}},
 		{"type":"message","id":"msg_3","status":"completed","role":"assistant","content":[{"type":"output_text","text":"b"}],"provider_data":{"emptyTextPart":true,"thoughtSignature":"sig-tail"}},
 		{"type":"reasoning","id":"rs_4","status":"completed","provider_data":{"emptyTextPart":true,"thoughtSignature":"sig-alone"}},
-		{"type":"function_call","id":"fc_5","call_id":"f__relay_call_5","name":"f","arguments":"{}","status":"completed","provider_data":{"thoughtSignature":"sig-fc"}}]`)
+		{"type":"function_call","id":"fc_5","call_id":"f__relay_call_<random>","name":"f","arguments":"{}","status":"completed","provider_data":{"thoughtSignature":"sig-fc"}}]`)
 	out, err := tr.SerializeResponse(resp, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -266,4 +267,23 @@ func TestFromCanonicalStream_KeepsThoughtSignatures(t *testing.T) {
 	}
 	assertJSON(t, parts, `[{"text":"plan","thought":true},{"text":"","thought":true,"thoughtSignature":"sig-rs"},{"functionCall":{"name":"f","args":{}},"thoughtSignature":"sig-fc"},`+
 		`{"text":"hi"},{"text":"","thoughtSignature":"sig-msg"},{"text":"bye"}]`)
+}
+
+// OpenAI's Chat Completions refuses a call id of more than 40 characters, and a later request can go there.
+func TestParseResponse_MadeUpCallIDFitsEveryAPI(t *testing.T) {
+	const name = "mcp__issue_tracker__search_issues"
+	body := `{"candidates":[{"content":{"role":"model","parts":[{"functionCall":{"name":"` + name + `","args":{}}},{"functionCall":{"name":"` + name + `","args":{}}}]},"finishReason":"STOP"}]}`
+	out := parseResponse(t, body).Output
+	first, second := out[0].(*v1.FunctionCall), out[1].(*v1.FunctionCall)
+	if len(first.CallID) > 40 || first.CallID == second.CallID {
+		t.Errorf("call ids %q and %q, want two of at most 40 characters", first.CallID, second.CallID)
+	}
+
+	sent, err := tr.SerializeRequest(&v1.Request{Model: v1.ModelRefs{"m"}, Input: []v1.Item{first, &v1.FunctionCallOutput{CallID: first.CallID, Output: "ok"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(string(sent), `"name":"`+name+`"`); n != 2 || strings.Contains(string(sent), first.CallID) {
+		t.Errorf("sent %s, want the whole name on the call and its result, and no made-up id", sent)
+	}
 }

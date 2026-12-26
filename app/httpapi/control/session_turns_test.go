@@ -27,6 +27,7 @@ import (
 	"github.com/wyolet/relay/internal/adapterspecs"
 	"github.com/wyolet/relay/pkg/meta"
 	"github.com/wyolet/relay/pkg/payload"
+	v1 "github.com/wyolet/relay/sdk/v1"
 )
 
 var turnsStart = time.Date(2026, 12, 26, 9, 0, 0, 0, time.UTC)
@@ -76,6 +77,8 @@ type turnsAnswer struct {
 	Metadata   map[string]any  `json:"metadata"`
 	Turns      json.RawMessage `json:"turns"`
 	NextCursor string          `json:"next_cursor"`
+
+	RunningCalls []usagelog.RunningCall `json:"running_calls"`
 
 	turns []sessionTurn
 	raw   string
@@ -409,8 +412,12 @@ func projectReaders(t *testing.T) (*appcatalog.Catalog, map[string]*actor.Actor)
 func TestSessionTurns_ReaderOfSomeRecords(t *testing.T) {
 	cat, actors := projectReaders(t)
 	of := func(projectID, principalID string) func(*usagelog.Event) {
-		return func(ev *usagelog.Event) { ev.ProjectID, ev.PrincipalID = projectID, principalID }
+		return func(ev *usagelog.Event) {
+			ev.ProjectID, ev.PrincipalID = projectID, principalID
+			ev.RunningCalls = []usagelog.RunningCall{{CallID: "call-of-" + ev.RequestID, Status: v1.StatusInProgress}}
+		}
 	}
+	newestReadable := map[string]string{"root": "second-of-2", "one": "second-of-1", "numbers": "second-of-1", "mixed": "second-of-2", "member": "first-of-1"}
 	reader := &fakeUsageReader{events: []usagelog.Event{
 		turnEvent("first-of-1", 0, of("p-1", "u-member")),
 		turnEvent("first-of-2", time.Millisecond, func(ev *usagelog.Event) {
@@ -444,6 +451,9 @@ func TestSessionTurns_ReaderOfSomeRecords(t *testing.T) {
 			}
 			if got.Title != "Fix the login redirect" || got.ParentID != "parent" || got.Metadata["k"] != "v" {
 				t.Errorf("title %q, parent %q, metadata %v, want them as the session has them", got.Title, got.ParentID, got.Metadata)
+			}
+			if len(got.RunningCalls) != 1 || got.RunningCalls[0].CallID != "call-of-"+newestReadable[who] {
+				t.Errorf("running calls %v, want the one of %s", got.RunningCalls, newestReadable[who])
 			}
 			for _, ev := range reader.events {
 				readable := want[ev.RequestID] == "available"
