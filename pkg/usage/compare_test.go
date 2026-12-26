@@ -133,6 +133,8 @@ func (r *queryRecorder) Facet(context.Context, FacetQuery) ([]FacetValue, error)
 
 func (r *queryRecorder) Session(context.Context, string, string) (*Session, error) { return nil, nil }
 
+func (r *queryRecorder) EraseSessions(context.Context, SessionErase) (int64, error) { return 0, nil }
+
 func (r *queryRecorder) Summary(_ context.Context, q SummaryQuery) (SummaryResult, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()

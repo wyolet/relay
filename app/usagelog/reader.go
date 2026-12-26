@@ -25,6 +25,7 @@ type (
 	FacetQuery       = usage.FacetQuery
 	FacetValue       = usage.FacetValue
 	Session          = usage.Session
+	SessionErase     = usage.SessionErase
 )
 
 const (
@@ -38,3 +39,6 @@ var ValidGroupBy = usage.ValidGroupBy
 
 // IsValidGroupBy reports whether g is a supported group dimension.
 func IsValidGroupBy(g string) bool { return usage.IsValidGroupBy(g) }
+
+// ErrSessionEraseUnsupported is re-exported so the erase handler can answer 501.
+var ErrSessionEraseUnsupported = usage.ErrSessionEraseUnsupported

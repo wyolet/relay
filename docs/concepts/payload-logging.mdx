@@ -123,7 +123,7 @@ curl -H "Authorization: Bearer $RELAY_ADMIN_TOKEN" \
 
 ## Erasing captured bodies
 
-An admin can delete the bodies captured for a project, for a principal (a user or service account), or for one principal within one project:
+An admin can delete the bodies captured for a project, for a principal (a user or service account), or for one principal within one project. The same call clears the title and metadata of their sessions, whether or not bodies were ever captured:
 
 ```bash
 curl -X POST http://localhost:8081/api/logs/erase \
@@ -132,10 +132,19 @@ curl -X POST http://localhost:8081/api/logs/erase \
   -d '{"projectId": "<project id>", "principalId": "<principal id>"}'
 ```
 
-At least one of `projectId` and `principalId` is required. The response, `{"requests": N}`, counts the requests whose bodies were deleted. The call is recorded in the [audit log](/concepts/audit).
+At least one of `projectId` and `principalId` is required. The response, `{"requests": N, "sessions": M}`, counts the requests whose bodies were deleted and the sessions that lost a title or metadata. The call is recorded in the [audit log](/concepts/audit) with both numbers. When a backend cannot erase what it holds, the rest is erased all the same and the answer is a `501` that names what is left.
+
+Bodies:
 
 - The call returns once ClickHouse has rewritten the data that held them, so they can no longer be read; ClickHouse deletes the replaced files from disk after `old_parts_lifetime` (8 minutes by default).
 - Usage events (tokens, cost, timing, ids) are kept.
 - Bodies a relay has captured but not yet delivered to ClickHouse are not affected; repeat the call after the traffic has stopped.
 - With `clickhouse.dedup`, a request of the same project that another relay stores while the erase runs can be left pointing at a deleted piece. Reading it fails with an error, never returns different bytes, until a later request of that project carries the piece again.
 - Only the `clickhouse` backend supports erasure, and only for the backend `payload-logging` currently names; `file` and `s3` answer `501`.
+
+Session titles and metadata:
+
+- A session is cleared when at least one of its stored usage events matches the selection, also when others took part in it. Its numbers, ids and parent stay.
+- A request that started before the erase cannot set a title again, even when it is recorded later; one that starts afterwards can.
+- Sessions whose first events are not yet delivered to the usage backend are not reached; repeat the call after the traffic has stopped.
+- The `clickhouse` and `postgres` usage backends can clear them. They stop returning the old values at once, and drop them from disk when ClickHouse next merges the `usage_sessions` table or Postgres vacuums its own. `file` and `valkey` cannot: the call answers `501` when a matching session has a title or metadata.

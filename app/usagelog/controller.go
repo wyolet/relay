@@ -2,6 +2,7 @@ package usagelog
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"sync"
 
@@ -218,4 +219,17 @@ func (r *reloadableReader) Session(ctx context.Context, accountID, id string) (*
 		return nil, nil
 	}
 	return cur.Session(ctx, accountID, id)
+}
+
+// errNoBackend keeps an erase from reading as done before a backend is there to do it.
+var errNoBackend = errors.New("usagelog: no usage backend is running")
+
+func (r *reloadableReader) EraseSessions(ctx context.Context, e SessionErase) (int64, error) {
+	r.mu.RLock()
+	cur := r.cur
+	r.mu.RUnlock()
+	if cur == nil {
+		return 0, errNoBackend
+	}
+	return cur.EraseSessions(ctx, e)
 }

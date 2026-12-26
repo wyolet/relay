@@ -67,6 +67,9 @@ type Reader interface {
 
 	// Session returns the session id of the account over every record still kept, nil when it has none.
 	Session(ctx context.Context, accountID, id string) (*Session, error)
+
+	// EraseSessions clears what e reaches and returns how many of those sessions had a title or metadata. A backend that cannot returns ErrSessionEraseUnsupported when there is something to clear.
+	EraseSessions(ctx context.Context, e SessionErase) (int64, error)
 }
 
 // EventQuery filters the raw event stream. All fields are optional;

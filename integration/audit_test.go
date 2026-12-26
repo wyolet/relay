@@ -10,6 +10,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
 	"testing"
 	"time"
@@ -173,6 +174,7 @@ func TestAudit_RetentionPruneRemovesOnlyExpiredRows(t *testing.T) {
 	}
 	fresh := old
 	fresh.ID, fresh.TS = "01950000-0000-7000-8000-00000000bbbb", time.Now().UTC()
+	fresh.Counts = map[string]int64{"requests": 3, "sessions": 2}
 	if err := s.audit.Write(ctx, []audit.Event{old, fresh}); err != nil {
 		t.Fatalf("seed audit rows: %v", err)
 	}
@@ -190,5 +192,8 @@ func TestAudit_RetentionPruneRemovesOnlyExpiredRows(t *testing.T) {
 	}
 	if len(left) != 1 || left[0].ID != fresh.ID {
 		t.Fatalf("remaining rows = %+v, want only the fresh one", left)
+	}
+	if !maps.Equal(left[0].Counts, fresh.Counts) {
+		t.Fatalf("counts = %v, want %v", left[0].Counts, fresh.Counts)
 	}
 }
