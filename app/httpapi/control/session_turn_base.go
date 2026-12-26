@@ -125,14 +125,14 @@ func (c *capturedTurn) newMessages(named *capturedTurn, before []*capturedTurn) 
 	}
 	// A title request often sends the same first message as the conversation. Of turns that share the same, the one whose reply was sent back is the one continued.
 	var base *capturedTurn
-	fresh := c.messages[shared:]
+	fresh, sentBack := c.messages[shared:], 0
 	for _, b := range closest {
-		left := c.messages[shared:]
+		left, matched := c.messages[shared:], 0
 		if whole {
-			left = c.withoutReply(left, b.reply().items)
+			left, matched = c.withoutReply(left, b.reply().items)
 		}
-		if len(left) < len(fresh) || base == nil && shared > 0 {
-			base, fresh = b, left
+		if matched > sentBack || base == nil && shared > 0 {
+			base, fresh, sentBack = b, left, matched
 		}
 	}
 	return base, fresh
@@ -151,20 +151,23 @@ func commonMessages(a, b []messageDigest) int {
 	return n
 }
 
-// withoutReply drops the messages at the head of the list that repeat reply, which the client sends in its own shape. One that canonical has no item for, such as a hosted tool call, is not in reply: it stays, and the reply can go on after it. So does one with a part like that, whole, since a message is returned as it was sent.
-func (c *capturedTurn) withoutReply(messages []json.RawMessage, reply []v1.Item) []json.RawMessage {
+// withoutReply drops the messages at the head of the list that repeat reply, which the client sends in its own shape, and counts those that repeat it. One that canonical has no item for, such as a hosted tool call, is not in reply: it stays, and the reply can go on after it. So does one with a part like that, whole, since a message is returned as it was sent; it counts.
+func (c *capturedTurn) withoutReply(messages []json.RawMessage, reply []v1.Item) (rest []json.RawMessage, matched int) {
 	left := replyTextsOf(reply)
-	rest := []json.RawMessage{}
+	rest = []json.RawMessage{}
 	for i, raw := range messages {
 		items, err := c.itemsOf(raw)
 		if err != nil || len(items) > 0 && !left.take(items) {
-			return append(rest, messages[i:]...)
+			return append(rest, messages[i:]...), matched
+		}
+		if len(items) > 0 {
+			matched++
 		}
 		if len(items) == 0 || c.spec.HoldsUntranslated(raw) {
 			rest = append(rest, raw)
 		}
 	}
-	return rest
+	return rest, matched
 }
 
 // itemsOf reads one message as canonical items.

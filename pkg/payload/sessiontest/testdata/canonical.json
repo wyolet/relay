@@ -1,8 +1,6 @@
 {
- "path": "/v1/generate",
  "shape": "canonical",
  "answered_in": "openai",
- "headers": {},
  "turns": [
   {
    "request": {

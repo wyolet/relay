@@ -15,13 +15,10 @@ var files embed.FS
 
 // Session is one session of a client: its requests in order, with the answer to each.
 type Session struct {
-	// Path is where the client sends the requests, and Shape the wire shape they are in. AnsweredIn is the shape of the answers when it is another one.
-	Path       string `json:"path"`
+	// Shape is the wire shape of the requests, AnsweredIn that of the answers when it is another one.
 	Shape      string `json:"shape"`
 	AnsweredIn string `json:"answered_in"`
-	// Headers are those the client sends; the ones that carry the session id are empty.
-	Headers map[string]string `json:"headers"`
-	Turns   []Turn            `json:"turns"`
+	Turns      []Turn `json:"turns"`
 }
 
 // Turn is one request and its answer.

@@ -1,10 +1,5 @@
 {
- "path": "/openai/v1/chat/completions",
  "shape": "openai",
- "headers": {
-  "x-session-id": "",
-  "User-Agent": "opencode/1.17.11"
- },
  "turns": [
   {
    "request": {

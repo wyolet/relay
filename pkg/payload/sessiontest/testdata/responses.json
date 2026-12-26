@@ -1,11 +1,5 @@
 {
- "path": "/openai/v1/responses",
  "shape": "openai_responses",
- "headers": {
-  "session-id": "",
-  "thread-id": "",
-  "originator": "codex_exec"
- },
  "turns": [
   {
    "request": {

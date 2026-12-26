@@ -295,37 +295,57 @@ func TestSessionTurns_HistoryKeptByProvider(t *testing.T) {
 	}
 }
 
-// A block that canonical has no item for is not in the reply, so the message that brings it back is returned.
+// A block that canonical has no item for is not in the reply, so the message that brings it back is returned. The turn it answers stays the base, also with a title request in between that sent the same messages.
 func TestSessionTurns_HostedBlockSentBack(t *testing.T) {
-	for shape, tc := range map[string]struct {
-		request, answer, with, without string
+	type wire struct {
+		member, asked, next string
+		message, answer     string // %s stands for the model's blocks
+	}
+	messages := wire{
+		"messages", `{"role":"user","content":"is it out?"}`, `{"role":"user","content":"thanks"}`,
+		`{"role":"assistant","content":[%s]}`, `{"id":"m","type":"message","role":"assistant","model":"m","content":[%s],"stop_reason":"end_turn","usage":{"input_tokens":1,"output_tokens":1}}`,
+	}
+	gemini := wire{
+		"contents", `{"role":"user","parts":[{"text":"is it out?"}]}`, `{"role":"user","parts":[{"text":"thanks"}]}`,
+		`{"role":"model","parts":[%s]}`, `{"candidates":[{"content":{"role":"model","parts":[%s]},"finishReason":"STOP","index":0}]}`,
+	}
+	chat := wire{
+		"messages", `{"role":"user","content":"is it out?"}`, `{"role":"user","content":"thanks"}`,
+		`{"role":"assistant","content":"Let me look.","tool_calls":[%s]}`, `{"id":"c","object":"chat.completion","model":"m","choices":[{"index":0,"finish_reason":"tool_calls","message":{"role":"assistant","content":"Let me look.","tool_calls":[%s]}}]}`,
+	}
+	for name, tc := range map[string]struct {
+		shape string
+		wire
+		blocks, title string
+		returned      bool
 	}{
-		"anthropic": {
-			`{"messages":[{"role":"user","content":"is it out?"}%s]}`,
-			`{"id":"m","type":"message","role":"assistant","model":"m","content":[%s],"stop_reason":"end_turn","usage":{"input_tokens":1,"output_tokens":1}}`,
-			`{"type":"text","text":"Let me search."},{"type":"server_tool_use","id":"s","name":"web_search","input":{"query":"out"}},{"type":"web_search_tool_result","tool_use_id":"s","content":[{"type":"web_search_result","url":"u","title":"t","encrypted_content":"e"}]},{"type":"text","text":"It is out."}`,
-			`{"type":"text","text":"Let me search."},{"type":"text","text":""},{"type":"text","text":"It is out."}`,
-		},
-		"gemini": {
-			`{"contents":[{"role":"user","parts":[{"text":"is it out?"}]}%s]}`,
-			`{"candidates":[{"content":{"role":"model","parts":[%s]},"finishReason":"STOP","index":0}]}`,
-			`{"text":"Let me count."},{"executableCode":{"language":"PYTHON","code":"1"}},{"codeExecutionResult":{"outcome":"OUTCOME_OK","output":"1"}},{"text":"It is out."}`,
-			`{"text":"Let me count."},{"text":""},{"text":"It is out."}`,
-		},
+		"messages, hosted search": {"anthropic", messages, `{"type":"text","text":"Let me search."},{"type":"server_tool_use","id":"s","name":"web_search","input":{"query":"out"}},{"type":"web_search_tool_result","tool_use_id":"s","content":[{"type":"web_search_result","url":"u","title":"t","encrypted_content":"e"}]},{"type":"text","text":"It is out."}`, `{"type":"text","text":"Release"}`, true},
+		"messages, text":          {"anthropic", messages, `{"type":"text","text":"Let me search."},{"type":"text","text":""},{"type":"text","text":"It is out."}`, `{"type":"text","text":"Release"}`, false},
+		"gemini, code":            {"gemini", gemini, `{"text":"Let me count."},{"executableCode":{"language":"PYTHON","code":"1"}},{"codeExecutionResult":{"outcome":"OUTCOME_OK","output":"1"}},{"text":"It is out."}`, `{"text":"Release"}`, true},
+		"gemini, text":            {"gemini", gemini, `{"text":"Let me count."},{"text":""},{"text":"It is out."}`, `{"text":"Release"}`, false},
+		"chat, custom tool":       {"openai", chat, `{"id":"c1","type":"custom","custom":{"name":"shell","input":"ls -la"}}`, `{"id":"c2","type":"function","function":{"name":"title","arguments":"{}"}}`, true},
+		"chat, function":          {"openai", chat, `{"id":"c1","type":"function","function":{"name":"shell","arguments":"{}"}}`, `{"id":"c2","type":"function","function":{"name":"title","arguments":"{}"}}`, false},
 	} {
-		role := map[string]string{"anthropic": `{"role":"assistant","content":[%s]}`, "gemini": `{"role":"model","parts":[%s]}`}[shape]
-		next := map[string]string{"anthropic": `{"role":"user","content":"thanks"}`, "gemini": `{"role":"user","parts":[{"text":"thanks"}]}`}[shape]
-		for blocks, want := range map[string]int{tc.with: 2, tc.without: 1} {
-			inShape := func(ev *usagelog.Event) { ev.RequestShape = shape }
-			reader := &fakeUsageReader{events: []usagelog.Event{turnEvent("t1", 0, inShape), turnEvent("t2", time.Second, inShape)}}
+		t.Run(name, func(t *testing.T) {
+			back := fmt.Sprintf(tc.message, tc.blocks)
+			request := func(messages ...string) []byte {
+				return []byte(`{"` + tc.member + `":[` + strings.Join(messages, ",") + `]}`)
+			}
+			inShape := func(ev *usagelog.Event) { ev.RequestShape = tc.shape }
+			reader := &fakeUsageReader{events: []usagelog.Event{turnEvent("t1", 0, inShape), turnEvent("title", time.Second, inShape), turnEvent("t2", 2*time.Second, inShape)}}
 			store := storedBatch(
-				payload.Record{RequestID: "t1", RequestBody: fmt.Appendf(nil, tc.request, ""), ResponseBody: fmt.Appendf(nil, tc.answer, blocks)},
-				payload.Record{RequestID: "t2", RequestBody: fmt.Appendf(nil, tc.request, ","+fmt.Sprintf(role, blocks)+","+next)},
+				payload.Record{RequestID: "t1", RequestBody: request(tc.asked), ResponseBody: fmt.Appendf(nil, tc.answer, tc.blocks)},
+				payload.Record{RequestID: "title", RequestBody: request(tc.asked), ResponseBody: fmt.Appendf(nil, tc.answer, tc.title)},
+				payload.Record{RequestID: "t2", RequestBody: request(tc.asked, back, tc.next)},
 			)
 			got := readSessionTurns(t, turnsAPI(t, Deps{Authz: testRBAC(), UsageReader: reader, PayloadReader: store}, scopeActors), "root", "")
-			if messages := messagesIn(got.turns[1]); len(messages) != want {
-				t.Errorf("%s: %d messages after %s, want %d: %s", shape, len(messages), got.turns[0].Reply, want, messages)
+			want := []string{tc.next}
+			if tc.returned {
+				want = []string{back, tc.next}
 			}
-		}
+			if diff := cmp.Diff(want, messagesIn(got.turns[2])); diff != "" || got.turns[2].BaseRequestID != "t1" {
+				t.Errorf("base %q, want t1; messages (-want +got):\n%s", got.turns[2].BaseRequestID, diff)
+			}
+		})
 	}
 }

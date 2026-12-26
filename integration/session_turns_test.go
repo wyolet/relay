@@ -157,8 +157,8 @@ func TestIntegration_SessionTurns(t *testing.T) {
 					}
 					continue
 				}
-				if len(turn.Messages) != i+1 || len(turn.Reply) != 1 || turn.Reply[0].Type != "message" || turn.Reply[0].Content[0].Text != "hi" {
-					t.Errorf("turn %d: messages %s, reply %+v, want %d messages and the answer", i, turn.Messages, turn.Reply, i+1)
+				if len(turn.Messages) != 1 || len(turn.Reply) != 1 || turn.Reply[0].Type != "message" || turn.Reply[0].Content[0].Text != "hi" {
+					t.Errorf("turn %d: messages %s, reply %+v, want its own message and the answer", i, turn.Messages, turn.Reply)
 				}
 			}
 		})
@@ -248,7 +248,7 @@ func TestIntegration_SessionTurnsAcrossAGap(t *testing.T) {
 	var requests []string
 	for i, turn := range session.Turns {
 		requests = append(requests, `{"session_config":{"id":"chat"},`+strings.TrimPrefix(string(turn.Request), "{"))
-		st.infer(t, session.Path, requests[i], map[string]string{"Authorization": "Bearer " + []string{captured, uncaptured, captured}[i]})
+		st.infer(t, "/v1/generate", requests[i], map[string]string{"Authorization": "Bearer " + []string{captured, uncaptured, captured}[i]})
 		st.waitForRecords(t, i+1)
 	}
 	st.payloads.waitFor(t, 2)
