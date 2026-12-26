@@ -14,10 +14,7 @@ import (
 // field). Mid-conversation system/developer items stay positional, so the
 // cached prefix before them is untouched — merging them into the system field
 // would invalidate it: role:"system" messages where they stand when
-// rules.SystemInPlace is set, marker-wrapped user turns otherwise. In the native
-// form of async tools one with a user message after it is wrapped too: the API
-// takes a system message only before a reply or at the end, and the reply that
-// was there can be one that only waited and left nothing. Hoist-flagged
+// rules.SystemInPlace is set, marker-wrapped user turns otherwise. Hoist-flagged
 // items must be split off by the caller (v1.SplitHoistedSystem) before this
 // runs. cacheTTL is the request-level retention tier applied to item-anchor
 // breakpoints.
@@ -212,6 +209,7 @@ func canonicalItemsToAnthropic(items []v1.Item, cacheTTL string, rules v1.WireRu
 					systemParts = append(systemParts, s)
 					continue
 				}
+				// The API takes a system message only before a reply or at the end, and in the native form of async tools the reply after it can be one that only waited and was left out.
 				if rules.SystemInPlace && !(rules.AsyncToolsNative && userFollows(items[i+1:])) {
 					var content any = s
 					if v.CacheConfig != nil && v.CacheConfig.Anchor {
