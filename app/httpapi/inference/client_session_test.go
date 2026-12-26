@@ -49,6 +49,7 @@ var clientRequests = []struct {
 	{"thread", headersOf("User-Agent", threadUA, "Session-Id", "c1", "Thread-Id", "c1"), headerSession{"c1", "", "c1"}},
 	{"thread's subagent", headersOf("User-Agent", threadUA, "Session-Id", "c1", "Thread-Id", "c2", "X-Codex-Parent-Thread-Id", "c1"), headerSession{"c2", "c1", "c1"}},
 	{"terminal", headersOf("User-Agent", terminalUA, "X-Session-Id", "ses_1", "X-Session-Affinity", "ses_1"), headerSession{"ses_1", "", "ses_1"}},
+	{"terminal's subagent", headersOf("User-Agent", terminalUA, "X-Session-Id", "ses_2", "X-Session-Affinity", "ses_2", "X-Parent-Session-Id", "ses_1"), headerSession{"ses_2", "ses_1", "ses_2"}},
 }
 
 func productionProfiles() *clientprofile.Registry {
@@ -99,7 +100,7 @@ func TestClientSession_KnownFromHeadersOnEveryShape(t *testing.T) {
 				for _, row := range summary.Rows {
 					got[row.Group["extras.session_id"]] = row.Requests
 				}
-				if diff := cmp.Diff(map[string]int64{"s1": 3, "s2": 1, "c1": 2, "ses_1": 1}, got); diff != "" {
+				if diff := cmp.Diff(map[string]int64{"s1": 3, "s2": 1, "c1": 2, "ses_1": 1, "ses_2": 1}, got); diff != "" {
 					t.Errorf("requests by extras.session_id (-want +got):\n%s", diff)
 				}
 			})

@@ -43,6 +43,7 @@ func TestSessionNamer(t *testing.T) {
 		{"codex subagent", Codex(), map[string]string{"Session-Id": "s1", "Thread-Id": "t2", "X-Codex-Parent-Thread-Id": "t1"}, namedSession{"t2", "t1"}},
 		{"opencode without headers", OpenCode(), nil, namedSession{}},
 		{"opencode", OpenCode(), map[string]string{"X-Session-Id": "ses_1", "X-Session-Affinity": "ses_1"}, namedSession{ID: "ses_1"}},
+		{"opencode subagent", OpenCode(), map[string]string{"X-Session-Id": "ses_2", "X-Session-Affinity": "ses_2", "X-Parent-Session-Id": "ses_1"}, namedSession{"ses_2", "ses_1"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
