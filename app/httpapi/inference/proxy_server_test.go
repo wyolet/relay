@@ -33,10 +33,14 @@ type edgeOptions struct {
 	perHour   int64             // policy requests per hour; 0 = unlimited
 	transport http.RoundTripper // upstream transport; nil = the proxy's default
 	inflight  int               // admission cap; 0 = 1
+	memory    bool              // serve on an in-memory network, for a synctest bubble
+	// clientBody wraps the client's body as the route reads it; nil = as the server hands it over.
+	clientBody func(io.ReadCloser) io.ReadCloser
 }
 
 type edge struct {
-	addr     string
+	addr     string // empty on an in-memory network
+	dial     func() (net.Conn, error)
 	seen     <-chan postFlightSeen
 	adm      *httpapi.Admission
 	store    *kvtest.Recording
@@ -103,6 +107,9 @@ func proxyEdge(t *testing.T, upstreamURL string, o edgeOptions) edge {
 	rt.Use(httpmw.LimitBody(o.limit))
 	rt.Post("/anthropic/v1/messages", func(w http.ResponseWriter, r *http.Request) {
 		defer func() { returned <- struct{}{} }()
+		if o.clientBody != nil {
+			r.Body = o.clientBody(r.Body)
+		}
 		ctx := WithClassification(r.Context(), Classification{Mode: ModeProxyAuthed, Key: "relay-key", UpstreamAuth: "Bearer upstream-key", ClientIP: "203.0.113.9"})
 		handleShape(spec, d, halfDuplexOnly{w, t}, r.WithContext(withPrincipal(ctx, d.Catalog.Current(), pr, pr.Key)))
 	})
@@ -123,11 +130,20 @@ func proxyEdge(t *testing.T, upstreamURL string, o edgeOptions) edge {
 			t.Errorf("the server recovered a panic:\n%s", logs.buf.String())
 		}
 	})
+	e := edge{seen: ch, adm: adm, store: store, returned: returned}
+	if o.memory {
+		srv := httptest.NewTestServer(t, rt)
+		srv.Config.ErrorLog = log.New(logs, "", 0)
+		e.dial = memoryDialer(srv)
+		return e
+	}
 	srv := httptest.NewUnstartedServer(rt)
 	srv.Config.ErrorLog = log.New(logs, "", 0)
 	srv.Start()
 	t.Cleanup(srv.Close)
-	return edge{srv.Listener.Addr().String(), ch, adm, store, returned}
+	e.addr = srv.Listener.Addr().String()
+	e.dial = func() (net.Conn, error) { return net.Dial("tcp", e.addr) }
+	return e
 }
 
 // rawPost opens a connection and sends the head of a POST declaring a body of length bytes; the caller writes the body.
@@ -142,16 +158,32 @@ func rawChunked(t *testing.T, addr string) (net.Conn, *bufio.Reader) {
 	return rawRequest(t, addr, "Transfer-Encoding: chunked")
 }
 
+// post opens a connection to e, in memory or not, and sends the head of a POST declaring a body of length bytes.
+func (e edge) post(t *testing.T, length int) (net.Conn, *bufio.Reader) {
+	t.Helper()
+	conn, err := e.dial()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return conn, sendHead(t, conn, fmt.Sprintf("Content-Length: %d", length))
+}
+
 func rawRequest(t *testing.T, addr, framing string) (net.Conn, *bufio.Reader) {
 	t.Helper()
 	conn, err := net.Dial("tcp", addr)
 	if err != nil {
 		t.Fatal(err)
 	}
+	return conn, sendHead(t, conn, framing)
+}
+
+// sendHead sends the head of a POST with framing on conn, closed when the test ends, and returns the reader of its answer.
+func sendHead(t *testing.T, conn net.Conn, framing string) *bufio.Reader {
+	t.Helper()
 	t.Cleanup(func() { _ = conn.Close() })
 	_ = conn.SetDeadline(time.Now().Add(20 * time.Second))
 	fmt.Fprintf(conn, "POST /anthropic/v1/messages HTTP/1.1\r\nHost: relay\r\nContent-Type: application/json\r\n%s\r\n\r\n", framing)
-	return conn, bufio.NewReader(conn)
+	return bufio.NewReader(conn)
 }
 
 func readStatus(t *testing.T, br *bufio.Reader) (*http.Response, string) {

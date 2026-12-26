@@ -7,10 +7,12 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
-	"fmt"
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -47,7 +49,7 @@ func relayBinary(t *testing.T) string {
 	return bin
 }
 
-// relayProc is one relay process on its own pair of loopback ports.
+// relayProc is one relay process on a pair of ports it picked itself.
 type relayProc struct {
 	t          *testing.T
 	name       string
@@ -59,14 +61,37 @@ type relayProc struct {
 	exited     chan struct{}
 }
 
-func freePort(t *testing.T) int {
-	t.Helper()
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
+// listenURL is the loopback base URL of the listener whose bound address the relay logged with msg, "" until it has.
+func (p *relayProc) listenURL(msg string) string {
+	for line := range strings.Lines(p.logs.String()) {
+		var rec struct{ Msg, Addr string }
+		if json.Unmarshal([]byte(line), &rec) != nil || rec.Msg != msg {
+			continue
+		}
+		if _, port, err := net.SplitHostPort(rec.Addr); err == nil {
+			return "http://127.0.0.1:" + port
+		}
 	}
-	defer l.Close()
-	return l.Addr().(*net.TCPAddr).Port
+	return ""
+}
+
+// frontInference serves a URL that is known before the relay has picked its port, for a setting that must name the relay's own address. A request waits until bound is closed, when p.infer is set.
+func (p *relayProc) frontInference(bound <-chan struct{}) string {
+	srv := httptest.NewServer(&httputil.ReverseProxy{Rewrite: func(r *httputil.ProxyRequest) {
+		select {
+		case <-bound:
+		case <-p.exited:
+			return
+		}
+		target, err := url.Parse(p.infer)
+		if err != nil {
+			p.t.Errorf("inference URL %q: %v", p.infer, err)
+			return
+		}
+		r.SetURL(target)
+	}})
+	p.t.Cleanup(srv.Close)
+	return srv.URL
 }
 
 // relayEnv is the environment every relay in the suite boots with: the given
@@ -82,35 +107,37 @@ func relayEnv(w *catalogWorld, dsn string) map[string]string {
 	}
 }
 
-// startRelay boots the relay binary with env (RELAY_PORT, RELAY_CONTROL_PORT,
-// the admin token and the master key are filled in) and waits for both
-// listeners. A "{infer}" in any value becomes the inference base URL.
+// startRelay boots the relay binary with env (the admin token and the master
+// key are filled in) and waits for both listeners, on ports the relay picks: a
+// port chosen here could be taken before the relay binds it. A "{infer}" in any
+// value becomes a base URL that reaches the inference listener.
 func startRelay(t *testing.T, bin, name string, env map[string]string) *relayProc {
 	t.Helper()
-	inferPort, ctrlPort := freePort(t), freePort(t)
 	key := make([]byte, 32)
 	_, _ = rand.Read(key)
 	tok := make([]byte, 24)
 	_, _ = rand.Read(tok)
 	p := &relayProc{
 		t: t, name: name,
-		infer:      fmt.Sprintf("http://127.0.0.1:%d", inferPort),
-		control:    fmt.Sprintf("http://127.0.0.1:%d", ctrlPort),
 		adminToken: base64.RawURLEncoding.EncodeToString(tok),
 		logs:       &lockedBuffer{},
 		exited:     make(chan struct{}),
 	}
 	cfgDir := t.TempDir()
 	vars := map[string]string{
-		"RELAY_PORT":         strconv.Itoa(inferPort),
-		"RELAY_CONTROL_PORT": strconv.Itoa(ctrlPort),
+		"RELAY_PORT":         "0",
+		"RELAY_CONTROL_PORT": "0",
 		"RELAY_ADMIN_TOKEN":  p.adminToken,
 		"RELAY_MASTER_KEY":   base64.StdEncoding.EncodeToString(key),
 		"RELAY_CONFIG_DIR":   cfgDir,
 		"RELAY_EVENTLOG_DIR": t.TempDir(),
 	}
+	bound := make(chan struct{})
 	for k, v := range env {
-		vars[k] = strings.ReplaceAll(v, "{infer}", p.infer)
+		if strings.Contains(v, "{infer}") {
+			v = strings.ReplaceAll(v, "{infer}", p.frontInference(bound))
+		}
+		vars[k] = v
 	}
 	cmd := exec.Command(bin)
 	cmd.Dir = cfgDir
@@ -139,6 +166,17 @@ func startRelay(t *testing.T, bin, name string, env map[string]string) *relayPro
 		case <-p.exited:
 			t.Fatalf("relay %s exited at boot:\n%s", name, tail(p.logs.String(), 60))
 		default:
+		}
+		if p.infer == "" {
+			if p.infer = p.listenURL("relay inference listening"); p.infer == "" {
+				return false
+			}
+			close(bound)
+		}
+		if p.control == "" {
+			if p.control = p.listenURL("relay control listening"); p.control == "" {
+				return false
+			}
 		}
 		for _, u := range []string{p.infer + "/livez", p.control + "/api/livez"} {
 			res, err := http.Get(u)
