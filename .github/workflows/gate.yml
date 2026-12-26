@@ -159,7 +159,6 @@ jobs:
       - name: Settings
         if: steps.label.outputs.skip != 'true'
         env:
-          CI_PLUGIN_REPOSITORY: ${{ vars.CI_PLUGIN_REPOSITORY != '' }}
           CI_PLUGIN_KEY: ${{ secrets.CI_PLUGIN_KEY != '' }}
           ANTHROPIC_BASE_URL: ${{ vars.ANTHROPIC_BASE_URL != '' }}
           RELAY_API_KEY: ${{ secrets.RELAY_API_KEY != '' }}
@@ -168,10 +167,17 @@ jobs:
           REVIEW_APP_KEY: ${{ secrets.REVIEW_APP_KEY != '' }}
         run: |
           missing=0
-          for name in CI_PLUGIN_REPOSITORY CI_PLUGIN_KEY ANTHROPIC_BASE_URL RELAY_API_KEY CLICKUP_TOKEN REVIEW_APP_ID REVIEW_APP_KEY; do
+          for name in CI_PLUGIN_KEY ANTHROPIC_BASE_URL RELAY_API_KEY CLICKUP_TOKEN REVIEW_APP_ID REVIEW_APP_KEY; do
             [ "${!name}" = true ] || { echo "::error::$name is not set in this repository"; missing=1; }
           done
           exit "$missing"
+
+      - id: plugin
+        if: steps.label.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CI_PLUGIN_KEY: ${{ secrets.CI_PLUGIN_KEY }}
+        run: .label/scripts/mask-plugin-repository.sh
 
       - name: Claude Code token
         if: steps.label.outputs.skip != 'true'
@@ -194,7 +200,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         if: steps.label.outputs.skip != 'true'
         with:
-          repository: ${{ vars.CI_PLUGIN_REPOSITORY }}
+          repository: ${{ steps.plugin.outputs.repository }}
           ssh-key: ${{ secrets.CI_PLUGIN_KEY }}
           path: .ci-plugin
           persist-credentials: false
