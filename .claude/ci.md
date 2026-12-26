@@ -91,11 +91,13 @@ Configuration, set by the repository's owner:
 | `CI_PLUGIN_KEY` | secret | a read-only deploy key of that repository |
 | `ANTHROPIC_BASE_URL` | variable | relay's Anthropic-shape base URL |
 | `RELAY_API_KEY` | secret | the relay key the reviewers use |
+| `CLAUDE_CODE_OAUTH_TOKEN` | secret, optional | a Claude Code token for the review jobs |
+| `CLAUDE_CODE_OAUTH_TOKEN_EXPIRES` | variable, optional | the day it ends, as `YYYY-MM-DD`; with fewer than 30 days left the jobs warn |
 | `CLICKUP_TOKEN` | secret | a token that can read the spec's Doc; the spec check only |
 | `REVIEW_APP_ID` | variable | the review app's ID |
 | `REVIEW_APP_KEY` | secret | the review app's private key |
 
-A job that misses a setting fails and names it.
+A job that misses a setting that isn't optional fails and names it.
 
 ### The two apps
 
