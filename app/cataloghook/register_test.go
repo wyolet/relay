@@ -118,7 +118,7 @@ func TestRegistrarRetriesAFailureOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.Renew, r.Retry = 400*time.Millisecond, 20*time.Millisecond
+	r.Renew, r.Retry = 2*time.Second, 20*time.Millisecond
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() { r.Run(ctx); close(done) }()

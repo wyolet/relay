@@ -60,6 +60,15 @@ func (cl client) mustGet(t *testing.T) {
 	}
 }
 
+// setIdleSince makes every idle conn idle since at.
+func setIdleSince(l *Listener, at time.Time) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for c := l.idleHead; c != nil; c = c.next {
+		c.idleSince = at
+	}
+}
+
 func TestOldestIdleConnClosedForQueued(t *testing.T) {
 	l := listen(t, 2, 4, 5*time.Second)
 	startServer(t, l, noContent)
@@ -67,7 +76,8 @@ func TestOldestIdleConnClosedForQueued(t *testing.T) {
 
 	old := newClient(t, l)
 	old.mustGet(t)
-	time.Sleep(minIdleAge + 100*time.Millisecond)
+	waitFor(t, "one idle conn", func() bool { _, _, idle := l.counts(); return idle == 1 })
+	setIdleSince(l, time.Now().Add(-minIdleAge))
 	recent := newClient(t, l)
 	recent.mustGet(t)
 	waitFor(t, "two idle conns", func() bool { _, _, idle := l.counts(); return idle == 2 })
@@ -83,8 +93,9 @@ func TestOldestIdleConnClosedForQueued(t *testing.T) {
 		t.Fatalf("idle closed = %v, want 1", got)
 	}
 
-	// Both held conns have been idle for less than the minimum age, so the next conn waits.
+	// Both held conns are idle for less than the minimum age, however slow the test runs, so the next conn waits.
 	waitFor(t, "two idle conns", func() bool { _, _, idle := l.counts(); return idle == 2 })
+	setIdleSince(l, time.Now().Add(time.Minute))
 	late := newClient(t, l)
 	if _, err := get(late.c, late.br, 200*time.Millisecond); !errors.Is(err, os.ErrDeadlineExceeded) {
 		t.Fatalf("conn past the cap with only recently idle conns: %v, want it to wait", err)

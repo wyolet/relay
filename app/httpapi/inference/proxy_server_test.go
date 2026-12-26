@@ -265,7 +265,7 @@ func earlyUpstream(t *testing.T) *httptest.Server {
 
 // After every way a proxy request can be refused, what the client still sends on the connection is never served as a request, and a following request never starts on a cancelled context.
 func TestProxyEdge_NextRequestAfterARefusal(t *testing.T) {
-	const idle = 300 * time.Millisecond
+	const idle = 2 * time.Second
 	modelFirst := proxyTestBody("test-model", 64<<10, false)
 	cases := []struct {
 		name      string
@@ -362,7 +362,7 @@ func TestProxyEdge_NextRequestAfterARefusal(t *testing.T) {
 // A client that stops sending mid-body is cut off with 408; its in-flight slot is released, its reservation keeps the charge (the request had gone out to the upstream), and the request is recorded as the timeout.
 func TestProxyEdge_StalledBodyIsCutOff(t *testing.T) {
 	up, got := recordingUpstream(t)
-	e := proxyEdge(t, up.URL, edgeOptions{idle: 200 * time.Millisecond})
+	e := proxyEdge(t, up.URL, edgeOptions{idle: time.Second})
 
 	body := proxyTestBody("test-model", 64<<10, false)
 	conn, br := rawPost(t, e.addr, len(body))

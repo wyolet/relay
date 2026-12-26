@@ -52,7 +52,7 @@ func runCallerRefusalMakesNoPick(t *testing.T, s kvtest.ScriptStore) {
 	store := kvtest.NewRecording(s)
 	now := time.Now()
 	sel := keypool.New(store, slog.Default(), func() time.Time { return now }, nil)
-	lim := lua.New(pkgratelimit.New(store, slog.Default(), nil))
+	lim := lua.New(pkgratelimit.New(store, slog.Default(), hourStart()))
 	reached := make(hostReached, 1)
 	p := &Pipeline{Limiter: lim, Selector: sel, Logger: slog.Default(), HostHealth: reached}
 
@@ -178,7 +178,8 @@ func runWarmMakesNoStoreCall(t *testing.T, s kvtest.ScriptStore) {
 	// Admission and picks run on the recorded store; the sync and refreshes on s, as on the post-flight client.
 	store := kvtest.NewRecording(s)
 	ps := keypool.NewPickState(s, time.Minute, slog.Default())
-	h := hybrid.New(lua.New(pkgratelimit.New(store, slog.Default(), nil)), store, s, time.Second)
+	clock := hourStart()
+	h := hybrid.New(lua.New(pkgratelimit.New(store, slog.Default(), clock)), store, s, time.Second).WithClock(clock)
 	p := &Pipeline{Limiter: h, Selector: keypool.New(store, slog.Default(), nil, nil).WithPickState(ps), Logger: slog.Default()}
 
 	// An hour's window leaves far more room than one sync interval spends, so the counters stay local.

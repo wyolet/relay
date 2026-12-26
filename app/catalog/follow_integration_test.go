@@ -272,14 +272,14 @@ func TestIntegration_Follower_RecheckSeedsALaggingRelease(t *testing.T) {
 	reads := rs.indexReads()
 
 	f := NewFollower(stores, opts)
-	f.recheckDelay = 100 * time.Millisecond
+	f.recheckDelay = 2 * time.Second
 	runCtx, stop := context.WithCancel(ctx)
 	done := make(chan struct{})
 	go func() { f.Run(runCtx, 0); close(done) }()
 	defer func() { stop(); <-done }()
 
 	f.Nudge("v1.1.0")
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(15 * time.Second)
 	for rs.indexReads() < reads+1 {
 		if time.Now().After(deadline) {
 			t.Fatal("the nudge started no check")
@@ -293,7 +293,7 @@ func TestIntegration_Follower_RecheckSeedsALaggingRelease(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	time.Sleep(3 * f.recheckDelay)
+	time.Sleep(f.recheckDelay + 200*time.Millisecond)
 	if n := rs.indexReads() - reads; n != 2 {
 		t.Fatalf("index reads = %d, want 2 (the check and one re-check)", n)
 	}

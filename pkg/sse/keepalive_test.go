@@ -5,6 +5,7 @@ import (
 	"context"
 	"net/http/httptest"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -13,7 +14,9 @@ var testFrame = []byte(": keepalive\n\n")
 func countFrames(b []byte) int { return bytes.Count(b, testFrame) }
 
 // An upstream gap longer than the interval must produce a keepalive — one per elapsed interval, so a gap of 1.5 intervals yields exactly one.
-func TestKeepAlive_IdleGapEmitsFrame(t *testing.T) {
+func TestKeepAlive_IdleGapEmitsFrame(t *testing.T) { synctest.Test(t, testKeepAliveIdleGapEmitsFrame) }
+
+func testKeepAliveIdleGapEmitsFrame(t *testing.T) {
 	w := httptest.NewRecorder()
 	k := NewKeepAlive(w, testFrame, 200*time.Millisecond)
 	k.Start(context.Background())
@@ -27,6 +30,10 @@ func TestKeepAlive_IdleGapEmitsFrame(t *testing.T) {
 
 // A stream that keeps writing must never get a keepalive spliced into it.
 func TestKeepAlive_ActiveStreamEmitsNothing(t *testing.T) {
+	synctest.Test(t, testKeepAliveActiveStreamEmitsNothing)
+}
+
+func testKeepAliveActiveStreamEmitsNothing(t *testing.T) {
 	w := httptest.NewRecorder()
 	k := NewKeepAlive(w, testFrame, 50*time.Millisecond)
 	k.Start(context.Background())
@@ -90,6 +97,10 @@ func TestKeepAlive_DisabledPassesThrough(t *testing.T) {
 
 // A cancelled request context ends the keepalive without a Stop call.
 func TestKeepAlive_ContextCancelStopsLoop(t *testing.T) {
+	synctest.Test(t, testKeepAliveContextCancelStopsLoop)
+}
+
+func testKeepAliveContextCancelStopsLoop(t *testing.T) {
 	w := httptest.NewRecorder()
 	k := NewKeepAlive(w, testFrame, 30*time.Millisecond)
 	ctx, cancel := context.WithCancel(context.Background())

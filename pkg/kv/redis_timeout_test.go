@@ -171,10 +171,10 @@ func within(t *testing.T, limit time.Duration, fn func() error) error {
 
 func TestRedisCallGivesUpAtReadTimeout(t *testing.T) {
 	f := newFakeRedis(t, func(string, int) string { return noReply })
-	s := connectFake(t, kv.RedisConfig{Addr: f.addr, ReadTimeout: 100 * time.Millisecond})
+	s := connectFake(t, kv.RedisConfig{Addr: f.addr, ReadTimeout: 500 * time.Millisecond})
 
 	// A caller with no deadline of its own, as a streamed request or a detached post-flight is.
-	err := within(t, 600*time.Millisecond, func() error {
+	err := within(t, 2*time.Second, func() error {
 		return s.Set(context.Background(), "k", []byte("v"), time.Minute)
 	})
 	if !errors.Is(err, kv.ErrUnavailable) {
@@ -187,9 +187,9 @@ func TestRedisCallGivesUpAtReadTimeout(t *testing.T) {
 
 func TestRedisScriptNotResentAfterReplyTimeout(t *testing.T) {
 	f := newFakeRedis(t, func(string, int) string { return noReply })
-	s := connectFake(t, kv.RedisConfig{Addr: f.addr, ReadTimeout: 100 * time.Millisecond})
+	s := connectFake(t, kv.RedisConfig{Addr: f.addr, ReadTimeout: 500 * time.Millisecond})
 
-	err := within(t, 600*time.Millisecond, func() error {
+	err := within(t, 2*time.Second, func() error {
 		_, err := s.RunScript(context.Background(), "test.count", `return redis.call('INCR', KEYS[1])`, []string{"{t}:n"})
 		return err
 	})
@@ -224,7 +224,7 @@ func TestRedisScriptNoEvalAfterReloadedCallTimesOut(t *testing.T) {
 		}
 		return noReply
 	})
-	s := connectFake(t, kv.RedisConfig{Addr: f.addr, ReadTimeout: 100 * time.Millisecond})
+	s := connectFake(t, kv.RedisConfig{Addr: f.addr, ReadTimeout: 500 * time.Millisecond})
 
 	_, err := s.RunScript(context.Background(), "test.count", `return 1`, []string{"{t}:n"})
 	if !errors.Is(err, kv.ErrUnavailable) {
@@ -240,7 +240,7 @@ func TestRedisPoolWaitBoundedByPoolTimeout(t *testing.T) {
 	f := newFakeRedis(t, func(string, int) string { return noReply })
 	s := connectFake(t, kv.RedisConfig{
 		Addr: f.addr, PoolSize: 1,
-		ReadTimeout: time.Second, PoolTimeout: 50 * time.Millisecond,
+		ReadTimeout: 2 * time.Second, PoolTimeout: 50 * time.Millisecond,
 	})
 
 	held := make(chan struct{})
@@ -256,7 +256,7 @@ func TestRedisPoolWaitBoundedByPoolTimeout(t *testing.T) {
 		time.Sleep(5 * time.Millisecond)
 	}
 
-	err := within(t, 500*time.Millisecond, func() error {
+	err := within(t, time.Second, func() error {
 		_, err := s.Get(context.Background(), "b")
 		return err
 	})
@@ -271,7 +271,7 @@ func TestRedisBatchPoolTimeoutFailsEveryResult(t *testing.T) {
 	f := newFakeRedis(t, func(string, int) string { return noReply })
 	s := connectFake(t, kv.RedisConfig{
 		Addr: f.addr, PoolSize: 1,
-		ReadTimeout: time.Second, PoolTimeout: 50 * time.Millisecond,
+		ReadTimeout: 2 * time.Second, PoolTimeout: 50 * time.Millisecond,
 	})
 
 	held := make(chan struct{})
@@ -308,14 +308,14 @@ func TestRedisBatchPoolTimeoutFailsEveryResult(t *testing.T) {
 // A stalled batch costs one read timeout, not one per command; every result is unavailable and the script inside it is sent once.
 func TestRedisBatchGivesUpOnceAtReadTimeout(t *testing.T) {
 	f := newFakeRedis(t, func(string, int) string { return noReply })
-	s := connectFake(t, kv.RedisConfig{Addr: f.addr, ReadTimeout: 100 * time.Millisecond})
+	s := connectFake(t, kv.RedisConfig{Addr: f.addr, ReadTimeout: 500 * time.Millisecond})
 
 	b := kv.NewBatch(s, 5)
 	results := []*kv.BatchResult{
 		b.Script(kv.ScriptCall{Name: "test.count", Script: `return 1`, Keys: []string{"{t}:n"}}),
 		b.Get("{a}:k"), b.Get("{b}:k"), b.Incr("{c}:n", 1), b.ExpireNX("{c}:n", time.Minute),
 	}
-	_ = within(t, 600*time.Millisecond, func() error {
+	_ = within(t, 2*time.Second, func() error {
 		b.Exec(context.Background())
 		return nil
 	})

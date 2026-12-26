@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/wyolet/relay/pkg/lifecycle"
@@ -105,7 +106,9 @@ func (a timeoutAdapter) Call(ctx context.Context, _ Upstream, _ string, _ []byte
 }
 
 // The adapter's cap reaches the call context, an upstream past it fails the request with the deadline, and the key is not charged a failure.
-func TestRunUpstreamTimeout(t *testing.T) {
+func TestRunUpstreamTimeout(t *testing.T) { synctest.Test(t, testRunUpstreamTimeout) }
+
+func testRunUpstreamTimeout(t *testing.T) {
 	h := newTierFullHarness(t, 2, 0)
 	var left time.Duration
 	req := h.request(lifecycle.NewContext("req", "pipeline", time.Now()), h.hops)

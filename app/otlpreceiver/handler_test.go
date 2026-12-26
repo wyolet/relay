@@ -297,12 +297,14 @@ func newFixtureWith(t *testing.T, o fixtureOptions) *fixture {
 	if o.markerStore != nil {
 		markers = otlpreceiver.NewMarkers(o.markerStore)
 	}
+	now := time.Now()
+	clock := func() time.Time { return now } // no rate limit window ends between two exports
 	h := otlpreceiver.New(otlpreceiver.Options{
 		Enabled:     func() bool { return fx.enabled },
 		Snapshot:    cat.Current,
 		Usage:       fx,
 		Markers:     markers,
-		Limiter:     pkgratelimit.New(state, slog.New(slog.DiscardHandler), nil),
+		Limiter:     pkgratelimit.New(state, slog.New(slog.DiscardHandler), clock),
 		Pricer:      usagelog.NewPricer(func(id string) (*pricing.Pricing, bool) { return cat.Current().Pricing(id) }),
 		SpanMappers: []otlp.SpanMapper{genai.Mapper{}},
 		LogMappers:  []otlp.LogMapper{genai.Mapper{}},

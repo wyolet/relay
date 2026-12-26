@@ -16,7 +16,7 @@ import (
 const keepAliveInterval = 50 * time.Millisecond
 
 // upstreamSilence is long enough for several keepalive intervals to elapse.
-const upstreamSilence = 300 * time.Millisecond
+const upstreamSilence = time.Second
 
 // keepAliveRegistry registers the CC + Anthropic shapes with their real translators, so the emitted frame is the one that shape actually declares.
 func keepAliveRegistry() *adapter.Registry {

@@ -7,6 +7,7 @@ import (
 	"runtime"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/google/go-cmp/cmp"
@@ -142,7 +143,9 @@ func TestCheck_TimeoutAndOneAtATime(t *testing.T) {
 }
 
 // A build that outlives the bound answers ErrCheckTimeout and keeps the slot until it ends; checks asked for meanwhile answer at once and start no build; once it ends, the next check builds.
-func TestCheck_BuildOutlivesTheBound(t *testing.T) {
+func TestCheck_BuildOutlivesTheBound(t *testing.T) { synctest.Test(t, testCheckBuildOutlivesTheBound) }
+
+func testCheckBuildOutlivesTheBound(t *testing.T) {
 	b := newBasic()
 	h := b.w.start(t)
 	const bound = 200 * time.Millisecond
@@ -185,6 +188,10 @@ func TestCheck_BuildOutlivesTheBound(t *testing.T) {
 
 // A baseline built after the check, under its slot, is held to the check's bound: past it, Baseline answers ErrCheckTimeout, and checks asked for meanwhile answer at once instead of waiting for it; once it ends, the next check runs.
 func TestCheck_BaselineOutlivesTheBound(t *testing.T) {
+	synctest.Test(t, testCheckBaselineOutlivesTheBound)
+}
+
+func testCheckBaselineOutlivesTheBound(t *testing.T) {
 	b := newBasic()
 	h := b.w.start(t)
 	const bound = 200 * time.Millisecond
@@ -231,7 +238,9 @@ func TestCheck_BaselineOutlivesTheBound(t *testing.T) {
 }
 
 // Work a writer runs on what the check found is held to the check's bound and ctx: past the bound it answers ErrCheckTimeout and the work's ctx ends, so work reading it stops; a ctx that ends answers its error.
-func TestCheck_WithinTheBound(t *testing.T) {
+func TestCheck_WithinTheBound(t *testing.T) { synctest.Test(t, testCheckWithinTheBound) }
+
+func testCheckWithinTheBound(t *testing.T) {
 	b := newBasic()
 	h := b.w.start(t)
 	const bound = 200 * time.Millisecond

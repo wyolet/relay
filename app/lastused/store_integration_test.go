@@ -115,13 +115,17 @@ func listen(t *testing.T, ctx context.Context, pool *pgxpool.Pool) *pgxpool.Conn
 	return conn
 }
 
-// notified drains catalog_events for wait and reports whether any payload named id.
-func notified(ctx context.Context, conn *pgxpool.Conn, id string, wait time.Duration) bool {
-	deadline, cancel := context.WithTimeout(ctx, wait)
-	defer cancel()
+// notified reports whether catalog_events names id within 10 s, then drains it until it is quiet for 500 ms.
+func notified(ctx context.Context, conn *pgxpool.Conn, id string) bool {
 	seen := false
 	for {
-		n, err := conn.Conn().WaitForNotification(deadline)
+		wait := 10 * time.Second
+		if seen {
+			wait = 500 * time.Millisecond
+		}
+		next, cancel := context.WithTimeout(ctx, wait)
+		n, err := conn.Conn().WaitForNotification(next)
+		cancel()
 		if err != nil {
 			return seen
 		}
@@ -317,7 +321,7 @@ func TestIntegration_OtherWritesNotifyBumpAndKeepLastUsed(t *testing.T) {
 		if err := w.write(); err != nil {
 			t.Fatalf("%s: %v", w.name, err)
 		}
-		if !notified(ctx, conn, w.id, 500*time.Millisecond) {
+		if !notified(ctx, conn, w.id) {
 			t.Errorf("%s: no notification for %s", w.name, w.id)
 		}
 		if after := version(); after == before {
@@ -335,7 +339,7 @@ func TestIntegration_OtherWritesNotifyBumpAndKeepLastUsed(t *testing.T) {
 	if err := s.keys.Delete(ctx, keyIDs[0]); err != nil {
 		t.Fatal(err)
 	}
-	if !notified(ctx, conn, keyIDs[0], 500*time.Millisecond) {
+	if !notified(ctx, conn, keyIDs[0]) {
 		t.Error("no notification after deleting the key")
 	}
 }

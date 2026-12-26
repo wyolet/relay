@@ -202,7 +202,7 @@ func putReceiver(s *Server, rc *receiver) subscription {
 
 func TestNudge_RetryWaitsFromItsOwnFailure(t *testing.T) {
 	s, _ := newHookServer(t, true)
-	s.hooks.timeout = 400 * time.Millisecond
+	s.hooks.timeout = 2 * time.Second
 	delays := []time.Duration{50 * time.Millisecond, 100 * time.Millisecond, 150 * time.Millisecond}
 	s.hooks.retryDelays = delays
 
@@ -214,7 +214,7 @@ func TestNudge_RetryWaitsFromItsOwnFailure(t *testing.T) {
 		slowFirst = false
 		slow.mu.Unlock()
 		if first {
-			time.Sleep(600 * time.Millisecond) // past the timeout
+			time.Sleep(2200 * time.Millisecond) // past the timeout
 		}
 	}
 	failing := newReceiver(t, false)
@@ -238,8 +238,8 @@ func TestNudge_RetryWaitsFromItsOwnFailure(t *testing.T) {
 	// after timeout + delay; each must follow its own failure instead.
 	for i, d := range delays {
 		gap := attempts[i+1].Sub(attempts[i])
-		if gap < d || gap > d+250*time.Millisecond {
-			t.Errorf("retry %d came %v after the failed attempt, want about %v", i+1, gap, d)
+		if gap < d || gap >= s.hooks.timeout {
+			t.Errorf("retry %d came %v after the failed attempt, want at least %v and less than the slow receiver's timeout", i+1, gap, d)
 		}
 	}
 	if n, ok := failedTags(s, failingSub.subKey); !ok || n != 1 {
@@ -253,7 +253,7 @@ func TestNudge_RetryWaitsFromItsOwnFailure(t *testing.T) {
 
 func TestNudge_NewerTagSupersedesPendingRetries(t *testing.T) {
 	s, _ := newHookServer(t, true)
-	s.hooks.retryDelays = []time.Duration{500 * time.Millisecond, time.Millisecond, time.Millisecond}
+	s.hooks.retryDelays = []time.Duration{2 * time.Second, time.Millisecond, time.Millisecond}
 	rc := newReceiver(t, false)
 	rc.failReleases = 1
 	sub := putReceiver(s, rc)

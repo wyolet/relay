@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/wyolet/relay/pkg/engine"
@@ -15,10 +16,15 @@ func upsert(id string, ver int64) engine.Event {
 }
 
 func TestNotifiedEventsPublishOneGenerationPerBatch(t *testing.T) {
+	synctest.Test(t, testNotifiedEventsPublishOneGenerationPerBatch)
+}
+
+func testNotifiedEventsPublishOneGenerationPerBatch(t *testing.T) {
 	r := newRig(t, engine.Options{Debounce: 100 * time.Millisecond})
 	r.load()
 	r.items.set(&item{ID: "i1", Ver: 1}, &item{ID: "i2", Ver: 1}, &item{ID: "i3", Ver: 1})
 	r.e.Notify(upsert("i1", 1))
+	synctest.Wait() // a drain that does not wait for the debounce publishes here
 	r.e.Notify(upsert("i2", 1))
 	r.e.Notify(upsert("i3", 1))
 
