@@ -42,7 +42,11 @@ func TestDispatch_SendsTheBodyOfTheSDKClient(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	bindings := strings.Split(strings.TrimSpace(string(rows)), "\n")[2:]
+	lines := strings.Split(strings.TrimSpace(string(rows)), "\n")
+	if len(lines) < 2 {
+		t.Fatal("pinned.tsv has no header")
+	}
+	columns, bindings := strings.Split(lines[1], "\t"), lines[2:]
 	if len(bindings) == 0 || len(histories) == 0 {
 		t.Fatalf("%d bindings and %d histories recorded", len(bindings), len(histories))
 	}
@@ -56,8 +60,16 @@ func TestDispatch_SendsTheBodyOfTheSDKClient(t *testing.T) {
 	t.Cleanup(upstream.Close)
 
 	for _, row := range bindings {
-		f := strings.Split(row, "\t")
-		hostName, baseURL, provider, model, upstreamModel, shape := f[0], f[1], f[2], f[3], f[4], adapters.Name(f[5])
+		values := strings.Split(row, "\t")
+		column := func(name string) string {
+			i := slices.Index(columns, name)
+			if i < 0 || len(values) != len(columns) {
+				t.Fatalf("no column %s in %q", name, row)
+			}
+			return values[i]
+		}
+		hostName, baseURL, provider := column("host"), column("base_url"), column("provider")
+		model, upstreamModel, shape := column("model"), column("upstream"), adapters.Name(column("shape"))
 		t.Run(model+"@"+hostName+" as "+upstreamModel, func(t *testing.T) {
 			d, pr := buildModelHopsDeps(t, provider, model, nil, hopFixture{host: hostName, url: upstream.URL, adapter: shape, upstreamName: upstreamModel})
 			useSpecs(&d, specsAtAddress(shape, baseURL))

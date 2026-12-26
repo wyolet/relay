@@ -1,5 +1,12 @@
-// Package policytest holds the model references no policy accepts, for the tests of every place a policy is written or read. It holds data only: each test drives its own surface.
+// Package policytest holds the model references no policy accepts, for the tests of every place a policy is written or read. Each test drives its own surface.
 package policytest
+
+import (
+	"encoding/json"
+	"testing"
+
+	"github.com/wyolet/relay/pkg/catalogkind/manifest"
+)
 
 // RefusedRef is a model reference and the text it is refused with.
 type RefusedRef struct {
@@ -33,6 +40,25 @@ func Malformed() []RefusedRef {
 		{"@bed*rock", `modelref "@bed*rock": host "bed*rock" contains *: refs take no patterns; leave the host out to match every one`},
 		{"open*", `modelref "open*": provider "open*" contains *: refs take no patterns; leave the provider out to match every one`},
 	}
+}
+
+// Refused returns every reference a policy refuses, with what a manifest that holds it is refused with.
+func Refused() []RefusedRef {
+	refused := NamingAHost()
+	for _, r := range Malformed() {
+		refused = append(refused, RefusedRef{Ref: r.Ref, Err: "models: " + r.Err})
+	}
+	return refused
+}
+
+// Manifest returns the YAML document of a policy named p that holds only ref.
+func Manifest(t testing.TB, ref string) string {
+	t.Helper()
+	quoted, err := json.Marshal(ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return "apiVersion: " + manifest.APIVersion + "\nkind: Policy\nmetadata:\n  name: p\n  owner: {kind: system}\nspec:\n  models: [" + string(quoted) + "]\n"
 }
 
 // NamingAHost returns well-formed references a policy refuses because they name a host. Err is what the policy's own validation says; the names are ones a test's catalog can serve.

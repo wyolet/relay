@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/json"
 	"errors"
 	"os"
 	"os/exec"
@@ -9,7 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/wyolet/relay/app/manifest"
 	"github.com/wyolet/relay/pkg/catalogkind/policy/policytest"
 )
 
@@ -25,20 +23,11 @@ func TestMain(m *testing.M) {
 }
 
 func TestRefusesPolicyModelRefs(t *testing.T) {
-	refused := policytest.NamingAHost()
-	for _, r := range policytest.Malformed() {
-		refused = append(refused, policytest.RefusedRef{Ref: r.Ref, Err: "models: " + r.Err})
-	}
-	for _, tc := range refused {
+	for _, tc := range policytest.Refused() {
 		t.Run(tc.Ref, func(t *testing.T) {
 			t.Parallel()
-			ref, err := json.Marshal(tc.Ref)
-			if err != nil {
-				t.Fatal(err)
-			}
 			dir := t.TempDir()
-			doc := "apiVersion: " + manifest.APIVersion + "\nkind: Policy\nmetadata:\n  name: p\n  owner: {kind: system}\nspec:\n  models: [" + string(ref) + "]\n"
-			if err := os.WriteFile(filepath.Join(dir, "policy.yaml"), []byte(doc), 0o600); err != nil {
+			if err := os.WriteFile(filepath.Join(dir, "policy.yaml"), []byte(policytest.Manifest(t, tc.Ref)), 0o600); err != nil {
 				t.Fatal(err)
 			}
 			cmd := exec.Command(os.Args[0], dir)

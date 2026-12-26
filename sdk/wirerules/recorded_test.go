@@ -117,6 +117,13 @@ func TestRecordedBindings(t *testing.T) {
 	}
 }
 
+// A host's Chat Completions rules leave its other shapes alone: deepseek is sent every history in Messages as a host without rules is.
+func TestRecordedBodies_MessagesToAChatCompletionsHost(t *testing.T) {
+	b := binding{host: "deepseek", baseURL: "https://api.deepseek.com/anthropic", provider: "deepseek", model: "deepseek-flash", upstream: "deepseek-flash", shape: "anthropic"}
+	want := answer{chatRules: "reasoning_content+empty_reasoning", messagesRules: noRules, bodies: "anthropic"}
+	compare(t, b, "catalog name", want, rulesOf(nameTarget(b)), nameClient(t, b), loadHistories(t), readBodies(t))
+}
+
 // The recorded bindings are those of the release versions.env pins.
 func TestRecordedPinnedVersion(t *testing.T) {
 	env, err := os.ReadFile("../../versions.env")

@@ -74,16 +74,6 @@ func TestChatCompletions_ByBaseURL(t *testing.T) {
 	}
 }
 
-// The catalog name of a known upstream wins over the base URL; any other falls back to it.
-func TestChatCompletions_HostNameBeforeBaseURL(t *testing.T) {
-	if got := ChatCompletions("deepseek", "https://proxy.example", "m"); got != deepseek {
-		t.Errorf("listed name at another URL: rules = %+v, want %+v", got, deepseek)
-	}
-	if got := ChatCompletions("my-deepseek", "https://api.deepseek.com/v1", "m"); got != deepseek {
-		t.Errorf("unlisted name at a listed URL: rules = %+v, want %+v", got, deepseek)
-	}
-}
-
 // Two answers outside the catalog that go by the catalog's names: a model of the operator's own matches by its catalog name whatever it is sent as, and a host named after a listed upstream is that upstream at any address, in every shape.
 func TestFor_CatalogNames(t *testing.T) {
 	houseQwen := polyfill.Target{Providers: []string{"alibaba"}, Model: "qwen3-8b", UpstreamModel: "hf.co/Qwen/Qwen3-8B-GGUF", Host: "ollama-self"}

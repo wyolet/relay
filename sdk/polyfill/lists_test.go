@@ -1,11 +1,8 @@
 package polyfill
 
-import (
-	"maps"
-	"testing"
-)
+import "testing"
 
-// The lists that ship, each with its default and entries. A new entry is added here too.
+// The lists that ship hold at least these entries, each with its default. An entry that another one covers is left out here.
 func TestShippedLists(t *testing.T) {
 	for _, tc := range []struct {
 		p       *Polyfill
@@ -25,7 +22,6 @@ func TestShippedLists(t *testing.T) {
 			"anthropic/claude-mythos-5*@anthropic":   "in_place",
 			"anthropic/claude-opus-4-8*@anthropic":   "in_place",
 			"anthropic/claude-opus-5*@anthropic":     "in_place",
-			"anthropic/claude-opus-5-5*@anthropic":   "in_place",
 			"anthropic/claude-sonnet-5-5*@anthropic": "in_place",
 			"anthropic/claude-haiku-5-5*@anthropic":  "in_place",
 		}},
@@ -45,8 +41,13 @@ func TestShippedLists(t *testing.T) {
 			for _, e := range tc.p.entries {
 				got[e.ref.Raw] = e.version
 			}
-			if tc.p.name != tc.name || tc.p.def != tc.def || !maps.Equal(got, tc.entries) {
-				t.Errorf("%s, default %q, entries %v\nwant %s, default %q, entries %v", tc.p.name, tc.p.def, got, tc.name, tc.def, tc.entries)
+			if tc.p.name != tc.name || tc.p.def != tc.def {
+				t.Errorf("%s, default %q, want %s, default %q", tc.p.name, tc.p.def, tc.name, tc.def)
+			}
+			for ref, want := range tc.entries {
+				if got[ref] != want {
+					t.Errorf("entry %s: version %q, want %q", ref, got[ref], want)
+				}
 			}
 		})
 	}

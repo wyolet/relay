@@ -2,7 +2,6 @@ package apply
 
 import (
 	"context"
-	"encoding/json"
 	"strings"
 	"testing"
 
@@ -22,17 +21,9 @@ func TestApplyRefusesModelRefs(t *testing.T) {
 		{"create", &Rows{}},
 		{"update", &Rows{Policies: []*policy.Policy{{Meta: meta.Metadata{ID: meta.NewID(), Name: "p", Owner: meta.Global}}}}},
 	} {
-		refused := policytest.NamingAHost()
-		for _, r := range policytest.Malformed() {
-			refused = append(refused, policytest.RefusedRef{Ref: r.Ref, Err: "models: " + r.Err})
-		}
-		for _, tc := range refused {
+		for _, tc := range policytest.Refused() {
 			t.Run(plan.name+" "+tc.Ref, func(t *testing.T) {
-				ref, err := json.Marshal(tc.Ref)
-				if err != nil {
-					t.Fatal(err)
-				}
-				docs, err := manifest.Parse(strings.NewReader("apiVersion: " + manifest.APIVersion + "\nkind: Policy\nmetadata:\n  name: p\n  owner: {kind: system}\nspec:\n  models: [" + string(ref) + "]\n"))
+				docs, err := manifest.Parse(strings.NewReader(policytest.Manifest(t, tc.Ref)))
 				if err != nil {
 					t.Fatal(err)
 				}
