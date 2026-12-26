@@ -389,7 +389,7 @@ func prepareCanonical(ctx context.Context, d Deps, w http.ResponseWriter, in Dis
 		surfaceDroppedParams(w, req.Model.Meta.Name, stripCanonicalParams(canonReq, u), metrics.DropUnsupportedByModel)
 	}
 
-	bodies := hopBodies{specs: d.Specs, to: upstreamV1, req: canonReq, canonical: in.Inbound == adapters.Canonical}
+	bodies := hopBodies{specs: d.Specs, to: upstreamV1, shape: hopShape(d.Specs, &req.Hops[0]), req: canonReq, canonical: in.Inbound == adapters.Canonical}
 	rules := bodies.rules(&req.Hops[0])
 	wireBody, err := bodies.serialize(rules)
 	if err != nil {

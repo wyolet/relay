@@ -14,9 +14,9 @@ const stoppedCallText = "This tool call was stopped before it finished. Its outc
 // waitTool goes first in tools, so it keeps its place when the caller adds tools. It names no longest wait: how long to wait is up to the caller.
 var waitTool = anthropicCanonTool{Type: "wait_20261101", Name: polyfill.WaitTool}
 
-// addsWaitTool reports whether req is sent with waitTool: also before any call runs, because adding the tool later breaks the prompt cache.
+// addsWaitTool reports whether req is sent with waitTool.
 func addsWaitTool(req *v1.Request, rules v1.WireRules) bool {
-	return rules.AsyncToolsNative && req.Tools != nil && len(req.Tools.Definitions) > 0
+	return rules.AsyncToolsNative && polyfill.DeclaresWaitTool(polyfill.Messages, req)
 }
 
 // asyncToolResults returns req with its outputs in the order of polyfill.OutputsFirst, each in the form of asyncToolResult. req is never modified.

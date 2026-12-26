@@ -33,19 +33,24 @@ func hopTarget(hop *plan.RouteHop) polyfill.Target {
 
 // asyncToolsForm returns the form the outputs of req's running calls get on hop, with the reason when that is not the native one req asked for.
 func asyncToolsForm(specs *adapter.Registry, hop *plan.RouteHop, req *v1.Request) (polyfill.Version, polyfill.NoNativeReason) {
-	var shape polyfill.Shape
+	return polyfill.AsyncToolsForm(hopShape(specs, hop), hopTarget(hop), req)
+}
+
+// hopShape is the wire shape hop is called in; empty when its spec names none.
+func hopShape(specs *adapter.Registry, hop *plan.RouteHop) polyfill.Shape {
 	if s := specs.Spec(hop.Binding.Spec.Adapter); s != nil {
-		shape = s.Shape
+		return s.Shape
 	}
-	return polyfill.AsyncToolsForm(shape, hopTarget(hop), req)
+	return ""
 }
 
 // hopBodies writes the body of one parsed request for each hop of its route.
 type hopBodies struct {
 	specs *adapter.Registry
-	// to is the translator every hop shares.
-	to  v1.Translator
-	req *v1.Request
+	// to is the translator every hop shares, and shape the shape it writes.
+	to    v1.Translator
+	shape polyfill.Shape
+	req   *v1.Request
 	// canonical says that req came in relay's own shape. Only then are the statuses of its outputs and the placeholder in its system prompt part of the contract that gives them a form.
 	canonical bool
 }
@@ -68,7 +73,7 @@ func (b hopBodies) serialize(rules v1.WireRules) ([]byte, error) {
 		if rules.AsyncToolsNative {
 			form = polyfill.AsyncToolsNative
 		}
-		req = polyfill.WriteAsyncTools(req, form)
+		req = polyfill.WriteAsyncTools(req, b.shape, form)
 	}
 	req, rules = v1.ApplyCanonicalRules(req, rules)
 	if rules == (v1.WireRules{}) {

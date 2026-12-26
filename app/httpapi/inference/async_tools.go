@@ -43,7 +43,7 @@ func sentUntouched(specs *adapter.Registry, inbound *adapter.Spec, h *plan.Route
 func refuseAsyncTools(ctx context.Context, d Deps, w http.ResponseWriter, inbound *adapter.Spec, model string) {
 	const code = "async_tools_unsupported"
 	msg := fmt.Sprintf("model %q does not support async tools", model)
-	refusal := inbound.AsyncTools.Refusal(msg)
+	refusal := inbound.AsyncTools.Refusal(code, msg)
 	d.fireFailure(ctx, &lifecycle.PostFlightEvent{Status: refusal.Status, ErrorKind: code, ErrorMessage: msg})
 	slog.Warn("inference: error response", "status", refusal.Status, "code", code, "msg", msg)
 	h := w.Header()

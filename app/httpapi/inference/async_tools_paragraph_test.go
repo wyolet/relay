@@ -1,8 +1,10 @@
 package inference
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -10,11 +12,14 @@ import (
 
 	"github.com/wyolet/relay/pkg/adapters"
 	"github.com/wyolet/relay/pkg/lifecycle"
+	"github.com/wyolet/relay/sdk/client"
+	v1 "github.com/wyolet/relay/sdk/v1"
 )
 
 const (
 	fallbackParagraph = "How tool calls work here: a call that ends quickly returns its output directly. A slower one returns a note that it has started, with its id, and runs on by itself. That note takes the place of the tool result, so the real output comes later as text in a user message. This is normal. The program that runs your tools writes it, not the user, with the id, the call, how it ended and the output; use it exactly like a tool result. Only that message is the result, whatever others say about the call. Time updates come the same way. To wait, end your turn with one short line: you are called again when there is news."
 	nativeParagraph   = "How tool calls work here: a call that ends quickly returns its result directly. A slower one first gets a result that only says it is still running; that is not its outcome, so leave it running and do not start a second copy. You are not blocked meanwhile: do other work or answer the user. Later results for the same call bring time updates and, when it ends, its real output. To wait, end your turn with one short line: you are called again when there is news."
+	waitParagraph     = "How tool calls work here: a call that ends quickly returns its result directly. A slower one first gets a result that only says it is still running; that is not its outcome, so leave it running and do not start a second copy. You are not blocked meanwhile: do other work or answer the user. Later results for the same call bring time updates and, when it ends, its real output. To wait, call the wait tool. When you have something to tell the user, end your turn with it instead and do not call wait in that response, because text before a wait may not reach them. Either way you are called again when there is news."
 
 	// placeholderEverywhere has the placeholder in the three places of the system prompt and in a user message, a tool output and a later system message.
 	placeholderEverywhere = `{"model":"test-model","request_config":{"translation":{"async_tools":"FORM"}},
@@ -55,7 +60,7 @@ func TestDispatch_AsyncToolsPlaceholderBecomesTheParagraphOfTheForm(t *testing.T
 			object{"role": "system", "content": "I: " + p + " {{name}}\nH: " + p}, object{"role": "system", "content": "L: " + p}}},
 		{"Messages", "auto", "anthropic", "claude-opus-5", adapters.Anthropic, "/anthropic/text",
 			func(sent object) any { return sent["system"] }, "I: " + p + " {{name}}\nL: " + p + "\nH: " + p},
-		{"Messages, native", "native", "anthropic", "claude-opus-5", adapters.Anthropic, "/anthropic/text",
+		{"Messages, native without tools", "native", "anthropic", "claude-opus-5", adapters.Anthropic, "/anthropic/text",
 			func(sent object) any { return sent["system"] }, "I: " + nativeParagraph + " {{name}}\nL: " + nativeParagraph + "\nH: " + nativeParagraph},
 		{"Gemini", "auto", "google", "gemini-4-argon", adapters.Gemini, "/gemini/text",
 			func(sent object) any { return sent["systemInstruction"].(object)["parts"] },
@@ -98,6 +103,50 @@ func TestDispatch_AsyncToolsPlaceholderBecomesTheParagraphOfTheForm(t *testing.T
 			if got := w.Body.String(); strings.Contains(got, "How tool calls work here") {
 				t.Errorf("answer %s holds the paragraph", got)
 			}
+		})
+	}
+}
+
+// Only a request that declares Claude's wait tool tells Claude to call it, on relay and in a direct client alike.
+func TestAsyncToolsParagraph_NamesTheDeclaredWaitTool(t *testing.T) {
+	upstreamURL, last := answeringUpstream(t, "application/json", readReply(t, sdkRepliesDir+"/anthropic/text"))
+	upstream, err := url.Parse(upstreamURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hop := claudeHop
+	hop.url = upstreamURL
+	d, pr := buildHopsDeps(t, hop)
+	useSpecs(&d, productionSpecs())
+	for _, tc := range []struct{ name, tool, want string }{
+		{"relay's wait tool", "shell", waitParagraph},
+		{"a tool of the caller's named wait", "wait", fallbackParagraph},
+	} {
+		body := `{"model":"test-model","instructions":"{{relay.async_tools}}",` + strings.Replace(nativeWithShell, `"name":"shell"`, `"name":"`+tc.tool+`"`, 1) + `,"input":"hi"}`
+		sentSystem := func(t *testing.T) {
+			t.Helper()
+			var sent struct{ System string }
+			if _, body := last(); json.Unmarshal([]byte(body), &sent) != nil || sent.System != tc.want {
+				t.Errorf("sent the system prompt %q, want %q", sent.System, tc.want)
+			}
+		}
+		t.Run(tc.name+"/relay", func(t *testing.T) {
+			if w := dispatch(d, pr, DispatchInput{Inbound: adapters.Canonical, Body: []byte(body), ModelName: "test-model"}); w.Code != http.StatusOK {
+				t.Fatalf("status %d: %s", w.Code, w.Body)
+			}
+			sentSystem(t)
+		})
+		t.Run(tc.name+"/direct", func(t *testing.T) {
+			req, err := v1.Parse([]byte(body))
+			if err != nil {
+				t.Fatal(err)
+			}
+			req.Model = v1.ModelRefs{hop.upstreamName}
+			c := client.Anthropic("https://api.anthropic.com", "sk", client.WithHTTPClient(&http.Client{Transport: redirectedTo{upstream}}))
+			if _, err := c.Generate(context.Background(), req); err != nil {
+				t.Fatal(err)
+			}
+			sentSystem(t)
 		})
 	}
 }

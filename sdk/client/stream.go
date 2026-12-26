@@ -32,6 +32,7 @@ type Stream struct {
 	priced      bool
 	usage       usage.Tokens
 	serviceTier string
+	warnings    []Warning
 	report      *report // nil unless telemetry is on
 
 	// Timing, tracked as the caller drains via Recv. Offsets from start
@@ -108,6 +109,9 @@ func (s *Stream) Close() error {
 	s.report.streamEnded(s, nil, true)
 	return s.body.Close()
 }
+
+// Warnings returns the changes made to the request on its way to the model; nil when it was sent as asked. They are complete before the first Recv.
+func (s *Stream) Warnings() []Warning { return s.warnings }
 
 // Cost returns total cost from the target's pricing rate sheet after the
 // stream's terminal usage event has been received. ok is false for relay

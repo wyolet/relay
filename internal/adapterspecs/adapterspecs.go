@@ -84,6 +84,12 @@ func Specs() []*adapter.Spec {
 			IsNativePath: func(b *binding.Binding, h *host.Host) bool {
 				return b.Spec.Adapter == adapters.OpenAI && h.Meta.Name == "openai"
 			},
+			AsyncTools: &adapter.AsyncTools{
+				Used: pkgopenai.ResponsesUsesAsyncTools,
+				Refusal: func(code, msg string) adapter.ErrorResponse {
+					return adapter.ErrorResponse{Status: http.StatusBadRequest, Body: pkgopenai.InvalidRequestError(code, msg)}
+				},
+			},
 		}).Build(),
 		(&adapter.Spec{
 			Name: adapters.OpenAIEmbeddings,
@@ -113,7 +119,7 @@ func Specs() []*adapter.Spec {
 			WireRules:     MessagesWireRules,
 			AsyncTools: &adapter.AsyncTools{
 				Used: pkganthropic.UsesAsyncTools,
-				Refusal: func(msg string) adapter.ErrorResponse {
+				Refusal: func(_, msg string) adapter.ErrorResponse {
 					return adapter.ErrorResponse{Status: http.StatusBadRequest, Body: pkganthropic.InvalidRequestError(msg)}
 				},
 			},

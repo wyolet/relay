@@ -85,6 +85,11 @@ var nativeAsyncTools = []Shape{Responses, Messages}
 // WaitTool is the name of the tool that the native form of Messages declares beside the caller's own. Anthropic fixes the name and refuses two tools that share one.
 const WaitTool = "wait"
 
+// DeclaresWaitTool reports whether req, sent in the native form of shape, declares WaitTool: whenever it has tools, also before any call runs, because adding the tool later breaks the prompt cache.
+func DeclaresWaitTool(shape Shape, req *v1.Request) bool {
+	return shape == Messages && req.Tools != nil && len(req.Tools.Definitions) > 0
+}
+
 // NoNativeReason says why a request that asked for the native form of async tool calls gets the fallback.
 type NoNativeReason string
 
@@ -98,6 +103,11 @@ const (
 	// NoNativeToolName: the request defines a tool named WaitTool itself.
 	NoNativeToolName NoNativeReason = "tool_name_taken"
 )
+
+// Warning is the text that tells the caller of the fallback and of r. Relay and the SDK's client both report it, so it reads the same on every path.
+func (r NoNativeReason) Warning() string {
+	return "async_tools=" + string(AsyncToolsText) + "; reason=" + string(r)
+}
 
 // AsyncToolsForm returns the form that the outputs of running calls get when req is sent in shape to t: AsyncToolsText or AsyncToolsNative. The request's own choice wins over the list AsyncTools; where the native form is not written or not known to work the answer is AsyncToolsText, with the reason when the request asked for native.
 func AsyncToolsForm(shape Shape, t Target, req *v1.Request) (Version, NoNativeReason) {

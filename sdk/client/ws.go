@@ -39,10 +39,11 @@ type wsRequestFrame struct {
 }
 
 type wsResponseFrame struct {
-	ID     string `json:"id"`
-	Event  string `json:"event"` // "start" | "chunk" | "end"
-	Status int    `json:"status,omitempty"`
-	Data   string `json:"data,omitempty"`
+	ID       string   `json:"id"`
+	Event    string   `json:"event"` // "start" | "chunk" | "end"
+	Status   int      `json:"status,omitempty"`
+	Data     string   `json:"data,omitempty"`
+	Warnings []string `json:"warnings,omitempty"`
 }
 
 // wsTransport multiplexes requests over one WebSocket. The mutex makes the
@@ -88,7 +89,7 @@ func (t *wsTransport) roundTrip(ctx context.Context, c *Client, _ string, body [
 		return nil, fmt.Errorf("relay client: expected start frame, got %q", start.Event)
 	}
 
-	return &rtResponse{status: start.Status, body: &wsBody{t: t, ctx: ctx, id: id}}, nil
+	return &rtResponse{status: start.Status, warnings: start.Warnings, body: &wsBody{t: t, ctx: ctx, id: id}}, nil
 }
 
 func (t *wsTransport) Close() error {

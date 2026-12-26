@@ -66,8 +66,8 @@ func surfaceDroppedParams(w http.ResponseWriter, model string, dropped []string,
 
 // surfaceAsyncToolsFallback warns a caller of req, a canonical request, that asked for the native form of async tool calls when hop was sent the fallback.
 func surfaceAsyncToolsFallback(w http.ResponseWriter, specs *adapter.Registry, hop *plan.RouteHop, req *v1.Request) {
-	if form, reason := asyncToolsForm(specs, hop, req); reason != "" {
-		w.Header().Add(httpheader.HeaderWarnings, "async_tools="+string(form)+"; reason="+string(reason))
+	if _, reason := asyncToolsForm(specs, hop, req); reason != "" {
+		w.Header().Add(httpheader.HeaderWarnings, reason.Warning())
 	}
 }
 
