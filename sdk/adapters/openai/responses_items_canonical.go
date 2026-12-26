@@ -207,6 +207,7 @@ func responsesItemFromCanonical(item v1.Item, custom *responsesCustomLowering) R
 		}
 
 	case *v1.FunctionCallOutput:
+		// canonical: FunctionCallOutput.Status/RunningSeconds/SilentSeconds dropped — a Responses function_call_output has no field for them; polyfill.AsyncToolsFallback writes them out as text.
 		// canonical: ItemCacheConfig.Anchor dropped — OpenAI caches prefixes automatically; a per-item breakpoint has no wire form.
 		// A tool result carries neither name nor provider data, so its call id — recorded when the matching call was emitted just above — is the only thing that pairs it with a custom tool.
 		if custom.isCustomOutput(v.CallID) {

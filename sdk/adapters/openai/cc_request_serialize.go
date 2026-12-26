@@ -39,6 +39,7 @@ func (CCTranslator) SerializeRequestWithRules(req *v1.Request, rules v1.WireRule
 		// canonical: CacheConfig.Instructions/Tools/History dropped — OpenAI
 		// caches prefixes automatically; the breakpoint flags have no wire form.
 	}
+	// canonical: RequestConfig dropped — it tells the translating side what to do, not the model.
 	// canonical: Extensions keys outside the "openai." prefix dropped — rule 7:
 	// an adapter ignores keys it does not own.
 	if err := ccApplyExtensions(out, req.Extensions); err != nil {
@@ -205,6 +206,7 @@ func canonicalItemsToCC(instructions string, items []v1.Item, rules v1.WireRules
 			reasoning = reasoning[:0]
 
 		case *v1.FunctionCallOutput:
+			// canonical: FunctionCallOutput.Status/RunningSeconds/SilentSeconds dropped — a CC tool message has no field for them; polyfill.AsyncToolsFallback writes them out as text.
 			// canonical: ItemCacheConfig.Anchor dropped — OpenAI caches prefixes automatically; a per-item breakpoint has no wire form.
 			content := ccSerializeFunctionCallOutput(v)
 			reasoning = reasoning[:0]

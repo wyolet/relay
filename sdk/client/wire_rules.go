@@ -35,8 +35,23 @@ func (c *Client) targetFor(model string) polyfill.Target {
 	return t
 }
 
-// serializeRequest serializes req through the client's translator under the rules WithWireRules set, else those of sdk/wirerules for req's first model; zero rules take the plain SerializeRequest.
+// speaksCanonical reports whether the client sends requests to relay in canonical, which translates them itself.
+func (c *Client) speaksCanonical() bool {
+	switch c.translator.(type) {
+	case v1.IdentityTranslator, *v1.IdentityTranslator:
+		return true
+	}
+	return false
+}
+
+// serializeRequest serializes req through the client's translator. For a vendor's shape it first does what relay does with a canonical request: it refuses a value outside the contract and writes the outputs of running calls as text (polyfill.AsyncToolsFallback). The rules are those WithWireRules set, else those of sdk/wirerules for req's first model; zero rules take the plain SerializeRequest.
 func (c *Client) serializeRequest(req *v1.Request) ([]byte, error) {
+	if !c.speaksCanonical() {
+		if err := req.Validate(); err != nil {
+			return nil, err
+		}
+		req = polyfill.AsyncToolsFallback(req)
+	}
 	rules := c.wireRules
 	if !c.wireRulesSet {
 		var model string

@@ -256,6 +256,7 @@ func canonicalItemsToAnthropic(items []v1.Item, cacheTTL string, systemInPlace b
 			runToolUses = append(runToolUses, *v)
 
 		case *v1.FunctionCallOutput:
+			// canonical: FunctionCallOutput.Status/RunningSeconds/SilentSeconds dropped — a tool_result block has no field for them; polyfill.AsyncToolsFallback writes them out as text.
 			seenConversation = true
 			flushAssistant()
 			pendingToolResults = append(pendingToolResults, *v)

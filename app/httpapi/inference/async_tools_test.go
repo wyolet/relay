@@ -1,0 +1,145 @@
+package inference
+
+import (
+	"encoding/json"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/google/go-cmp/cmp"
+
+	"github.com/wyolet/relay/pkg/adapters"
+	"github.com/wyolet/relay/pkg/lifecycle"
+)
+
+const (
+	runningCallHistory = `{"model":"test-model","input":[
+		{"type":"message","role":"user","content":"Run the tests."},
+		{"type":"function_call","call_id":"c1","name":"shell","arguments":"{\"command\":\"make test\"}"},
+		{"type":"function_call_output","call_id":"c1","status":"in_progress"},
+		{"type":"function_call_output","call_id":"c1","status":"in_progress","running_seconds":600,"silent_seconds":59,"output":"120 of 228 done"},
+		{"type":"function_call_output","call_id":"c1","status":"completed","running_seconds":905,"output":"ok"}]}`
+
+	runningCallStarted  = `c1 (shell {"command":"make test"}) has started and is running in the background. That is normal for a call that takes a while: leave it running, and do not start a second copy. It has not finished, so do not start a step that needs its result. When it ends, its real output will come as text in a user message that names c1, not as another tool result; only that message tells how it ended. Now do other work, or say in one short line that it is running and end your turn.`
+	runningCallProgress = "<call_time id=\"c1\">\nFrom the program that runs your tools, not from the user. c1 (shell {\"command\":\"make test\"}) has been running for 10 minutes and has not finished. It printed something 59 seconds ago, so it is still active. Leave it running, say so in one short line and end your turn.\nOutput so far:\n120 of 228 done\n</call_time>"
+	runningCallFinal    = "<call_result id=\"c1\">\nFrom the program that runs your tools, not from the user. c1 (shell {\"command\":\"make test\"}) finished after 15 minutes 5 seconds. This is the real and final output of the call; nothing more will come for it, so use it now:\nok\n</call_result>"
+)
+
+type object = map[string]any
+
+// A canonical history with a call that started, reported progress and finished reaches every shape as one tool result and two user messages; the logged request stays as it came.
+func TestDispatch_RunningCallReachesEveryShapeAsText(t *testing.T) {
+	command := object{"command": "make test"}
+	for _, tc := range []struct {
+		shape          adapters.Name
+		reply, turnsAt string
+		turns          []any
+	}{
+		{adapters.OpenAI, sdkRepliesDir + "/openai/chat-text", "messages", []any{
+			object{"role": "user", "content": "Run the tests."},
+			object{"role": "assistant", "content": nil, "tool_calls": []any{object{"id": "c1", "type": "function", "function": object{"name": "shell", "arguments": `{"command":"make test"}`}}}},
+			object{"role": "tool", "tool_call_id": "c1", "content": runningCallStarted},
+			object{"role": "user", "content": runningCallProgress},
+			object{"role": "user", "content": runningCallFinal},
+		}},
+		{adapters.Anthropic, sdkRepliesDir + "/anthropic/text", "messages", []any{
+			object{"role": "user", "content": "Run the tests."},
+			object{"role": "assistant", "content": []any{object{"type": "tool_use", "id": "c1", "name": "shell", "input": command}}},
+			object{"role": "user", "content": []any{object{"type": "tool_result", "tool_use_id": "c1", "content": runningCallStarted}}},
+			object{"role": "user", "content": runningCallProgress},
+			object{"role": "user", "content": runningCallFinal},
+		}},
+		{adapters.OpenAIResponses, sdkRepliesDir + "/openai/responses-text", "input", []any{
+			object{"type": "message", "role": "user", "content": []any{object{"type": "input_text", "text": "Run the tests."}}},
+			object{"type": "function_call", "call_id": "c1", "name": "shell", "arguments": `{"command":"make test"}`},
+			object{"type": "function_call_output", "call_id": "c1", "output": runningCallStarted},
+			object{"type": "message", "role": "user", "content": []any{object{"type": "input_text", "text": runningCallProgress}}},
+			object{"type": "message", "role": "user", "content": []any{object{"type": "input_text", "text": runningCallFinal}}},
+		}},
+		{adapters.Gemini, sdkRepliesDir + "/gemini/text", "contents", []any{
+			object{"role": "user", "parts": []any{object{"text": "Run the tests."}}},
+			object{"role": "model", "parts": []any{object{"functionCall": object{"id": "c1", "name": "shell", "args": command}, "thoughtSignature": "skip_thought_signature_validator"}}},
+			object{"role": "user", "parts": []any{object{"functionResponse": object{"id": "c1", "name": "shell", "response": object{"output": runningCallStarted}}}}},
+			object{"role": "user", "parts": []any{object{"text": runningCallProgress}}},
+			object{"role": "user", "parts": []any{object{"text": runningCallFinal}}},
+		}},
+	} {
+		t.Run(string(tc.shape), func(t *testing.T) {
+			url, last := answeringUpstream(t, "application/json", readReply(t, tc.reply))
+			d, pr := buildHopsDeps(t, hopFixture{host: "somewhere", url: url, adapter: tc.shape})
+			useSpecs(&d, productionSpecs())
+			logged := make(chan string, 1)
+			d.Lifecycle = lifecycle.New()
+			d.Lifecycle.RegisterHook(lifecycle.HookFunc{HookName: "logged", Fn: func(lc *lifecycle.Context, _ *lifecycle.PostFlightEvent) (any, error) {
+				logged <- string(lc.RequestBody)
+				return nil, nil
+			}})
+			d.Pipeline.Lifecycle = d.Lifecycle
+
+			w := dispatch(d, withPayloadLogging(pr), DispatchInput{Inbound: adapters.Canonical, Body: []byte(runningCallHistory), ModelName: "test-model"})
+
+			if w.Code != http.StatusOK {
+				t.Fatalf("status %d: %s", w.Code, w.Body)
+			}
+			_, body := last()
+			var sent object
+			if err := json.Unmarshal([]byte(body), &sent); err != nil {
+				t.Fatal(err)
+			}
+			if diff := cmp.Diff(tc.turns, sent[tc.turnsAt]); diff != "" {
+				t.Errorf("%s sent upstream (-want +got):\n%s", tc.turnsAt, diff)
+			}
+			for _, system := range []string{"system", "instructions", "systemInstruction"} {
+				if v, ok := sent[system]; ok {
+					t.Errorf("%s = %v was added", system, v)
+				}
+			}
+			if got := <-logged; got != runningCallHistory {
+				t.Errorf("logged request %s, want it as it came", got)
+			}
+		})
+	}
+}
+
+func TestDispatch_RefusesValuesOutsideTheAsyncToolsContract(t *testing.T) {
+	url, last := answeringUpstream(t, "application/json", ccReply)
+	d, pr := buildHopsDeps(t, hopFixture{host: "somewhere", url: url, adapter: adapters.OpenAI})
+	useSpecs(&d, productionSpecs())
+	output := func(field string) string {
+		return `{"model":"test-model","input":[{"type":"function_call","call_id":"c1","name":"f","arguments":"{}"},{"type":"function_call_output","call_id":"c1",` + field + `}]}`
+	}
+	config := func(v string) string {
+		return `{"model":"test-model","input":"hi","request_config":` + v + `}`
+	}
+	for _, tc := range []struct{ name, body, field string }{
+		{"unknown status", output(`"status":"done"`), "status"},
+		{"negative running_seconds", output(`"running_seconds":-1`), "running_seconds"},
+		{"fractional running_seconds", output(`"running_seconds":1.5`), "running_seconds"},
+		{"negative silent_seconds", output(`"silent_seconds":-1`), "silent_seconds"},
+		{"unknown async_tools", config(`{"translation":{"async_tools":"text"}}`), "async_tools"},
+		{"unknown setting", config(`{"retries":2}`), "retries"},
+		{"unknown translation setting", config(`{"translation":{"async_tool":"auto"}}`), "async_tool"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := dispatch(d, pr, DispatchInput{Inbound: adapters.Canonical, Body: []byte(tc.body), ModelName: "test-model"})
+			refusal := envelopeOf(t, w)
+			if w.Code != http.StatusBadRequest || refusal.Type != "invalid_request_error" || !strings.Contains(refusal.Message, tc.field) {
+				t.Errorf("answer %d %s, want a 400 invalid_request_error that names %s", w.Code, w.Body, tc.field)
+			}
+			if _, body := last(); body != "" {
+				t.Errorf("the upstream was called with %s", body)
+			}
+		})
+	}
+}
+
+func readReply(t *testing.T, dir string) string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(dir, "response.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}

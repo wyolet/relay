@@ -2,7 +2,7 @@
 //
 // A polyfill can be offered as a choice: a request may then ask for one of its versions by name, see Choose.
 //
-// A lookup only names a version. Applying it is out of scope, and a lookup needs neither a serializer nor a parsed request.
+// A lookup only names a version and needs neither a serializer nor a parsed request. A version that is the same for every vendor is applied here, canonical in and canonical out (AsyncToolsFallback); any other form belongs to the vendor's adapter.
 package polyfill
 
 import (
