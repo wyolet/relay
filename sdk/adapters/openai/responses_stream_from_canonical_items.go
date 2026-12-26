@@ -63,6 +63,7 @@ func (s *canonicalToResponsesStream) itemDoneFrames(data []byte) ([]ResponsesSSE
 			ID:      itemID,
 			Role:    ResponsesRoleAssistant,
 			Status:  done.Status,
+			Phase:   responsesPhaseFrom(done.ProviderData),
 			Content: []ResponsesPart{finalPart},
 		}
 
