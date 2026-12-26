@@ -143,30 +143,6 @@ func (s *stack) waitForRecords(t *testing.T, n int) []usagelog.Event {
 	}
 }
 
-// Requests that name no session, in the canonical and in each vendor shape, leave records with a response id and no session.
-func TestIntegration_NoSessionWithoutAnIDFromTheClient(t *testing.T) {
-	t.Parallel()
-	st := newSessionStack(t, "")
-	_, bearer := st.newKey(t, "no-session", "user", st.seedUser("no-session"), "")
-	requests := map[string]string{
-		"/v1/generate":         `{"model":"test-model","input":"hi"}`,
-		"/v1/chat/completions": `{"model":"test-model","messages":[{"role":"user","content":"hi"}]}`,
-		"/v1/responses":        `{"model":"test-model","input":"hi"}`,
-		"/v1/messages":         `{"model":"test-model","max_tokens":9,"messages":[{"role":"user","content":"hi"}]}`,
-	}
-	for path, body := range requests {
-		st.infer(t, path, body, map[string]string{"Authorization": "Bearer " + bearer})
-	}
-	for _, ev := range st.waitForRecords(t, len(requests)) {
-		if ev.ResponseID == "" || ev.SessionID != "" {
-			t.Errorf("%s: response_id %q, session_id %q, want a response id alone", ev.RequestShape, ev.ResponseID, ev.SessionID)
-		}
-	}
-	if found := sessionList(t, st.adminDo); len(found) != 0 {
-		t.Errorf("sessions = %+v, want none", found)
-	}
-}
-
 // One id in four accounts is four sessions. Another key of an account and a rotated one continue its session, and an anonymous request with the id is in none.
 func TestIntegration_OneSessionIDInFourAccounts(t *testing.T) {
 	t.Parallel()

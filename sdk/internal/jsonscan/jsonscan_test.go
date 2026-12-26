@@ -105,7 +105,7 @@ func TestStringAt(t *testing.T) {
 		{"cut off after the member", `{"id":"x","choices":[{"del`, []string{"id"}, "x"},
 		{"nested, cut off after the member", `{"message":{"id":"x"},"a`, []string{"message", "id"}, "x"},
 		{"cut off inside the member", `{"id":"x`, []string{"id"}, ""},
-		{"escaped value", `{"id":"xA"}`, []string{"id"}, "xA"},
+		{"escaped value", `{"id":"x\u0041"}`, []string{"id"}, "xA"},
 		{"number", `{"id":7}`, []string{"id"}, ""},
 		{"null", `{"id":null}`, []string{"id"}, ""},
 		{"parent not an object", `{"message":"text"}`, []string{"message", "id"}, ""},

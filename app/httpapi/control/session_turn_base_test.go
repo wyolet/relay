@@ -341,6 +341,32 @@ func TestSessionTurns_LargeNumbersDiffer(t *testing.T) {
 	}
 }
 
+// A system message the request asks to be moved to the head is part of the system prompt, wherever it stands in the list.
+func TestSessionTurns_HoistedSystemMessage(t *testing.T) {
+	canonical := historyShapes[0]
+	reader, store := canonical.load([]said{
+		{id: "t1", messages: []string{"u:one"}, reply: "a:first"},
+		{id: "t2", messages: []string{"u:one", "a:first", "u:two"}},
+	})
+	hoisted := func(text string) string {
+		return `{"type":"message","role":"system","content":` + quoted(text) + `,"hoist":true}`
+	}
+	one, first, two := canonical.message("u:one"), canonical.message("a:first"), canonical.message("u:two")
+	for id, messages := range map[string][]string{
+		"t1": {one, hoisted("it is 9:00")},
+		"t2": {one, hoisted("it is 9:01"), first, two},
+	} {
+		found := store.stored[id]
+		found.Record.RequestBody = []byte(canonical.request(messages))
+		store.stored[id] = found
+	}
+	got := readSessionTurns(t, turnsAPI(t, Deps{Authz: testRBAC(), UsageReader: reader, PayloadReader: store}, scopeActors), "root", "")
+	turn := got.turns[1]
+	if diff := cmp.Diff([]json.RawMessage{json.RawMessage(two)}, turn.Messages); diff != "" || turn.BaseRequestID != "t1" {
+		t.Errorf("base %q, want t1; messages (-want +got):\n%s", turn.BaseRequestID, diff)
+	}
+}
+
 // Of the turns that received one response id, the base is the newest that started before the turn.
 func TestSessionTurns_RepeatedResponseID(t *testing.T) {
 	reader, store := historyShapes[0].load([]said{
@@ -355,6 +381,21 @@ func TestSessionTurns_RepeatedResponseID(t *testing.T) {
 	got := readSessionTurns(t, turnsAPI(t, Deps{Authz: testRBAC(), UsageReader: reader, PayloadReader: store}, scopeActors), "root", "")
 	if turn := got.turns[0]; turn.BaseRequestID != "p2" || len(turn.Messages) != 1 {
 		t.Errorf("fork = %+v, want its last message against p2", turn)
+	}
+
+	reader, store = historyShapes[0].load([]said{
+		{id: "t1", last: "resp-same", messages: []string{"u:one"}, reply: "a:first"},
+		{id: "t2", last: "resp-same", messages: []string{"u:one", "a:first", "u:two"}, reply: "a:second"},
+		{id: "t3", last: "resp-same", messages: []string{"u:one", "a:first", "u:two", "a:second", "u:three"}},
+	})
+	for i := range reader.events {
+		reader.events[i].ResponseID = "resp-same"
+	}
+	got = readSessionTurns(t, turnsAPI(t, Deps{Authz: testRBAC(), UsageReader: reader, PayloadReader: store}, scopeActors), "root", "")
+	for i, base := range []string{"", "t1", "t2"} {
+		if turn := got.turns[i]; turn.BaseRequestID != base || len(turn.Messages) != 1 {
+			t.Errorf("%s has base %q and messages %s, want its last message against %q", turn.RequestID, turn.BaseRequestID, turn.Messages, base)
+		}
 	}
 }
 

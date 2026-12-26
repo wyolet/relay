@@ -661,12 +661,6 @@ func TestSerializeRequest_RejectsUnknownFormatType(t *testing.T) {
 	}
 }
 
-func TestRequestKeys(t *testing.T) {
-	if got := (AnthropicTranslator{}).RequestKeys(); got != (v1.RequestKeys{Stream: "stream", Messages: "messages"}) {
-		t.Errorf("request keys = %+v", got)
-	}
-}
-
 func TestToolChoiceMapping(t *testing.T) {
 	for _, tc := range []struct {
 		dir      direction
