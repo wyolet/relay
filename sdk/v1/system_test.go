@@ -150,12 +150,74 @@ func TestApplyCanonicalRules_SystemAsUser(t *testing.T) {
 	}
 }
 
+func TestApplyCanonicalRules_UserTurnRequired(t *testing.T) {
+	message := func(role Role, parts ...Part) *Message { return &Message{Role: role, Content: parts} }
+	turn := func(text string) *Message {
+		return message(RoleUser, &TextPart{Text: "<system>\n" + text + "\n</system>"})
+	}
+	system, developer := message(RoleSystem, &TextPart{Text: "sys"}), message(RoleDeveloper, &TextPart{Text: "go"})
+	hoisted := &Message{Role: RoleSystem, Hoist: true, Content: []Part{&TextPart{Text: "first of all"}}}
+	thought := &Reasoning{Content: "pondered"}
+	image := &ImagePart{ImageURL: "https://example.com/plan.png"}
+
+	for _, tc := range []struct {
+		name         string
+		instructions string
+		input        []Item
+		asUser       bool
+		want         *Request // nil: the request itself
+	}{
+		{name: "instructions alone", instructions: "sys",
+			want: &Request{Instructions: "sys", Input: []Item{turn("sys")}}},
+		{name: "the last system message is repeated", instructions: "be brief", input: []Item{system, developer},
+			want: &Request{Instructions: "be brief", Input: []Item{system, developer, turn("go")}}},
+		{name: "reasoning is no turn", input: []Item{system, thought},
+			want: &Request{Input: []Item{system, thought, turn("sys")}}},
+		{name: "a hoisted message belongs to the instructions", instructions: "be brief", input: []Item{hoisted},
+			want: &Request{Instructions: "be brief", Input: []Item{hoisted, turn("be brief\nfirst of all")}}},
+		{name: "a hoisted message is not the last one", input: []Item{system, hoisted},
+			want: &Request{Input: []Item{system, hoisted, turn("sys")}}},
+		{name: "only the text is repeated", input: []Item{message(RoleSystem, &TextPart{Text: "a"}, image, &OutputTextPart{Text: "b"})},
+			want: &Request{Input: []Item{message(RoleSystem, &TextPart{Text: "a"}, image, &OutputTextPart{Text: "b"}), turn("ab")}}},
+		{name: "a system message already wrapped is a turn", input: []Item{system, developer}, asUser: true,
+			want: &Request{Input: []Item{system, turn("go")}}},
+		{name: "the one message SystemAsUser keeps", input: []Item{system}, asUser: true,
+			want: &Request{Input: []Item{system, turn("sys")}}},
+		{name: "a user turn", input: []Item{system, message(RoleUser, &TextPart{Text: "hi"})}},
+		{name: "a tool result", input: []Item{system, &FunctionCallOutput{CallID: "c", Output: "ok"}}},
+		{name: "nothing to repeat", input: []Item{thought, &Message{Role: RoleSystem, Hoist: true}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Spare capacity: appending to the caller's slice would write into its array.
+			input := append(make([]Item, 0, len(tc.input)+1), tc.input...)
+			req := &Request{Model: ModelRefs{"m"}, Instructions: tc.instructions, Input: input}
+			got, left := ApplyCanonicalRules(req, WireRules{UserTurnRequired: true, SystemAsUser: tc.asUser, ReasoningField: "reasoning"})
+			if want := (WireRules{ReasoningField: "reasoning"}); left != want {
+				t.Errorf("rules left = %+v, want %+v", left, want)
+			}
+			if tc.want == nil {
+				if got != req {
+					t.Errorf("request = %+v, want the one passed in", got)
+				}
+			} else {
+				tc.want.Model = req.Model
+				if diff := cmp.Diff(tc.want, got); diff != "" {
+					t.Errorf("request (-want +got):\n%s", diff)
+				}
+			}
+			if len(req.Input) != len(tc.input) || input[:cap(input)][len(tc.input)] != nil {
+				t.Errorf("the caller's input changed: %v", input[:cap(input)])
+			}
+		})
+	}
+}
+
 func TestApplyCanonicalRules_LeavesTheRest(t *testing.T) {
 	req := &Request{Input: []Item{
 		&Message{Role: RoleUser, Content: []Part{&TextPart{Text: "hi"}}},
 		&Message{Role: RoleSystem, Content: []Part{&TextPart{Text: "later"}}},
 	}}
-	for _, rules := range []WireRules{{}, {SystemInPlace: true}, {ReasoningField: "reasoning", UserTurnRequired: true}} {
+	for _, rules := range []WireRules{{}, {SystemInPlace: true}, {ReasoningField: "reasoning", EmptyReasoning: true}} {
 		if got, left := ApplyCanonicalRules(req, rules); got != req || left != rules {
 			t.Errorf("%+v: request %p with %+v, want %p with the rules unchanged", rules, got, left, req)
 		}

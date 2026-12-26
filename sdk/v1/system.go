@@ -1,6 +1,9 @@
 package v1
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 // System-marker wrapping is the canonical downgrade form for a system item
 // that a wire shape or model cannot express as a real system turn: the item
@@ -63,19 +66,15 @@ func ApplyCanonicalRules(req *Request, rules WireRules) (*Request, WireRules) {
 	if rules.SystemAsUser {
 		req, rules.SystemAsUser = systemAsUser(req), false
 	}
+	if rules.UserTurnRequired {
+		req, rules.UserTurnRequired = userTurnAfterSystem(req), false
+	}
 	return req, rules
 }
 
 // systemAsUser returns req with every system message after the request's first message as a user turn in the WrapSystemMarker form; one with no text is left out. Hoisted messages count as the start of the conversation and move to Instructions.
 func systemAsUser(req *Request) *Request {
-	items, instructions := SplitHoistedSystem(req.Input)
-	switch {
-	case instructions == "":
-		instructions = req.Instructions
-	case req.Instructions != "":
-		instructions = req.Instructions + "\n" + instructions
-	}
-
+	items, instructions := conversationStart(req)
 	started := instructions != ""
 	var out []Item // nil until an item changes
 	for i, it := range items {
@@ -102,7 +101,7 @@ func systemAsUser(req *Request) *Request {
 			continue
 		}
 		turn := *m
-		turn.Role, turn.Content = RoleUser, []Part{&TextPart{Text: WrapSystemMarker(text)}}
+		turn.Role, turn.Content = RoleUser, wrappedSystem(text)
 		out = append(out, &turn)
 	}
 	if out == nil {
@@ -111,6 +110,48 @@ func systemAsUser(req *Request) *Request {
 	changed := *req
 	changed.Instructions, changed.Input = instructions, out
 	return &changed
+}
+
+// userTurnAfterSystem returns req, when it holds system messages only, with the last one repeated at the end as a user turn in the WrapSystemMarker form.
+func userTurnAfterSystem(req *Request) *Request {
+	for _, it := range req.Input {
+		if _, ok := systemMessage(it); !ok && it.ItemType() != ItemTypeReasoning {
+			return req
+		}
+	}
+	items, text := conversationStart(req)
+	var last *Message
+	for _, it := range items {
+		if m, ok := systemMessage(it); ok {
+			last = m
+		}
+	}
+	switch {
+	case last != nil:
+		text = systemText(last)
+	case text == "":
+		return req
+	}
+	changed := *req
+	changed.Input = append(slices.Clip(req.Input), &Message{Role: RoleUser, Content: wrappedSystem(text)})
+	return &changed
+}
+
+// conversationStart returns req's instructions with the hoisted messages' text after them, and the items without those messages.
+func conversationStart(req *Request) ([]Item, string) {
+	items, hoisted := SplitHoistedSystem(req.Input)
+	switch {
+	case hoisted == "":
+		return items, req.Instructions
+	case req.Instructions == "":
+		return items, hoisted
+	}
+	return items, req.Instructions + "\n" + hoisted
+}
+
+// wrappedSystem is the content of a user turn carrying system text.
+func wrappedSystem(text string) []Part {
+	return []Part{&TextPart{Text: WrapSystemMarker(text)}}
 }
 
 // systemMessage returns it as a message when its role is system or developer.

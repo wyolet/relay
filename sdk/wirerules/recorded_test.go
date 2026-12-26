@@ -20,8 +20,8 @@ import (
 
 	"github.com/wyolet/relay/sdk/catalog"
 	"github.com/wyolet/relay/sdk/client"
+	"github.com/wyolet/relay/sdk/polyfill"
 	v1 "github.com/wyolet/relay/sdk/v1"
-	"github.com/wyolet/relay/sdk/wirerules"
 )
 
 var (
@@ -109,8 +109,8 @@ func TestRecordedBindings(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			for _, r := range rec.records {
-				compare(t, r.binding, "catalog name", r.byName, nameRules(r.binding), nameClient(t, r.binding), histories, bodies)
-				compare(t, r.binding, "base URL", r.byURL, urlRules(r.binding), urlClient(t, r.binding), histories, bodies)
+				compare(t, r.binding, "catalog name", r.byName, rulesOf(nameTarget(r.binding)), nameClient(t, r.binding), histories, bodies)
+				compare(t, r.binding, "base URL", r.byURL, rulesOf(urlTarget(r.binding)), urlClient(t, r.binding), histories, bodies)
 			}
 			t.Logf("compared %d bindings of catalog %s, %d histories each", len(rec.records), rec.version, len(histories))
 		})
@@ -211,38 +211,40 @@ func checkBodyFiles(t *testing.T, histories []history, bodies map[string]map[str
 	}
 }
 
-func nameRules(b binding) answer { return rulesOf(b.host, b.baseURL, b.upstream) }
-
-func urlRules(b binding) answer { return rulesOf("", b.baseURL, b.upstream) }
-
-func rulesOf(host, baseURL, upstream string) answer {
-	return answer{
-		chatRules:     chatRules(wirerules.ChatCompletions(host, baseURL, upstream)),
-		messagesRules: messagesRules(wirerules.Messages(host, baseURL, upstream)),
-	}
+func nameTarget(b binding) polyfill.Target {
+	return polyfill.Target{Providers: strings.Split(b.provider, ","), Model: b.model, UpstreamModel: b.upstream, Host: b.host, BaseURL: b.baseURL}
 }
 
-// chatRules writes the rules that have an effect in Chat Completions; SystemInPlace is how the shape is defined.
-func chatRules(r v1.WireRules) string {
+func urlTarget(b binding) polyfill.Target {
+	return polyfill.Target{UpstreamModel: b.upstream, BaseURL: b.baseURL}
+}
+
+func rulesOf(t polyfill.Target) answer {
+	return answer{chatRules: chatRules(t), messagesRules: messagesRules(t)}
+}
+
+// chatRules writes what the three lists say for t in Chat Completions, in the order the recording has; a version that is how the shape is defined is left out.
+func chatRules(t polyfill.Target) string {
 	var out []string
-	if r.ReasoningField != "" {
-		out = append(out, r.ReasoningField)
-		if r.EmptyReasoning {
-			out = append(out, "empty_reasoning")
-		}
+	switch v := polyfill.ReasoningField.Version(polyfill.ChatCompletions, t); v {
+	case polyfill.ReasoningNone:
+	case polyfill.ReasoningContentAlways:
+		out = append(out, "reasoning_content+empty_reasoning")
+	default:
+		out = append(out, string(v))
 	}
-	if r.SystemAsUser {
+	if polyfill.SystemMessage.Version(polyfill.ChatCompletions, t) == polyfill.SystemAsUser {
 		out = append(out, "system_as_user")
 	}
-	if r.UserTurnRequired {
+	if polyfill.UserTurn.Version(polyfill.ChatCompletions, t) == polyfill.UserTurnAdded {
 		out = append(out, "user_turn")
 	}
 	return cmp.Or(strings.Join(out, "+"), noRules)
 }
 
-// messagesRules writes the rules that have an effect in Messages; SystemAsUser is how the shape is defined.
-func messagesRules(r v1.WireRules) string {
-	if r.SystemInPlace {
+// messagesRules is chatRules for Messages, where only a system message in place differs from how the shape is defined.
+func messagesRules(t polyfill.Target) string {
+	if polyfill.SystemMessage.Version(polyfill.Messages, t) == polyfill.SystemInPlace {
 		return "system_in_place"
 	}
 	return noRules
@@ -417,8 +419,8 @@ func writeRecordings(t *testing.T, histories []history, recordings map[string]re
 	for _, rec := range recordings {
 		for i := range rec.records {
 			r := &rec.records[i]
-			add(r.shape, &r.byName, nameRules(r.binding), nameClient(t, r.binding), r.upstream)
-			add(r.shape, &r.byURL, urlRules(r.binding), urlClient(t, r.binding), r.upstream)
+			add(r.shape, &r.byName, rulesOf(nameTarget(r.binding)), nameClient(t, r.binding), r.upstream)
+			add(r.shape, &r.byURL, rulesOf(urlTarget(r.binding)), urlClient(t, r.binding), r.upstream)
 		}
 	}
 

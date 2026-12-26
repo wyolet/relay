@@ -54,7 +54,7 @@ type Client struct {
 	relay       *relayCache                            // set by newRelayClient; nil = not a relay client
 	// catalogSource is where a non-relay client's Models and Catalog read; nil = the process-wide catalogsource.Latest().
 	catalogSource *catalogsource.LatestSource
-	// wireRules, when wireRulesSet, replaces the sdk/wirerules row serializeRequest looks up per request (WithWireRules).
+	// wireRules, when wireRulesSet, replaces the sdk/wirerules rules serializeRequest looks up per request (WithWireRules).
 	wireRules    v1.WireRules
 	wireRulesSet bool
 

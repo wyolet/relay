@@ -5,6 +5,7 @@ import (
 
 	"github.com/wyolet/relay/sdk/adapters/anthropic"
 	"github.com/wyolet/relay/sdk/adapters/openai"
+	"github.com/wyolet/relay/sdk/polyfill"
 	v1 "github.com/wyolet/relay/sdk/v1"
 )
 
@@ -80,6 +81,26 @@ func TestChatCompletions_HostNameBeforeBaseURL(t *testing.T) {
 	}
 	if got := ChatCompletions("my-deepseek", "https://api.deepseek.com/v1", "m"); got != deepseek {
 		t.Errorf("unlisted name at a listed URL: rules = %+v, want %+v", got, deepseek)
+	}
+}
+
+// Two answers outside the catalog that go by the catalog's names: a model of the operator's own matches by its catalog name whatever it is sent as, and a host named after a listed upstream is that upstream at any address, in every shape.
+func TestFor_CatalogNames(t *testing.T) {
+	houseQwen := polyfill.Target{Providers: []string{"alibaba"}, Model: "qwen3-8b", UpstreamModel: "hf.co/Qwen/Qwen3-8B-GGUF", Host: "ollama-self"}
+	for _, tc := range []struct {
+		name   string
+		shape  polyfill.Shape
+		target polyfill.Target
+		want   v1.WireRules
+	}{
+		{"a qwen model sent under another name", polyfill.ChatCompletions, houseQwen, ollamaQwen},
+		{"the name it is sent under alone", polyfill.ChatCompletions, polyfill.Target{UpstreamModel: houseQwen.UpstreamModel, Host: "ollama-self"}, ollama},
+		{"a host named anthropic at deepseek's address", polyfill.ChatCompletions, polyfill.Target{Host: "anthropic", BaseURL: "https://api.deepseek.com", UpstreamModel: "deepseek-flash"}, v1.WireRules{}},
+		{"a host named deepseek at anthropic's address", polyfill.Messages, polyfill.Target{Host: "deepseek", BaseURL: "https://api.anthropic.com", UpstreamModel: "claude-opus-5"}, v1.WireRules{}},
+	} {
+		if got := For(tc.shape, tc.target); got != tc.want {
+			t.Errorf("%s: rules = %+v, want %+v", tc.name, got, tc.want)
+		}
 	}
 }
 

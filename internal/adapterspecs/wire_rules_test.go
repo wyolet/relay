@@ -54,6 +54,18 @@ func TestMessagesWireRules(t *testing.T) {
 	}
 }
 
+// The catalog's names decide where the address or the upstream name says otherwise: an operator's own Qwen model sent under another name, and a host named after one upstream at the address of another.
+func TestWireRules_CatalogNames(t *testing.T) {
+	qwen := polyfill.Target{Providers: []string{"alibaba"}, Model: "qwen3-8b", UpstreamModel: "hf.co/Qwen/Qwen3-8B-GGUF", Host: "ollama-self", BaseURL: "http://localhost:11434"}
+	if got, want := ChatCompletionsWireRules(qwen), (relayv1.WireRules{ReasoningField: "reasoning", SystemAsUser: true, UserTurnRequired: true}); got != want {
+		t.Errorf("qwen3-8b sent as %q: rules = %+v, want %+v", qwen.UpstreamModel, got, want)
+	}
+	named := polyfill.Target{Host: "anthropic", BaseURL: "https://api.deepseek.com", UpstreamModel: "deepseek-flash"}
+	if got := ChatCompletionsWireRules(named); got != (relayv1.WireRules{}) {
+		t.Errorf("host anthropic at %s: rules = %+v, want none", named.BaseURL, got)
+	}
+}
+
 // The anthropic spec's translator applies the rules its WireRules returns, so a re-serialization for a failover hop cannot fail on them; the vertex_anthropic spec has none, so Claude on Vertex keeps the wrapped form.
 func TestMessagesWireRulesSerialize(t *testing.T) {
 	reg := adapter.NewRegistry(Specs()...)
