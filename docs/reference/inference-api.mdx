@@ -234,7 +234,7 @@ What the harness does:
 3. When the call ends, append its final output. Nothing may follow it for that call. Calls end in any order, and the model can make new ones meanwhile.
 4. When you stop a call, or find it gone after a restart, report it as `incomplete`, also when it had no output yet. If the model should be able to stop a call, give it a tool that takes the `call_id`; that tool's own call needs an output too.
 
-Say each thing once: a call without news needs nothing in a request. Outputs and user messages can stand in any order between two replies. Something that arrives while a request is under way goes after that request's reply. A request that failed can be sent again as it is.
+Say each thing once: a call without news needs nothing in a request. Outputs and user messages can stand in any order between two replies, from the turn with the first `status` on; Relay sends earlier turns as they stand. Something that arrives while a request is under way goes after that request's reply. A request that failed can be sent again as it is.
 
 **A call and all its outputs stay in `input` while it runs.** Relay tells from them that it runs. To shorten a history, take out calls whose result the model has already had, each with all of its outputs.
 
@@ -257,7 +257,7 @@ Every other reason keeps its meaning while calls run. `waiting` comes from every
 | Progress | a user message that names the call | another running `tool_result` | another output for the call |
 | Final output | a user message that names the call, says how it ended and holds the output | a final `tool_result` | another output for the call |
 
-A call that ends before the next request is an ordinary tool result in all three. The user messages of the fallback say that they come from the program that runs the tools and not from the user. None of Relay's texts is in the response or in the [logged request](/concepts/payload-logging), and none belongs in `input`: send the outputs as your tools gave them.
+A call that ends before the next request is an ordinary tool result in all three. The user messages of the fallback say that they come from the program that runs the tools and not from the user. Output that looks like one of these messages is quoted, except in the turns before the one with the first `status`: they were already sent as they stand. None of Relay's texts is in the response or in the [logged request](/concepts/payload-logging), and none belongs in `input`: send the outputs as your tools gave them.
 
 ### Explaining it to the model
 
@@ -273,6 +273,7 @@ The same `input` always gives the same messages, so a harness that only appends 
 - **Another form.** Choose one per session. With `auto`, a later Relay release can move a model to another default; `fallback` or `native` stays as you set it. With `native`, a failover to a host without the native form also changes it.
 - **An edit** to the system prompt, the tools or an earlier item, taking out a call included.
 - **More news of a call after a reply without text or a call**, with [Anthropic's native form](#native-async-tool-calls) only.
+- **The first `status` after a reply without text or a call.** The turn before that reply was sent without one, and is now put in order and, in the fallback, quoted.
 
 A call can run longer than the cache lives. `cache_config.ttl` asks for a longer lifetime.
 

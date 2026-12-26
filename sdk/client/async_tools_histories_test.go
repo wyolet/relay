@@ -191,8 +191,9 @@ func TestDirectClient_GeneratedHistoriesOfRunningCalls(t *testing.T) {
 					t.Fatalf("seed %d: the same history gave two bodies\n%s\n%s", seed, body, again)
 				}
 				// Natively relay writes no such message, so there is none to pass for.
-				if !shape.native && strings.Contains(body, strings.Trim(quoteJSON(t, histories.Imitation), `"`)) {
-					t.Fatalf("seed %d: a tool's output reads as a message of relay's: %s", seed, body)
+				imitation := strings.Trim(quoteJSON(t, histories.Imitation), `"`)
+				if got, want := strings.Count(body, imitation), strings.Count(quoteJSON(t, h.Items[:h.Plain]), imitation); !shape.native && got != want {
+					t.Fatalf("seed %d: %d outputs read as a message of relay's, want only the %d sent before the first status: %s", seed, got, want, body)
 				}
 				shape.checkResultsFollowCalls(t, whole)
 				if shape.native {

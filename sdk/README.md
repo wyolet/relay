@@ -82,7 +82,7 @@ A call has one or more outputs (`v1.FunctionCallOutput`), each a new item at the
 - **Say each thing once.** A call without news needs nothing in a request.
 - **One final output per call**, and nothing after it. The last three rows can come many requests later, and calls can end in any order.
 - **Append only, and keep a call with all its outputs in the history while it runs.** An output whose call is gone is refused. To shorten a history, take out calls whose result the model has already had, each with all of its outputs.
-- **Outputs and messages of the user can come in any order** between two replies. When one arrives while a request is under way, append it after that reply.
+- **Outputs and messages of the user can come in any order** between two replies. This holds from the turn with the first `Status` on; earlier turns are sent as they stand. When one arrives while a request is under way, append it after that reply.
 
 Write `v1.AsyncToolsPlaceholder` in the system prompt where the model should read how slow calls work. It is replaced by a paragraph on its way to the model. Without it nothing is added; using it is recommended.
 
@@ -226,6 +226,7 @@ The same history always gives the same messages, so while you only append, each 
 - another model: it starts without a cache, but no call or output is lost;
 - another form, on the request or in the client, or with `v1.AsyncToolsNative` a failover to a host that has none;
 - with `v1.AsyncToolsNative` on Claude, more news of a call after a reply that had neither text nor a call: the outputs around it are sent as one;
+- the first `Status` after a reply that had neither text nor a call: the turn before that reply was sent without one, and is now put in order and, in the fallback, quoted;
 - an edit to the system prompt, the tools or an earlier item, taking out a call included.
 
 Choose a form once per session. If calls run longer than the cache lives, ask for a longer lifetime with `CacheConfig.TTL`.
