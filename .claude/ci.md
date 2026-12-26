@@ -19,10 +19,10 @@ Two workflows, so a run lists only the jobs its tier has: `.github/workflows/ci-
 
 | Event | Runs |
 |---|---|
-| PR into `dev` (or any branch other than `main`) | one `dev` job: gofmt, golangci-lint, the codebase-rule checks, the build, unit tests without `-race` |
+| PR into `dev` (or any branch other than `main`) that changes more than [documentation](#documentation) | one `dev` job: gofmt, golangci-lint, the codebase-rule checks, the build, unit tests without `-race` |
 | … from any branch but `ticket/**`, `epic/**` and `batch/**` (theirs run in the full tier, an epic's and a batch's at the [gate](#reviews-and-the-gate)) that touches `migrations/`, `internal/storage/`, `pkg/kv/` or a kv consumer with store tests, `app/pipeline/`, the ClickHouse sinks or `integration/` | the above, plus the integration tests the change can reach |
 | … that touches `chart/` or `versions.env` | the above, plus `helm lint` or the boot smoke (`versions.env` also runs the `dev` job, so a pin is unit-tested before the full run) |
-| PR into `main`, push to `main`, full run on `dev` | everything: unit tests under `-race` with coverage, Postgres/Dragonfly and ClickHouse integration tests, fuzzing, the allocation gate, govulncheck, trivy, CodeQL |
+| PR into `main` that changes more than documentation, push to `main`, full run on `dev` | everything: unit tests under `-race` with coverage, Postgres/Dragonfly and ClickHouse integration tests, fuzzing, the allocation gate, govulncheck, trivy, CodeQL |
 | weekly schedule on `main` | the security scans |
 
 The `dev` job runs its parts in parallel through `scripts/ci-dev.sh`, each part in its own log group, with a summary table at the end; it fails when any part fails. Its integration part runs only the integration-tagged packages (`scripts/integration-pkgs.sh`) whose test binary depends on a changed package, without coverage. A change to migrations, module files, the Makefile, `build.env`, `ci-dev.yml` or those scripts runs all of them. The unit tests are a separate part, so integration doesn't rerun them. Locally: `scripts/ci-dev.sh lint test integration` (integration and ClickHouse need `RELAY_TEST_PG_DSN`, `RELAY_TEST_REDIS_ADDR` and `RELAY_TEST_CH_DSN`; `CHANGED_FROM=<commit>` limits integration to what changed since it).
@@ -31,13 +31,24 @@ On the cluster, PRs into `dev` run the `dev` job on the warm pool `relay-ci-warm
 
 The `changes` job in each workflow decides which of its jobs a run needs. Jobs are gated with `if:` rather than workflow-level `paths`, so every required check reports on every PR; skipped jobs report as passed, so `changes` itself must stay a required check: if it fails, everything behind it is skipped. Both workflows keep the job names the rulesets require (`changes`, `dev`, `boot` in `ci-dev.yml`; the `main` list in `ci.yml`).
 
-Docs and markdown changes run nothing beyond `changes` and, on a ticket or a hotfix, the review.
-
 Every job of these two workflows and of the [review and gate workflows](#reviews-and-the-gate) has a time limit. A job that runs out of time does not let the next stage start.
 
 A newer push to a PR cancels that PR's run in progress, and so does merging or closing it. Pushes to `main`, full runs on `dev` and release runs are never cancelled.
 
 Locally, `make check` runs gofmt, the codebase-rule checks, golangci-lint, the unit tests and `helm lint`; `make test-changed` limits the build, the lint and the unit tests to what the branch changed; `make vulncheck` runs govulncheck. The ClickHouse tests run locally with `make test-clickhouse-run` against the server `RELAY_TEST_CH_DSN` names.
+
+### Documentation
+
+Documentation is the `docs/` folder, whatever a file's ending. Every other file is code, also an `*.md` file elsewhere: it runs the checks and the reviewer. `scripts/docs-only.sh` answers for two commits whether only documentation changed between them; the paths are listed there and in the `go` filter of the two `changes` jobs.
+
+- A PR that changes only documentation runs nothing beyond `changes`: no reviewer, and no spec check when an epic or a batch leaves draft.
+- A push keeps the result of the PR's last commit that passed when only documentation changed since: the other checks are skipped, which counts as passed, and no reviewer starts. That commit is the one of the newest finished run of the same workflow. When that run failed, or the PR got another base after it, everything runs.
+- An epic's approval by the bug-reviewer stands when only documentation changed since the approved commit. The push still cancels a gate that runs.
+- One other file among those changes makes all of them code.
+
+Re-running all jobs of a run runs the checks and the reviewer that a kept result left out.
+
+A test that reads documentation, such as `scripts/session_docs_test.go`, first runs in the full run on `dev` after such a change, so `dev` can turn red then.
 
 ## Reviews and the gate
 
@@ -45,12 +56,12 @@ Reviewers are agents of the shared `ci` plugin. They run on GitHub-hosted runner
 
 | Event | Runs |
 |---|---|
-| PR from `ticket/**` into any branch but `main`, on opening and each push | the light tier, then the bug-reviewer |
-| PR from `fix/**` into `main`, on opening and each push | the full tier, then the bug-reviewer |
+| PR from `ticket/**` into any branch but `main`, on opening and each push of more than [documentation](#documentation) | the light tier, then the bug-reviewer |
+| PR from `fix/**` into `main`, on opening and each push of more than documentation | the full tier, then the bug-reviewer |
 | PR from `epic/**` leaving draft | `gate.yml`: the full tier, then the spec check, then the bug, test, performance and cleanup reviewers side by side |
 | PR from `batch/**` leaving draft | `gate.yml`: the full tier, then the test and cleanup reviewers |
 | The label `recheck` on such a PR, once it left draft | `gate.yml` on the newest commit: [what is still due](#running-the-gate-again) |
-| New code on an epic's PR | `approval.yml`: a gate still running is cancelled, and the bug-reviewer's earlier approval is dismissed |
+| A push to an epic's PR | `approval.yml`: a gate still running is cancelled, and the bug-reviewer's earlier approval is dismissed unless only documentation changed since |
 
 The label `skip-ai-review`, which a maintainer decides to set, keeps the reviewers and the spec check off a pull request, however their run starts; every other check runs as usual, and after taking it off, re-running all jobs brings them back.
 

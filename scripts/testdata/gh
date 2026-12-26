@@ -4,6 +4,8 @@ for arg; do
   case $arg in
     repos/example/repo/pulls/7) answer=pull.json ;;
     repos/example/repo/pulls/7/reviews) answer=reviews.json ;;
+    repos/example/repo/issues/7/events) answer=events.json ;;
+    repos/example/repo/actions/workflows/ci-dev.yml/runs) answer=runs.json ;;
   esac
 done
 jq -r "${@: -1}" "$ANSWERS/$answer"

@@ -61,7 +61,7 @@ func gatePlan(t *testing.T, branch, headRepo string, reviews []review, env ...st
 
 	cmd := exec.Command("bash", "gate-plan.sh")
 	cmd.Env = append(environ(), "PATH="+programs+string(os.PathListSeparator)+os.Getenv("PATH"), "ANSWERS="+answers,
-		"GITHUB_REPOSITORY=example/repo", "PR=7", "BRANCH="+branch, "RECHECK=", "SPEC=", "REVIEWERS=")
+		"GITHUB_REPOSITORY=example/repo", "PR=7", "BRANCH="+branch, "RECHECK=", "SPEC=", "REVIEWERS=", "DOCS_ONLY=")
 	cmd.Env = append(cmd.Env, env...)
 	out, err := cmd.Output()
 	return string(out), err
@@ -99,6 +99,8 @@ func TestGatePlan(t *testing.T) {
 		{"batch recheck after both reports", "batch/01.02.26", recordedReviews(t, 1, 4), []string{"RECHECK=true"}, fullTierOnly},
 		{"batch recheck after one report", "batch/01.02.26", recordedReviews(t, 4), []string{"RECHECK=true"}, everythingOnBatch},
 		{"batch recheck without any report", "batch/01.02.26", nil, []string{"RECHECK=true"}, everythingOnBatch},
+		{"epic of documentation leaving draft", "epic/x", nil, []string{"DOCS_ONLY=true"}, fullTierOnly},
+		{"batch of documentation leaving draft", "batch/01.02.26", nil, []string{"DOCS_ONLY=true"}, fullTierOnly},
 		{"by hand with inputs", "epic/x", nil, []string{"SPEC=false", `REVIEWERS=["bug-reviewer"]`}, bugReviewerOnly},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

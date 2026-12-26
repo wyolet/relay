@@ -5,6 +5,7 @@
 #
 # SPEC and REVIEWERS are the inputs of a run started by hand. RECHECK=true is a round started by the
 # label: what the reviewers already reported on is not run again, except by the bug-reviewer.
+# DOCS_ONLY=true is a pull request that changes only documentation: it gets no AI check.
 set -euo pipefail
 : "${PR:?}" "${BRANCH:?}" "${GITHUB_REPOSITORY:?}"
 
@@ -45,6 +46,10 @@ case $BRANCH in
     exit 1
     ;;
 esac
+if [ "${DOCS_ONLY:-}" = true ]; then
+  spec=false
+  usual='[]'
+fi
 reviewers=$(jq -c . <<<"${REVIEWERS:-$usual}")
 echo "spec=$spec"
 echo "reviewers=$reviewers"

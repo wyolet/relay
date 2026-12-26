@@ -61,6 +61,7 @@ jobs:
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          fetch-depth: 2
           sparse-checkout: scripts
           persist-credentials: false
 
@@ -72,6 +73,9 @@ jobs:
           SPEC: ${{ inputs.spec }}
           REVIEWERS: ${{ inputs.reviewers }}
         run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && scripts/docs-only.sh HEAD^1 HEAD; then
+            export DOCS_ONLY=true
+          fi
           plan=$(scripts/gate-plan.sh)
           echo "$plan" | tee -a "$GITHUB_OUTPUT"
 
