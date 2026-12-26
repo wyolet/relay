@@ -57,6 +57,8 @@ const (
 	FinishReasonLength        FinishReason = "length"
 	FinishReasonContentFilter FinishReason = "content_filter"
 	FinishReasonToolCalls     FinishReason = "tool_calls"
+	// FinishReasonWaiting: the model ended its turn while a call was running. The harness sends the next request when there is news of a call or a user message.
+	FinishReasonWaiting FinishReason = "waiting"
 	// FinishReasonRefusal: refusal is a stop reason, not a part type.
 	// The refusal text appears in a normal message item's text content.
 	FinishReasonRefusal FinishReason = "refusal"

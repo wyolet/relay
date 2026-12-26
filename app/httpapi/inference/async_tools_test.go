@@ -3,13 +3,16 @@ package inference
 import (
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
 
+	"github.com/wyolet/relay/app/httpapi"
 	"github.com/wyolet/relay/pkg/adapters"
 	"github.com/wyolet/relay/pkg/lifecycle"
 )
@@ -132,6 +135,62 @@ func TestDispatch_RefusesValuesOutsideTheAsyncToolsContract(t *testing.T) {
 				t.Errorf("the upstream was called with %s", body)
 			}
 		})
+	}
+}
+
+// brokenHistories holds one history per rule of v1.CheckHistory and what that says of it.
+var brokenHistories = []struct{ name, input, finding string }{
+	{"call without an output", `{"type":"function_call","call_id":"c1","name":"f","arguments":"{}"},{"type":"function_call","call_id":"c2","name":"f","arguments":"{}"},{"type":"function_call_output","call_id":"c2","status":"in_progress"},{"type":"message","role":"assistant","content":"running"}`,
+		`input[0]: the function_call with call_id "c1" has no output in the turn after it`},
+	{"output after a final one", `{"type":"function_call","call_id":"c1","name":"f","arguments":"{}"},{"type":"function_call_output","call_id":"c1","status":"completed","output":"ok"},{"type":"function_call_output","call_id":"c1","status":"in_progress","output":"half"}`,
+		`input[2]: the function_call with call_id "c1" already has a final output`},
+	{"output without its call", `{"type":"message","role":"user","content":"hi"},{"type":"function_call_output","call_id":"c1","status":"completed","output":"ok"}`,
+		`input[1]: no function_call with call_id "c1" comes before this output`},
+}
+
+var statusField = regexp.MustCompile(`"status":"[a-z_]+",?`)
+
+func TestDispatch_RefusesABrokenHistoryThatUsesStatuses(t *testing.T) {
+	for _, tc := range brokenHistories {
+		t.Run(tc.name, func(t *testing.T) {
+			url, last := answeringUpstream(t, "application/json", ccReply)
+			d, pr := buildHopsDeps(t, hopFixture{host: "somewhere", url: url, adapter: adapters.OpenAI})
+			useSpecs(&d, productionSpecs())
+			post := func(input, more string) *httptest.ResponseRecorder {
+				body := `{"model":"test-model","input":[` + input + `]` + more + `}`
+				return dispatch(d, pr, DispatchInput{Inbound: adapters.Canonical, Body: []byte(body), ModelName: "test-model"})
+			}
+			plain := strings.ReplaceAll(statusField.ReplaceAllString(tc.input, ""), ",}", "}")
+			want := httpapi.APIErrorBody{Type: "invalid_request_error", Code: "translate_request", Message: tc.finding}
+
+			wantAnswer(t, post(tc.input, ""), http.StatusBadRequest, want, nil)
+			wantAnswer(t, post(plain, `,"request_config":{"translation":{"async_tools":"auto"}}`), http.StatusBadRequest, want, nil)
+			if _, body := last(); body != "" {
+				t.Errorf("the upstream was called with %s", body)
+			}
+
+			if w := post(plain, ""); w.Code != http.StatusOK {
+				t.Errorf("without a status: answer %d %s, want 200", w.Code, w.Body)
+			}
+			if _, body := last(); body == "" {
+				t.Error("without a status: the upstream was not called")
+			}
+		})
+	}
+}
+
+// A client of another shape did not ask for the check, so its history is forwarded as it is, also when it reaches the upstream through canonical.
+func TestDispatch_ForwardsABrokenHistoryInAnotherShape(t *testing.T) {
+	url, last := answeringUpstream(t, "application/json", ccReply)
+	d, pr := buildHopsDeps(t, hopFixture{host: "somewhere", url: url, adapter: adapters.OpenAI})
+	useSpecs(&d, productionSpecs())
+	w := dispatch(d, pr, DispatchInput{Inbound: adapters.Anthropic, ModelName: "test-model",
+		Body: []byte(`{"model":"test-model","max_tokens":9,"messages":[{"role":"user","content":[{"type":"tool_result","tool_use_id":"c1","is_error":true,"content":"exit 1"}]}]}`)})
+	if w.Code != http.StatusOK {
+		t.Errorf("answer %d %s, want 200", w.Code, w.Body)
+	}
+	if _, body := last(); !strings.Contains(body, `"tool_call_id":"c1"`) {
+		t.Errorf("sent upstream %q, want the result of c1", body)
 	}
 }
 
