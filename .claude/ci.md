@@ -43,7 +43,7 @@ Documentation is the `docs/` folder, whatever a file's ending. Every other file 
 
 - A PR that changes only documentation runs nothing beyond `changes`: no reviewer, and no spec check when an epic or a batch leaves draft.
 - A push keeps the result of the PR's last commit that passed when only documentation changed since: the other checks are skipped, which counts as passed, and no reviewer starts. That commit is the one of the newest finished run of the same workflow. When that run failed, or the PR got another base after it, everything runs.
-- An epic's approval by the bug-reviewer stands when only documentation changed since the approved commit. The push still cancels a gate that runs.
+- The bug-reviewer's approval of an epic or a batch stands when only documentation changed since the approved commit. The push still cancels a gate that runs.
 - One other file among those changes makes all of them code.
 
 Re-running all jobs of a run runs the checks and the reviewer that a kept result left out.
@@ -56,16 +56,26 @@ Reviewers are agents of the shared `ci` plugin. They run on GitHub-hosted runner
 
 | Event | Runs |
 |---|---|
-| PR from `ticket/**` into any branch but `main`, on opening and each push of more than [documentation](#documentation) | the light tier, then the bug-reviewer |
+| PR from `ticket/**` into any branch but `main` and `batch/**`, on opening and each push of more than [documentation](#documentation) | the light tier, then the bug-reviewer |
+| PR from `ticket/**` into `batch/**`, on the same events | the light tier; then the bug-reviewer only when the PR [is large or asks for it](#tickets-into-a-batch) |
 | PR from `fix/**` into `main`, on opening and each push of more than documentation | the full tier, then the bug-reviewer |
 | PR from `epic/**` leaving draft | `gate.yml`: the full tier, then the spec check, then the bug, test, performance and cleanup reviewers side by side |
-| PR from `batch/**` leaving draft | `gate.yml`: the full tier, then the test and cleanup reviewers |
+| PR from `batch/**` leaving draft | `gate.yml`: the full tier, then the bug, test and cleanup reviewers side by side |
 | The label `recheck` on such a PR, once it left draft | `gate.yml` on the newest commit: [what is still due](#running-the-gate-again) |
-| A push to an epic's PR | `approval.yml`: a gate still running is cancelled, and the bug-reviewer's earlier approval is dismissed unless only documentation changed since |
+| A push to an epic's or a batch's PR | `approval.yml`: a gate still running is cancelled, and the bug-reviewer's earlier approval is dismissed unless only documentation changed since |
 
 The label `skip-ai-review`, which a maintainer decides to set, keeps the reviewers and the spec check off a pull request, however their run starts; every other check runs as usual, and after taking it off, re-running all jobs brings them back.
 
 Each stage starts only after the one before it passed. The spec check reads the ClickUp Doc on the `Spec:` line of the epic's pull request description. The gate's full tier reports as `check / <job>`, beside the PR's own checks.
+
+### Tickets into a batch
+
+A batch is reviewed as a whole at its gate, so a ticket into it gets no reviewer of its own. `scripts/review-due.sh` makes two exceptions, and the bug-reviewer runs after the light tier when the PR
+
+- changes more than 1,000 lines against its base, added and deleted lines together, or
+- has the label `review`.
+
+Both are read when a run starts. Adding the label starts none: set it when opening the PR, or re-run all jobs of the newest `CI dev` run after adding it.
 
 ### Running the gate again
 
@@ -77,12 +87,12 @@ gh pr edit <n> --add-label recheck
 
 The run belongs to the pull request, so its jobs are among the pull request's checks. `scripts/gate-plan.sh` chooses what runs from the reports the reviewers already posted there:
 
-| Branch | Reports on the PR | Runs |
-|---|---|---|
-| `epic/**` | the bug-reviewer's, also when dismissed | the full tier, then the bug-reviewer |
-| `epic/**` | not the bug-reviewer's: the full tier or the spec check failed | everything, as on leaving draft |
-| `batch/**` | the test and the cleanup reviewer's | the full tier |
-| `batch/**` | not both | everything, as on leaving draft |
+| Reports on the PR | Runs |
+|---|---|
+| the bug-reviewer's, also when dismissed | the full tier, then the bug-reviewer and each reviewer that has not reported |
+| not the bug-reviewer's, for instance because the full tier or the spec check failed | the full tier, an epic's spec check, then the bug-reviewer and each reviewer that has not reported |
+
+The reviewers are those of the branch on leaving draft. One whose job failed posted no report, so it runs in the next round; one that reported does not run again, except the bug-reviewer.
 
 The run takes the label off when it starts, so adding it again starts the next round and cancels one still running. On a draft, a fork's PR or any other branch the label starts nothing and stays on: take it off before adding it again. GitHub starts no run for a PR that conflicts with its base.
 
@@ -114,7 +124,7 @@ A job that misses a setting that isn't optional fails and names it.
 
 ### The two apps
 
-- The review app posts the reviews and the spec check's report, and dismisses an approval when an epic gets new code; it may write contents and pull requests, and nothing else.
+- The review app posts the reviews and the spec check's report, and dismisses an approval when an epic or a batch gets new code; it may write contents and pull requests, and nothing else.
 - The [CI app](#ci-app) starts the full run on `dev`, keeps the release pull request and opens the fixer's pull requests.
 
 Earlier reports are found by their heading and by being a bot's, never by the app's name, so a review posted by another app still counts and its approval is still dismissed.
@@ -160,9 +170,23 @@ A red full run on `dev` also starts `.github/workflows/fix-dev.yml`, once per fa
 
 It never merges. A failure on a commit that came from a `dev-fix` PR is not retried; the guard opens a `needs-decision` issue for a human instead. A run is skipped when `fix/dev-<sha>`, an open `dev-fix` PR or an open `needs-decision` issue already names the commit. Its tokens have contents, pull-request and issue write and at most `actions` read: no `actions` write and no `workflows` permission, so it can neither start runs nor change `.github/workflows/`.
 
-Claude Code runs as a plain `claude -p --bare` at a pinned version (`CLAUDE_CODE_VERSION` in the workflow): only the Bash, Read and Edit tools, no MCP servers, hooks or plugins, no settings or `CLAUDE.md` picked up from the checked-out branch, and one model for every call. Bash is unrestricted, since the job runs on a throwaway GitHub-hosted runner and the token's scope is the boundary; the few denies (merging, starting workflows, force pushes, edits under `.github/` and `.claude/`) encode policy. Limits: 30 minutes, 80 turns, $5 per run, 16000 output tokens per request. With `CI_POOL=cluster` the fix job runs on the `relay-ci-integration` pool: Postgres, Valkey and ClickHouse come from the pod's sidecars, Node and `gh` are installed by the job, and the CI egress proxy allows the relay host in `DEV_FIXER_BASE_URL`.
+Claude Code runs as a plain `claude -p` at a pinned version (`CLAUDE_CODE_VERSION` in the workflow), started by `scripts/fixer-claude.sh`: only the Bash, Read and Edit tools, no MCP servers, hooks or plugins, no settings or `CLAUDE.md` picked up from the checked-out branch, and one model for every call. Bash is unrestricted, since the job runs on a throwaway GitHub-hosted runner and the token's scope is the boundary; the few denies (merging, starting workflows, force pushes, edits under `.github/` and `.claude/`) encode policy. Limits: 30 minutes, 80 turns, $5 per run, 16000 output tokens per request. With `CI_POOL=cluster` the fix job runs on the `relay-ci-integration` pool: Postgres, Valkey and ClickHouse come from the pod's sidecars, Node and `gh` are installed by the job, and the CI egress proxy has to allow the relay host in `DEV_FIXER_BASE_URL` and `api.telegram.org`.
 
-Configuration: the `DEV_FIXER_RELAY_KEY` secret (a relay key dedicated to the fixer, on a policy with a tight token rate limit), the `DEV_FIXER_BASE_URL` variable (relay's Anthropic-shape base URL), and optionally `DEV_FIXER_MODEL` and `DEV_FIXER_MAX_OUTPUT_TOKENS`. Without the key, the run reports that and stops. Every outcome goes to the run summary, and to Telegram when `RELEASE_TELEGRAM_TOKEN` (secret) and `RELEASE_TELEGRAM_CHAT` (variable) are set at repository level.
+When Claude ends with an error or without a result, the `Claude` step fails and the reason, with keys and tokens removed, goes only into the notification. The log, the run summary and the outcome say that the fixer could not run and that the reason is in the notification, or that no notification is configured; `Report the run` then prints that line instead of the transcript. The `fix` job sends this notification itself, through `scripts/fixer-notify.sh`. The `notify` job runs the same script at the end of every run: it writes the outcome to the run summary, and sends it to Telegram when that is configured and the `fix` job sent nothing.
+
+Configuration, set by the repository's owner:
+
+| Name | Kind | Holds |
+|---|---|---|
+| `DEV_FIXER_BASE_URL` | variable | relay's Anthropic-shape base URL |
+| `DEV_FIXER_RELAY_KEY` | secret | a relay key dedicated to the fixer, on a policy with a tight token rate limit |
+| `CLAUDE_CODE_OAUTH_TOKEN` | secret, optional | the Claude Code token the [review jobs](#reviews-and-the-gate) use too |
+| `DEV_FIXER_MODEL` | variable, optional | the model, `claude-sonnet-5-5` by default |
+| `DEV_FIXER_MAX_OUTPUT_TOKENS` | variable, optional | the output tokens per request, 16000 by default |
+| `RELAY_CI_APP_ID`, `RELAY_CI_APP_KEY` | variable, secret, optional | the [CI app](#ci-app) that opens the pull request |
+| `RELEASE_TELEGRAM_TOKEN`, `RELEASE_TELEGRAM_CHAT` | secret, variable, optional | where the outcome is sent, set at repository level |
+
+Without the token, Claude Code signs in to relay with the key, in `--bare` mode. With it, Claude Code signs in with the token, relay passes the token on, and the key, still required, only names the caller. Bare mode never reads the token, so that run uses `--safe-mode`, with the same limits. A run without `DEV_FIXER_RELAY_KEY` or `DEV_FIXER_BASE_URL` reports which one is missing and stops.
 
 `full.yml` dispatches it on `dev` (`--ref dev`), so it runs in dev's context. A workflow file that isn't on `main` can't be dispatched by name; to try a change on another branch, register it there once (a push run whose jobs skip), then dispatch by id: `gh api -X POST repos/{owner}/{repo}/actions/workflows/<id>/dispatches -f ref=<branch> -f 'inputs[sha]=…' -f 'inputs[run_id]=…' -f 'inputs[base]=<branch>'`.
 

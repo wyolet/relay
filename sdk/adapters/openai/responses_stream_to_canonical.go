@@ -89,6 +89,7 @@ func (s *responsesToCanonicalStream) translateEvent(event, data []byte) ([]byte,
 			ID     string            `json:"id"`
 			Name   string            `json:"name"`
 			CallID string            `json:"call_id"`
+			Phase  string            `json:"phase"`
 		}
 		if err := json.Unmarshal(evHeader.Item, &itemProbe); err != nil {
 			return nil, fmt.Errorf("responses stream: output_item.added item: %w", err)
@@ -108,9 +109,10 @@ func (s *responsesToCanonicalStream) translateEvent(event, data []byte) ([]byte,
 			ItemType: canonType,
 			// Name rides item.started for function_call items so downstream
 			// serializers that emit the tool name at item-start (Anthropic) have it.
-			Name:   itemProbe.Name,
-			CallID: itemProbe.CallID,
-			Index:  evHeader.OutputIndex,
+			Name:         itemProbe.Name,
+			CallID:       itemProbe.CallID,
+			Index:        evHeader.OutputIndex,
+			ProviderData: responsesPhaseJSON(itemProbe.Phase),
 		})
 		frames = append(frames, v1.SSEFrame{Event: v1.EventItemStarted, Data: startData})
 
