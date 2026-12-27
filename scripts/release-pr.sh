@@ -2,7 +2,8 @@
 # Fast-forwards release/next to a dev commit whose full CI run passed, and keeps
 # one open pull request release/next → main whose description is the draft
 # release notes since the latest release plus the coordination flags found in
-# that range. Never merges and never tags.
+# that range. Opens none when main already has the commit. Never merges and
+# never tags.
 #
 #   scripts/release-pr.sh <sha> <run-url>
 #   DRY_RUN=1 scripts/release-pr.sh <sha> <run-url>   # print the description only
@@ -83,6 +84,12 @@ if gh api "$api/git/ref/heads/$branch" >/dev/null 2>&1; then
     || { echo "::error::$branch cannot fast-forward to $sha; refusing to rewrite it" >&2; exit 1; }
 else
   gh api -X POST "$api/git/refs" -f ref="refs/heads/$branch" -f sha="$sha" >/dev/null
+fi
+
+ahead=$(gh api "$api/compare/main...$sha" --jq .ahead_by)
+if [ "$ahead" = 0 ]; then
+  echo "$branch -> $sha; main already has it, nothing to release"
+  exit 0
 fi
 
 title="Release: dev at ${sha:0:7}"
