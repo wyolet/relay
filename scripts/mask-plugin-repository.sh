@@ -13,7 +13,7 @@ trap 'rm -rf "$tmp"' EXIT
 gh api meta --jq '.ssh_keys[] | "github.com " + .' >"$tmp/known_hosts"
 
 # GitHub greets a deploy key as "Hi <owner>/<name>!" and ends the session with status 1.
-greeting=$(ssh -F none -T -i "$tmp/key" -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=10 \
+greeting=$(ssh -T -i "$tmp/key" -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=10 \
   -o ConnectionAttempts=3 -o UserKnownHostsFile="$tmp/known_hosts" git@github.com 2>&1) || true
 if ! [[ $greeting =~ Hi\ ([A-Za-z0-9-]+)/([A-Za-z0-9._-]+)! ]]; then
   echo "::error::GitHub did not name the repository of CI_PLUGIN_KEY"

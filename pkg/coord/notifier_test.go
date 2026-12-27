@@ -6,6 +6,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/wyolet/relay/pkg/coord"
@@ -74,6 +75,10 @@ func TestNotifierSubscriptionEndsWithContext(t *testing.T) {
 }
 
 func TestPublishNeverBlocksAndDropsWhenQueueIsFull(t *testing.T) {
+	synctest.Test(t, testPublishNeverBlocksAndDropsWhenQueueIsFull)
+}
+
+func testPublishNeverBlocksAndDropsWhenQueueIsFull(t *testing.T) {
 	s := newMemStore()
 	release := make(chan struct{})
 	s.pubBlock = release
@@ -97,7 +102,9 @@ func TestPublishNeverBlocksAndDropsWhenQueueIsFull(t *testing.T) {
 	waitUntil(t, "queued messages to deliver", func() bool { return int(drops.Load())+b.len() == 10 })
 }
 
-func TestTimedOutSendCountsAsDrop(t *testing.T) {
+func TestTimedOutSendCountsAsDrop(t *testing.T) { synctest.Test(t, testTimedOutSendCountsAsDrop) }
+
+func testTimedOutSendCountsAsDrop(t *testing.T) {
 	s := newMemStore()
 	s.pubBlock = make(chan struct{})
 	var drops atomic.Int32
@@ -112,6 +119,10 @@ func TestTimedOutSendCountsAsDrop(t *testing.T) {
 }
 
 func TestZeroTimeoutBoundsSendsAtOneSecond(t *testing.T) {
+	synctest.Test(t, testZeroTimeoutBoundsSendsAtOneSecond)
+}
+
+func testZeroTimeoutBoundsSendsAtOneSecond(t *testing.T) {
 	s := newMemStore()
 	s.pubBlock = make(chan struct{})
 	var drops atomic.Int32
@@ -136,6 +147,10 @@ func TestFailedSendCountsAsDrop(t *testing.T) {
 }
 
 func TestHungSendDoesNotStallLaterMessages(t *testing.T) {
+	synctest.Test(t, testHungSendDoesNotStallLaterMessages)
+}
+
+func testHungSendDoesNotStallLaterMessages(t *testing.T) {
 	s := newMemStore()
 	release := make(chan struct{})
 	s.pubBlock = release

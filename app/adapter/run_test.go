@@ -96,7 +96,7 @@ func TestRunSyncTimeoutCoversBodyRead(t *testing.T) {
 	defer close(release)
 
 	f := newRunFixture(t)
-	res, err := f.p.Run(context.Background(), f.req(newRunSpec(150*time.Millisecond).PipelineAdapter(), up.URL, []byte(`{}`)))
+	res, err := f.p.Run(context.Background(), f.req(newRunSpec(time.Second).PipelineAdapter(), up.URL, []byte(`{}`)))
 	if err != nil {
 		t.Fatalf("Run: %v", err)
 	}
@@ -104,8 +104,8 @@ func TestRunSyncTimeoutCoversBodyRead(t *testing.T) {
 	if _, err := io.ReadAll(res.Body); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("stalled body read err = %v, want the deadline", err)
 	}
-	if waited := time.Since(start); waited > 2*time.Second {
-		t.Fatalf("stalled body read took %v, want about the 150ms cap", waited)
+	if waited := time.Since(start); waited > 5*time.Second {
+		t.Fatalf("stalled body read took %v, want about the 1s cap", waited)
 	}
 	_ = res.Body.Close()
 	select {

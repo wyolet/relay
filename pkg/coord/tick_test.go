@@ -5,6 +5,7 @@ import (
 	"slices"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/wyolet/relay/pkg/coord"
@@ -125,6 +126,10 @@ func TestCloseSendsFinalBeatWithZeroN(t *testing.T) {
 }
 
 func TestOutageAfterGraceThenRecovery(t *testing.T) {
+	synctest.Test(t, testOutageAfterGraceThenRecovery)
+}
+
+func testOutageAfterGraceThenRecovery(t *testing.T) {
 	s := newMemStore()
 	outage := make(chan time.Time, 4)
 	recovered := make(chan time.Duration, 4)
@@ -170,6 +175,10 @@ func TestOutageAfterGraceThenRecovery(t *testing.T) {
 }
 
 func TestFailureShorterThanGraceIsNotAnOutage(t *testing.T) {
+	synctest.Test(t, testFailureShorterThanGraceIsNotAnOutage)
+}
+
+func testFailureShorterThanGraceIsNotAnOutage(t *testing.T) {
 	s := newMemStore()
 	outage := make(chan time.Time, 4)
 	tk := coord.NewTicker(s, coord.TickerOptions{

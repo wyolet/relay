@@ -175,7 +175,7 @@ func newHookServer(t *testing.T, allowLoopback bool) (*Server, *fakeResolver) {
 	s.latest = map[string]string{testChannel: "v0.1.0"}
 	res := newFakeResolver()
 	useReceiverPolicy(s, receiverPolicy{resolver: res, allowLoopback: allowLoopback}, nil)
-	s.hooks.timeout = 500 * time.Millisecond
+	s.hooks.timeout = 5 * time.Second
 	s.hooks.retryDelays = []time.Duration{time.Millisecond, time.Millisecond, time.Millisecond}
 	return s, res
 }

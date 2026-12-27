@@ -37,12 +37,12 @@ func TestCall_StreamOutlivesSyncTimeout(t *testing.T) {
 		for range 8 {
 			_, _ = io.WriteString(w, "data: tick\n\n")
 			w.(http.Flusher).Flush()
-			time.Sleep(30 * time.Millisecond)
+			time.Sleep(200 * time.Millisecond)
 		}
 	}))
 	defer up.Close()
 
-	s := buildTimeoutSpec(t, 50*time.Millisecond, 2*time.Second)
+	s := buildTimeoutSpec(t, time.Second, 5*time.Second)
 	resp, err := callSpec(t, s, up.URL, true)
 	if err != nil {
 		t.Fatalf("stream call: %v", err)
@@ -71,7 +71,7 @@ func TestCall_StreamIdleTimeoutEndsBody(t *testing.T) {
 	defer up.Close()
 	defer close(release)
 
-	s := buildTimeoutSpec(t, 5*time.Second, 100*time.Millisecond)
+	s := buildTimeoutSpec(t, 5*time.Second, time.Second)
 	resp, err := callSpec(t, s, up.URL, true)
 	if err != nil {
 		t.Fatalf("stream call: %v", err)
@@ -96,7 +96,7 @@ func TestCall_SyncTimeoutCoversBodyRead(t *testing.T) {
 	defer up.Close()
 	defer close(release)
 
-	s := buildTimeoutSpec(t, 100*time.Millisecond, 0)
+	s := buildTimeoutSpec(t, time.Second, 0)
 	resp, err := callSpec(t, s, up.URL, false)
 	if err != nil {
 		t.Fatalf("sync call: %v", err)
@@ -148,7 +148,7 @@ func stalledBodyUpstream(t *testing.T) string {
 // A caller that already set the sync cap or a tighter one (the pipeline, via CallTimeout) gets no second context: its own deadline bounds the body read.
 func TestCall_CallerDeadlineIsReused(t *testing.T) {
 	s := buildTimeoutSpec(t, time.Minute, 0)
-	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 	defer cancel()
 	resp, err := s.PipelineAdapter().Call(ctx, pipeline.Upstream{BaseURL: stalledBodyUpstream(t)}, "", []byte(`{}`), nil, "test-model", false, false)
 	if err != nil {
@@ -165,7 +165,7 @@ func TestCall_CallerDeadlineIsReused(t *testing.T) {
 
 // A caller deadline past the sync cap does not loosen it.
 func TestCall_LaterCallerDeadlineKeepsCap(t *testing.T) {
-	s := buildTimeoutSpec(t, 100*time.Millisecond, 0)
+	s := buildTimeoutSpec(t, time.Second, 0)
 	ctx, cancel := context.WithTimeout(t.Context(), time.Hour)
 	defer cancel()
 	resp, err := s.PipelineAdapter().Call(ctx, pipeline.Upstream{BaseURL: stalledBodyUpstream(t)}, "", []byte(`{}`), nil, "test-model", false, false)
@@ -178,7 +178,7 @@ func TestCall_LaterCallerDeadlineKeepsCap(t *testing.T) {
 		t.Fatalf("stalled upstream: read err = %v, want the sync cap", err)
 	}
 	if waited := time.Since(start); waited > 5*time.Second {
-		t.Fatalf("read ended after %v, want about the 100ms cap", waited)
+		t.Fatalf("read ended after %v, want about the 1s cap", waited)
 	}
 }
 

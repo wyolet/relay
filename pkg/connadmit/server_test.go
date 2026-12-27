@@ -9,6 +9,7 @@ import (
 	"os"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus/testutil"
@@ -60,6 +61,15 @@ func (cl client) mustGet(t *testing.T) {
 	}
 }
 
+// setIdleSince makes every idle conn idle since at.
+func setIdleSince(l *Listener, at time.Time) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for c := l.idleHead; c != nil; c = c.next {
+		c.idleSince = at
+	}
+}
+
 func TestOldestIdleConnClosedForQueued(t *testing.T) {
 	l := listen(t, 2, 4, 5*time.Second)
 	startServer(t, l, noContent)
@@ -67,7 +77,8 @@ func TestOldestIdleConnClosedForQueued(t *testing.T) {
 
 	old := newClient(t, l)
 	old.mustGet(t)
-	time.Sleep(minIdleAge + 100*time.Millisecond)
+	waitFor(t, "one idle conn", func() bool { _, _, idle := l.counts(); return idle == 1 })
+	setIdleSince(l, time.Now().Add(-minIdleAge))
 	recent := newClient(t, l)
 	recent.mustGet(t)
 	waitFor(t, "two idle conns", func() bool { _, _, idle := l.counts(); return idle == 2 })
@@ -82,16 +93,68 @@ func TestOldestIdleConnClosedForQueued(t *testing.T) {
 	if got := testutil.ToFloat64(idleClosed) - before; got != 1 {
 		t.Fatalf("idle closed = %v, want 1", got)
 	}
+}
 
-	// Both held conns have been idle for less than the minimum age, so the next conn waits.
-	waitFor(t, "two idle conns", func() bool { _, _, idle := l.counts(); return idle == 2 })
-	late := newClient(t, l)
-	if _, err := get(late.c, late.br, 200*time.Millisecond); !errors.Is(err, os.ErrDeadlineExceeded) {
-		t.Fatalf("conn past the cap with only recently idle conns: %v, want it to wait", err)
+// pipeListener accepts in-memory conns, so that a listener on it runs on virtual time.
+type pipeListener struct {
+	conns  chan net.Conn
+	closed chan struct{}
+	once   sync.Once
+}
+
+func (p *pipeListener) Accept() (net.Conn, error) {
+	select {
+	case c := <-p.conns:
+		return c, nil
+	case <-p.closed:
+		return nil, net.ErrClosed
 	}
-	if got := testutil.ToFloat64(idleClosed) - before; got != 1 {
-		t.Fatalf("idle closed = %v, want 1", got)
-	}
+}
+
+func (p *pipeListener) Close() error {
+	p.once.Do(func() { close(p.closed) })
+	return nil
+}
+
+func (p *pipeListener) Addr() net.Addr { return &net.UnixAddr{Name: "pipe", Net: "unix"} }
+
+func (p *pipeListener) dial() client {
+	near, far := net.Pipe()
+	p.conns <- far
+	return client{c: near, br: bufio.NewReader(near)}
+}
+
+func TestIdleConnClosedOnlyFromMinimumAge(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		inner := &pipeListener{conns: make(chan net.Conn), closed: make(chan struct{})}
+		l := New(inner, Config{MaxConns: 1, QueueSize: 2, QueueTimeout: time.Minute, CloseIdle: true})
+		srv := &http.Server{Handler: noContent, ConnState: l.ConnState}
+		go func() { _ = srv.Serve(l) }()
+		defer srv.Close()
+		before := testutil.ToFloat64(idleClosed)
+
+		idle := inner.dial()
+		defer idle.c.Close()
+		idle.mustGet(t)
+		synctest.Wait()
+
+		time.Sleep(minIdleAge - time.Nanosecond)
+		early := inner.dial()
+		defer early.c.Close()
+		synctest.Wait()
+		if got := testutil.ToFloat64(idleClosed) - before; got != 0 {
+			t.Fatalf("idle closed below the minimum age = %v, want 0", got)
+		}
+
+		time.Sleep(time.Nanosecond)
+		late := inner.dial()
+		defer late.c.Close()
+		synctest.Wait()
+		if got := testutil.ToFloat64(idleClosed) - before; got != 1 {
+			t.Fatalf("idle closed at the minimum age = %v, want 1", got)
+		}
+		early.mustGet(t)
+	})
 }
 
 func TestIdleConnKeptWithoutCloseIdle(t *testing.T) {

@@ -10,6 +10,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/google/go-cmp/cmp"
@@ -279,38 +280,42 @@ func TestEmitter_RefusalsNeverDisplaceServedRecords(t *testing.T) {
 	}
 }
 
-// trickleWrites emits n Records one interval apart and returns how many sink
-// calls the drain made for them.
-func trickleWrites(t *testing.T, linger time.Duration, n int, interval time.Duration) int {
+// trickleBatches emits n Records one interval apart on virtual time and returns
+// the sizes of the batches the sink received.
+func trickleBatches(t *testing.T, linger time.Duration, n int, interval time.Duration) []int {
 	t.Helper()
-	sink := openSink()
-	e := newEmitter(EmitterOptions{Logger: testLogger()}, linger, sink)
-	tick := time.NewTicker(interval)
-	defer tick.Stop()
-	for i := range n {
-		<-tick.C
-		e.Emit(Record{RequestID: fmt.Sprintf("t%d", i), RequestBody: []byte(`{}`)})
-	}
-	e.Close()
-	sizes, written := sink.result()
-	if !slices.Equal(written, ids("t", n)) {
-		t.Fatalf("linger %v: written %d records, want %d in order", linger, len(written), n)
-	}
-	return len(sizes)
+	var sizes []int
+	synctest.Test(t, func(t *testing.T) {
+		sink := openSink()
+		e := newEmitter(EmitterOptions{Logger: testLogger()}, linger, sink)
+		synctest.Wait() // a drain that starts with a Record queued writes it without lingering
+		for i := range n {
+			e.Emit(Record{RequestID: fmt.Sprintf("t%d", i), RequestBody: []byte(`{}`)})
+			time.Sleep(interval)
+		}
+		e.Close()
+		var written []string
+		sizes, written = sink.result()
+		if !slices.Equal(written, ids("t", n)) {
+			t.Fatalf("linger %v: written %d records, want %d in order", linger, len(written), n)
+		}
+	})
+	return sizes
 }
 
 // A steady trickle shares writes once the drain lingers, instead of one
 // sink call per Record.
 func TestEmitter_LingerBatchesTrickle(t *testing.T) {
 	const (
-		n        = 100
-		interval = time.Millisecond
+		n = 99
+		// No Record is due at the instant a 5 ms linger ends, so each batch holds exactly three.
+		interval = 2 * time.Millisecond
 	)
-	without := trickleWrites(t, 0, n, interval)
-	with := trickleWrites(t, drainLinger, n, interval)
-	t.Logf("%d records %v apart: %d sink writes without linger, %d with %v", n, interval, without, with, drainLinger)
-	if with > n/3 || with*2 > without {
-		t.Fatalf("sink writes with linger = %d, without = %d; want under %d and under half", with, without, n/3)
+	if got, want := trickleBatches(t, 0, n, interval), slices.Repeat([]int{1}, n); !slices.Equal(got, want) {
+		t.Errorf("batch sizes without linger = %v, want one record each", got)
+	}
+	if got, want := trickleBatches(t, drainLinger, n, interval), slices.Repeat([]int{3}, n/3); !slices.Equal(got, want) {
+		t.Errorf("batch sizes with linger %v = %v, want three records each", drainLinger, got)
 	}
 }
 

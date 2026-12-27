@@ -16,7 +16,7 @@ jobs:
     if: >-
       (startsWith(github.head_ref, 'epic/') || startsWith(github.head_ref, 'batch/'))
       && github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_POOL == 'cluster' && 'ci-small' || 'ubuntu-latest' }}
     timeout-minutes: 10
     concurrency:
       group: gate-${{ github.event.pull_request.number }}
@@ -31,7 +31,7 @@ jobs:
     if: >-
       always() && (startsWith(github.head_ref, 'epic/') || startsWith(github.head_ref, 'batch/'))
       && github.event.pull_request.head.repo.full_name == github.repository
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_POOL == 'cluster' && 'ci-small' || 'ubuntu-latest' }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7

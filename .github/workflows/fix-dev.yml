@@ -53,7 +53,7 @@ env:
 
 jobs:
   guard:
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_POOL == 'cluster' && 'ci-small' || 'ubuntu-latest' }}
     permissions:
       contents: read
       pull-requests: read
@@ -332,7 +332,7 @@ jobs:
   verify:
     needs: [guard, fix]
     if: always() && needs.guard.outputs.run == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_POOL == 'cluster' && 'ci-small' || 'ubuntu-latest' }}
     permissions:
       contents: read
       actions: write
@@ -352,7 +352,7 @@ jobs:
   notify:
     needs: [guard, fix, verify]
     if: always()
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_POOL == 'cluster' && 'ci-small' || 'ubuntu-latest' }}
     permissions:
       contents: read
       pull-requests: read
