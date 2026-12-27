@@ -3,6 +3,8 @@ package scripts
 import (
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -14,10 +16,22 @@ type workflowStep struct {
 	With              map[string]any
 }
 
+// jobNames is a job's needs, which a workflow writes as one name or a list.
+type jobNames []string
+
+func (n *jobNames) UnmarshalYAML(node *yaml.Node) error {
+	if node.Kind == yaml.ScalarNode {
+		*n = jobNames{node.Value}
+		return nil
+	}
+	return node.Decode((*[]string)(n))
+}
+
 type workflowJob struct {
 	If, Uses string
-	Needs    yaml.Node
+	Needs    jobNames
 	RunsOn   string `yaml:"runs-on"`
+	Outputs  map[string]string
 	Steps    []workflowStep
 }
 
@@ -58,30 +72,83 @@ func readWorkflows(t *testing.T) []workflowFile {
 	return workflows
 }
 
+const sameRepository = "github.event.pull_request.head.repo.full_name == github.repository"
+
+var (
+	neededOutput = regexp.MustCompile(`needs\.([\w-]+)\.outputs\.([\w-]+)`)
+	parentheses  = regexp.MustCompile(`\([^()]*\)`)
+	// A job whose condition calls one of these runs even when a job it needs was skipped.
+	statusFunction = regexp.MustCompile(`\b(always|cancelled|failure)\(\)`)
+)
+
+// runner is the job's runs-on with the outputs it reads replaced by their expressions.
+func (w workflowFile) runner(name string) string {
+	return neededOutput.ReplaceAllStringFunc(w.Jobs[name].RunsOn, func(output string) string {
+		parts := neededOutput.FindStringSubmatch(output)
+		return w.Jobs[parts[1]].Outputs[parts[2]]
+	})
+}
+
+// outsideParentheses drops what a condition holds in parentheses, where one side of an || may be false.
+func outsideParentheses(condition string) string {
+	for {
+		shorter := parentheses.ReplaceAllString(condition, "")
+		if shorter == condition {
+			return condition
+		}
+		condition = shorter
+	}
+}
+
+// skipsForks reports whether the job never starts for a fork's pull request: by its own condition, or
+// because a job it needs does not.
+func (w workflowFile) skipsForks(name string) bool {
+	job := w.Jobs[name]
+	if strings.Contains(job.If, sameRepository) {
+		return true
+	}
+	required := outsideParentheses(job.If)
+	return slices.ContainsFunc(job.Needs, func(needed string) bool {
+		waits := !statusFunction.MatchString(job.If) || strings.Contains(required, "needs."+needed+".result == 'success'")
+		return waits && w.skipsForks(needed)
+	})
+}
+
+// keepsForksOffCluster reports whether the job, and for a call every job it calls, runs for a fork's
+// pull request on GitHub's runners or not at all.
+func (w workflowFile) keepsForksOffCluster(name string, workflows []workflowFile) bool {
+	if w.skipsForks(name) || strings.Contains(w.runner(name), sameRepository) {
+		return true
+	}
+	called := slices.IndexFunc(workflows, func(other workflowFile) bool {
+		return w.Jobs[name].Uses != "" && filepath.Base(other.path) == filepath.Base(w.Jobs[name].Uses)
+	})
+	if called < 0 {
+		return false
+	}
+	for job := range workflows[called].Jobs {
+		if !workflows[called].keepsForksOffCluster(job, workflows) {
+			return false
+		}
+	}
+	return true
+}
+
 // A job without the switch keeps its workflow on GitHub's runners, or waiting where they start none, and
 // one that a fork's pull request reaches must not choose the cluster for it.
 func TestEveryJobFollowsCIPool(t *testing.T) {
 	t.Parallel()
-	const sameRepository = "github.event.pull_request.head.repo.full_name == github.repository"
-	for _, workflow := range readWorkflows(t) {
+	workflows := readWorkflows(t)
+	for _, workflow := range workflows {
 		for name, job := range workflow.Jobs {
 			t.Run(filepath.Base(workflow.path)+"/"+name, func(t *testing.T) {
 				t.Parallel()
-				own := strings.Contains(job.RunsOn+job.If, sameRepository)
-				if job.Uses != "" {
-					// It holds secrets. The gate's plan job fails for a pull request of another repository.
-					planned := strings.Contains(job.If, "needs.plan.")
-					if strings.HasSuffix(job.Uses, "/review.yml") && !own && !planned {
-						t.Errorf("a fork's pull request reaches the reviewers: if %q", job.If)
-					}
-					return
+				runner := workflow.runner(name)
+				if job.Uses == "" && !strings.Contains(runner, "vars.CI_POOL") {
+					t.Errorf("runs-on does not follow CI_POOL: %q", runner)
 				}
-				direct := strings.Contains(job.RunsOn, "vars.CI_POOL == 'cluster'")
-				if !direct && !strings.Contains(job.RunsOn, "needs.") {
-					t.Fatalf("runs-on does not follow CI_POOL: %q", job.RunsOn)
-				}
-				if direct && job.Needs.IsZero() && workflow.onPullRequest() && !own {
-					t.Errorf("a fork's pull request reaches the cluster: runs-on %q, if %q", job.RunsOn, job.If)
+				if workflow.onPullRequest() && !workflow.keepsForksOffCluster(name, workflows) {
+					t.Errorf("a fork's pull request reaches the cluster: runs-on %q, if %q", runner, job.If)
 				}
 			})
 		}
