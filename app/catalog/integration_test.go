@@ -7,7 +7,7 @@
 // What it covers:
 //   - Bootstrap wires every store; initial Reload over an empty DB succeeds.
 //   - Direct stores.X.Upsert writes flow through NOTIFY → Listener →
-//     debouncer → Apply* and become visible in the Snapshot within ~1.5s.
+//     debouncer → Apply* and become visible in the Snapshot.
 //   - Cascade: deleting a Model evicts a dependent Pricing from snapshot.
 //
 // This is the single test that catches regressions across boot, listener,
@@ -102,8 +102,8 @@ func TestIntegration_BootstrapEmpty(t *testing.T) {
 }
 
 // TestIntegration_NotifyPropagatesUpsert is the headline test: a direct
-// write via stores.Provider.Upsert must reach the snapshot within ~1.5s
-// (1s debounce + slack) through the LISTEN/NOTIFY path.
+// write via stores.Provider.Upsert must reach the snapshot through the
+// LISTEN/NOTIFY path.
 func TestIntegration_NotifyPropagatesUpsert(t *testing.T) {
 	pool, ctx, cancel := setupDB(t)
 	defer cancel()
