@@ -76,7 +76,9 @@ const sameRepository = "github.event.pull_request.head.repo.full_name == github.
 
 var (
 	neededOutput = regexp.MustCompile(`needs\.([\w-]+)\.outputs\.([\w-]+)`)
-	parentheses  = regexp.MustCompile(`\([^()]*\)`)
+	guardedPool  = regexp.MustCompile(`^\$\{\{ (?:\$\{\{ )?\(github\.event_name != 'pull_request' \|\| ` + regexp.QuoteMeta(sameRepository) +
+		`\) && vars\.CI_POOL == 'cluster'(?: \}\} == 'true')? && (?:'[\w-]+'|\([^()]*\)) \|\| 'ubuntu-latest' \}\}$`)
+	parentheses = regexp.MustCompile(`\([^()]*\)`)
 	// A job whose condition calls one of these runs even when a job it needs was skipped.
 	statusFunction = regexp.MustCompile(`\b(always|cancelled|failure)\(\)`)
 )
@@ -89,27 +91,28 @@ func (w workflowFile) runner(name string) string {
 	})
 }
 
-// outsideParentheses drops what a condition holds in parentheses, where one side of an || may be false.
-func outsideParentheses(condition string) string {
-	for {
-		shorter := parentheses.ReplaceAllString(condition, "")
-		if shorter == condition {
-			return condition
-		}
-		condition = shorter
+// requires reports whether the condition holds only when the term does: the term is one of its parts
+// joined by &&, with no || beside them. A run started by hand may be let through before those parts.
+func requires(condition, term string) bool {
+	condition = strings.Join(strings.Fields(condition), " ")
+	if rest, ok := strings.CutPrefix(condition, "github.event_name == 'workflow_dispatch' || ("); ok {
+		condition = strings.TrimSuffix(rest, ")")
 	}
+	for shorter := ""; shorter != condition; {
+		shorter, condition = condition, parentheses.ReplaceAllString(condition, "")
+	}
+	return !strings.Contains(condition, "||") && slices.Contains(strings.Split(condition, " && "), term)
 }
 
 // skipsForks reports whether the job never starts for a fork's pull request: by its own condition, or
 // because a job it needs does not.
 func (w workflowFile) skipsForks(name string) bool {
 	job := w.Jobs[name]
-	if strings.Contains(job.If, sameRepository) {
+	if requires(job.If, sameRepository) {
 		return true
 	}
-	required := outsideParentheses(job.If)
 	return slices.ContainsFunc(job.Needs, func(needed string) bool {
-		waits := !statusFunction.MatchString(job.If) || strings.Contains(required, "needs."+needed+".result == 'success'")
+		waits := !statusFunction.MatchString(job.If) || requires(job.If, "needs."+needed+".result == 'success'")
 		return waits && w.skipsForks(needed)
 	})
 }
@@ -117,7 +120,7 @@ func (w workflowFile) skipsForks(name string) bool {
 // keepsForksOffCluster reports whether the job, and for a call every job it calls, runs for a fork's
 // pull request on GitHub's runners or not at all.
 func (w workflowFile) keepsForksOffCluster(name string, workflows []workflowFile) bool {
-	if w.skipsForks(name) || strings.Contains(w.runner(name), sameRepository) {
+	if w.skipsForks(name) || guardedPool.MatchString(w.runner(name)) {
 		return true
 	}
 	called := slices.IndexFunc(workflows, func(other workflowFile) bool {
