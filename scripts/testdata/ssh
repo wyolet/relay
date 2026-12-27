@@ -2,6 +2,7 @@
 set -euo pipefail
 while [ $# -gt 0 ]; do
   case $1 in
+    -F) echo "ssh: connect to host github.com port 22: Connection timed out" >&2; exit 255 ;;
     -i) [ "$(cat "$2")" = "$DEPLOY_KEY" ] || { echo "git@github.com: Permission denied (publickey)." >&2; exit 255; } ;;
     UserKnownHostsFile=*) grep -qx 'github.com ssh-ed25519 AAAA' "${1#*=}" || { echo "Host key verification failed." >&2; exit 255; } ;;
   esac
