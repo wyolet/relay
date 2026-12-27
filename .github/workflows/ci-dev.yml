@@ -31,7 +31,7 @@ jobs:
   # so, and never for pull requests from forks (or deleted head repos).
   changes:
     if: github.event.action != 'closed'
-    runs-on: ubuntu-latest
+    runs-on: ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository) && vars.CI_POOL == 'cluster' && 'ci-small' || 'ubuntu-latest' }}
     timeout-minutes: 10
     permissions:
       contents: read
@@ -211,32 +211,33 @@ jobs:
 
   # Builds and boots relay with the UI and catalog versions.env pins, against
   # an empty Postgres: a bump naming a missing or broken release fails here.
-  # GitHub-hosted only: it needs a Postgres service container.
+  # The cluster pool runs Postgres as a pod sidecar on the same address.
   boot:
     needs: changes
     if: needs.changes.outputs.boot == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ${{ needs.changes.outputs.cluster == 'true' && 'relay-ci-integration' || 'ubuntu-latest' }}
     timeout-minutes: 30
     services:
       postgres:
-        image: postgres:16-alpine
+        image: ${{ needs.changes.outputs.cluster != 'true' && 'postgres:16-alpine' || '' }}
         env:
-          POSTGRES_DB: relay
+          POSTGRES_DB: relay_test
           POSTGRES_USER: relay
           POSTGRES_PASSWORD: relay
         ports:
           - 5432:5432
         options: >-
-          --health-cmd "pg_isready -U relay -d relay"
+          --health-cmd "pg_isready -U relay -d relay_test"
           --health-interval 2s
           --health-timeout 2s
           --health-retries 30
     env:
-      RELAY_PG_DSN: postgres://relay:relay@127.0.0.1:5432/relay?sslmode=disable
+      RELAY_PG_DSN: postgres://relay:relay@127.0.0.1:5432/relay_test?sslmode=disable
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        if: runner.environment == 'github-hosted'
         with:
           go-version: '1.27'
           cache: true

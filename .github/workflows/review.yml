@@ -29,7 +29,7 @@ permissions:
 jobs:
   review:
     name: ${{ matrix.reviewer }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_POOL == 'cluster' && 'relay-ci-review' || 'ubuntu-latest' }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
     strategy:
       fail-fast: false
@@ -38,9 +38,11 @@ jobs:
     concurrency:
       group: review-${{ matrix.reviewer }}-${{ inputs.pr }}
       cancel-in-progress: true
+    # The cluster pool runs Postgres, the kv store and ClickHouse as pod sidecars on
+    # the same addresses. An empty image skips a service.
     services:
       postgres:
-        image: postgres:16-alpine
+        image: ${{ vars.CI_POOL != 'cluster' && 'postgres:16-alpine' || '' }}
         env:
           POSTGRES_DB: relay_test
           POSTGRES_USER: relay
@@ -54,7 +56,7 @@ jobs:
           --health-retries 30
       # A service container takes no arguments; Dragonfly reads DFLY_<flag> from the environment.
       dragonfly:
-        image: docker.dragonflydb.io/dragonflydb/dragonfly:v2.0.2
+        image: ${{ vars.CI_POOL != 'cluster' && 'docker.dragonflydb.io/dragonflydb/dragonfly:v2.0.2' || '' }}
         env:
           DFLY_cluster_mode: emulated
           DFLY_lock_on_hashtags: 'true'
@@ -68,7 +70,7 @@ jobs:
           --health-timeout 2s
           --health-retries 30
       clickhouse:
-        image: clickhouse/clickhouse-server:24.8-alpine
+        image: ${{ vars.CI_POOL != 'cluster' && 'clickhouse/clickhouse-server:24.8-alpine' || '' }}
         env:
           CLICKHOUSE_USER: relay
           CLICKHOUSE_PASSWORD: relay
@@ -147,17 +149,29 @@ jobs:
           persist-credentials: false
 
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
-        if: steps.label.outputs.skip != 'true'
+        if: steps.label.outputs.skip != 'true' && runner.environment == 'github-hosted'
         with:
           go-version: '1.27'
           cache: true
 
+      # The runner image's go is older than go.mod's, and a tool that calls it fails on newer code.
+      - name: Go of go.mod
+        if: steps.label.outputs.skip != 'true' && runner.environment == 'self-hosted'
+        run: echo "$(go env GOROOT)/bin" >>"$GITHUB_PATH"
+
       - name: Tools of the test, performance and cleanup reviewers
         if: steps.label.outputs.skip != 'true' && matrix.reviewer != 'bug-reviewer'
         run: |
+          echo "$(go env GOPATH)/bin" >>"$GITHUB_PATH"
           go install golang.org/x/perf/cmd/benchstat@v0.0.0-20261209194708-331cfee220ce
           go install golang.org/x/tools/cmd/deadcode@v0.54.0
           go install honnef.co/go/tools/cmd/staticcheck@v0.8.2
+
+      # The cluster's runner image has no npm, which installs Claude Code.
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        if: steps.label.outputs.skip != 'true' && runner.environment == 'self-hosted'
+        with:
+          node-version: '24'
 
       - uses: ./.ci-plugin/.github/actions/review
         if: steps.label.outputs.skip != 'true'

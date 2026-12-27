@@ -99,7 +99,9 @@ type fixture struct {
 func newFixture(t *testing.T, s kvtest.ScriptStore, rule ratelimit.Rule) fixture {
 	t.Helper()
 	rec := kvtest.NewRecording(s)
-	return fixture{lim: lua.New(pkgratelimit.New(rec, discard(), nil)), store: rec, rule: rule}
+	now := time.Now()
+	clock := func() time.Time { return now } // no window ends between two steps of a test
+	return fixture{lim: lua.New(pkgratelimit.New(rec, discard(), clock)), store: rec, rule: rule}
 }
 
 func (f fixture) reserve(t *testing.T, team string, n int) []limits.Reservation {

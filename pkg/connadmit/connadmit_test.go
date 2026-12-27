@@ -192,20 +192,19 @@ func TestQueueWaitExpiryAnswersRefusal(t *testing.T) {
 
 // A freed slot skips a queued conn whose wait is over and goes to the next one.
 func TestReleaseSkipsExpiredQueuedConn(t *testing.T) {
-	l := listen(t, 1, 2, time.Second)
+	l := listen(t, 1, 2, time.Minute)
 	accepted := acceptInto(l)
 	dial(t, l)
 	first := expectAccepted(t, accepted)
 	expired := dial(t, l)
 	waitQueued(t, l, 1)
-	// Stop the expiry timer so only the release sees the deadline.
-	l.mu.Lock()
-	l.timer.Stop()
-	l.mu.Unlock()
-	time.Sleep(500 * time.Millisecond)
 	dial(t, l)
 	waitQueued(t, l, 2)
-	time.Sleep(600 * time.Millisecond)
+	// Expire the first queued conn with its timer stopped, so only the release sees the deadline.
+	l.mu.Lock()
+	l.timer.Stop()
+	l.queue[l.qHead].deadline = time.Now()
+	l.mu.Unlock()
 	_ = first.Close()
 	expectAccepted(t, accepted)
 	expectRefusal(t, expired)

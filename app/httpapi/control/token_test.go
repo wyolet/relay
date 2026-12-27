@@ -484,7 +484,8 @@ func TestMintIsRateLimitedPerUser(t *testing.T) {
 	f := newTokenFixture(t)
 	store := kv.NewMem()
 	t.Cleanup(func() { _ = store.Close() })
-	f.deps.limiter = pkgratelimit.New(store, slog.Default(), nil)
+	now := time.Now()
+	f.deps.limiter = pkgratelimit.New(store, slog.Default(), func() time.Time { return now })
 	ctx := actor.WithActor(context.Background(), &actor.Actor{UserID: f.userID, Username: "alice"})
 
 	for i := 0; i < mintLimitBudget; i++ {

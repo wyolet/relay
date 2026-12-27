@@ -164,7 +164,8 @@ func countRows(t *testing.T, conn clickhouse.Conn, query string, args ...any) ui
 func TestIntegration_DedupRoundTrip(t *testing.T) {
 	dsn, conn := throwawayDatabase(t)
 	ctx := context.Background()
-	recs := conversationRecords(time.Now().UTC().Truncate(time.Microsecond))
+	started := time.Now().UTC().Truncate(time.Microsecond)
+	recs := conversationRecords(started)
 	first, second := recs[:5], recs[5:9]
 
 	// Two flushes from one sink: the second must not re-insert pieces the
@@ -178,6 +179,9 @@ func TestIntegration_DedupRoundTrip(t *testing.T) {
 	writeAll(t, s1, second)
 	if err := s1.Close(); err != nil {
 		t.Fatalf("Close: %v", err)
+	}
+	if utcDay(time.Now()) != utcDay(started) {
+		t.Skip("the day changed between the flushes, so the second wrote shared pieces again")
 	}
 	if n, want := countRows(t, conn, "SELECT count() FROM payload_pieces"), distinctPieces(recs[:9]); n != uint64(want) {
 		t.Fatalf("payload_pieces rows after one sink = %d, want %d", n, want)

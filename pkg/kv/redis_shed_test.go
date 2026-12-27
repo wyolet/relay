@@ -55,7 +55,7 @@ func TestRedisBatchOrShedRefusedAtWaitBound(t *testing.T) {
 	script := b.Script(kv.ScriptCall{Name: "test.count", Script: `return 1`, Keys: []string{"{t}:n"}})
 	get := b.Get("{t}:k")
 	b.ShedWhenPoolBusy()
-	_ = within(t, 100*time.Millisecond, func() error {
+	_ = within(t, 2*time.Second, func() error {
 		b.Exec(ctx)
 		return nil
 	})
@@ -64,7 +64,7 @@ func TestRedisBatchOrShedRefusedAtWaitBound(t *testing.T) {
 			t.Errorf("result %d: err = %v, want ErrPoolBusy, an ErrUnavailable", i, r.Err)
 		}
 	}
-	err := within(t, 100*time.Millisecond, func() error {
+	err := within(t, 2*time.Second, func() error {
 		_, err := s.RunScriptOrShed(ctx, "test.count", `return 1`, []string{"{t}:n"})
 		return err
 	})

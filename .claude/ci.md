@@ -27,7 +27,7 @@ Two workflows, so a run lists only the jobs its tier has: `.github/workflows/ci-
 
 The `dev` job runs its parts in parallel through `scripts/ci-dev.sh`, each part in its own log group, with a summary table at the end; it fails when any part fails. Its integration part runs only the integration-tagged packages (`scripts/integration-pkgs.sh`) whose test binary depends on a changed package, without coverage. A change to migrations, module files, the Makefile, `build.env`, `ci-dev.yml` or those scripts runs all of them. The unit tests are a separate part, so integration doesn't rerun them. Locally: `scripts/ci-dev.sh lint test integration` (integration and ClickHouse need `RELAY_TEST_PG_DSN`, `RELAY_TEST_REDIS_ADDR` and `RELAY_TEST_CH_DSN`; `CHANGED_FROM=<commit>` limits integration to what changed since it).
 
-On the cluster, PRs into `dev` run the `dev` job on the warm pool `relay-ci-warm` (a node-local Go and lint cache shared by its pods, with Postgres, Valkey and ClickHouse sidecars) when the repository variable `CI_WARM_POOL` is `on`. Otherwise, and for PRs into any other branch or a dispatched run (the warm pool's job hook admits only PRs into `dev`), it runs on the cold `relay-ci-integration` pool. Set the variable to anything else to move off the warm pool, for instance when its node is down. The full tier never uses the warm cache.
+Where these jobs run: [Runners](#runners).
 
 The `changes` job in each workflow decides which of its jobs a run needs. Jobs are gated with `if:` rather than workflow-level `paths`, so every required check reports on every PR; skipped jobs report as passed, so `changes` itself must stay a required check: if it fails, everything behind it is skipped. Both workflows keep the job names the rulesets require (`changes`, `dev`, `boot` in `ci-dev.yml`; the `main` list in `ci.yml`).
 
@@ -36,6 +36,35 @@ Every job of these two workflows and of the [review and gate workflows](#reviews
 A newer push to a PR cancels that PR's run in progress, and so does merging or closing it. Pushes to `main`, full runs on `dev` and release runs are never cancelled.
 
 Locally, `make check` runs gofmt, the codebase-rule checks, golangci-lint, the unit tests and `helm lint`; `make test-changed` limits the build, the lint and the unit tests to what the branch changed; `make vulncheck` runs govulncheck. The ClickHouse tests run locally with `make test-clickhouse-run` against the server `RELAY_TEST_CH_DSN` names.
+
+### Runners
+
+Every job's `runs-on` follows the `CI_POOL` repository variable. Set to `cluster`, all of them run on self-hosted pools; unset, all of them run on GitHub-hosted runners, with service containers for the databases. That is also the way back when the cluster is down:
+
+```sh
+gh variable delete CI_POOL              # to GitHub-hosted runners
+gh variable set CI_POOL --body cluster  # to the cluster
+```
+
+The variable is read when a run starts. Cancel a run that waits for a runner and re-run it after the change.
+
+| Pool | Jobs |
+|---|---|
+| `ci-small` | those that decide, dispatch, record or notify: `changes`, `plan`, `stop-gate`, `reset`, `dispatch`, `record`, `verify`, `notify`, and the fixer's `guard` |
+| `relay-ci` | the full tier without a database, and the release's `guard` |
+| `relay-ci-integration` | `integration`, `clickhouse`, `boot`, the fixer's `fix`, and `dev` when it doesn't run on the warm pool |
+| `relay-ci-warm` | `dev` on PRs into `dev` |
+| `relay-ci-review` | the reviewers and `spec` |
+| `ci-build` | a release run on a branch |
+| `relay-release` | release runs on a `v*` tag |
+
+`relay-ci-integration`, `relay-ci-warm` and `relay-ci-review` run Postgres, Dragonfly and ClickHouse as pod sidecars, on the addresses and with the credentials of the service containers.
+
+`relay-ci-warm` shares a node-local Go and lint cache between its pods. The `dev` job uses it only while the repository variable `CI_WARM_POOL` is `on`. Set that to anything else to move to the cold `relay-ci-integration`, for instance when the warm pool's node is down. The warm pool's job hook admits only PRs into `dev`, and the full tier never uses its cache.
+
+The jobs of a PR from a fork always go to GitHub-hosted runners, and none starts before a maintainer approves the run. A fork's PR can change `runs-on` in its own copy of the workflows, so read its changes under `.github/` before approving. The pools' job hook refuses such a job too.
+
+The pools have no Docker daemon and reach only an allow-list of hosts. A job that needs another host fails with a connection reset. `scripts/workflows_test.go` fails on a job that ignores `CI_POOL`.
 
 ### Documentation
 
@@ -52,7 +81,7 @@ A test that reads documentation, such as `scripts/session_docs_test.go`, first r
 
 ## Reviews and the gate
 
-Reviewers are agents of the shared `ci` plugin. They run on GitHub-hosted runners, with Postgres, Dragonfly and ClickHouse beside them so a finding can be reproduced, and post on the pull request as the [review app](#the-two-apps). Each one's whole report is its run's summary.
+Reviewers are agents of the shared `ci` plugin. They run with Postgres, Dragonfly and ClickHouse beside them so a finding can be reproduced, and post on the pull request as the [review app](#the-two-apps). Each one's whole report is its run's summary.
 
 | Event | Runs |
 |---|---|
@@ -171,7 +200,7 @@ A red full run on `dev` also starts `.github/workflows/fix-dev.yml`, once per fa
 
 It never merges. A failure on a commit that came from a `dev-fix` PR is not retried; the guard opens a `needs-decision` issue for a human instead. A run is skipped when `fix/dev-<sha>`, an open `dev-fix` PR or an open `needs-decision` issue already names the commit. Its tokens have contents, pull-request and issue write and at most `actions` read: no `actions` write and no `workflows` permission, so it can neither start runs nor change `.github/workflows/`.
 
-Claude Code runs as a plain `claude -p` at a pinned version (`CLAUDE_CODE_VERSION` in the workflow), started by `scripts/fixer-claude.sh`: only the Bash, Read and Edit tools, no MCP servers, hooks or plugins, no settings or `CLAUDE.md` picked up from the checked-out branch, and one model for every call. Bash is unrestricted, since the job runs on a throwaway GitHub-hosted runner and the token's scope is the boundary; the few denies (merging, starting workflows, force pushes, edits under `.github/` and `.claude/`) encode policy. Limits: 30 minutes, 80 turns, $5 per run, 16000 output tokens per request. With `CI_POOL=cluster` the fix job runs on the `relay-ci-integration` pool: Postgres, Valkey and ClickHouse come from the pod's sidecars, Node and `gh` are installed by the job, and the CI egress proxy has to allow the relay host in `DEV_FIXER_BASE_URL` and `api.telegram.org`.
+Claude Code runs as a plain `claude -p` at a pinned version (`CLAUDE_CODE_VERSION` in the workflow), started by `scripts/fixer-claude.sh`: only the Bash, Read and Edit tools, no MCP servers, hooks or plugins, no settings or `CLAUDE.md` picked up from the checked-out branch, and one model for every call. Bash is unrestricted, since the job runs on a throwaway runner and the token's scope is the boundary; the few denies (merging, starting workflows, force pushes, edits under `.github/` and `.claude/`) encode policy. Limits: 30 minutes, 80 turns, $5 per run, 16000 output tokens per request. With `CI_POOL=cluster` the fix job runs on the `relay-ci-integration` pool: Postgres, Dragonfly and ClickHouse come from the pod's sidecars, Node and `gh` are installed by the job, and the CI egress proxy has to allow the relay host in `DEV_FIXER_BASE_URL` and `api.telegram.org`.
 
 When Claude ends with an error or without a result, the `Claude` step fails and the reason, with keys and tokens removed, goes only into the notification. The log, the run summary and the outcome say that the fixer could not run and that the reason is in the notification, or that no notification is configured; `Report the run` then prints that line instead of the transcript. The `fix` job sends this notification itself, through `scripts/fixer-notify.sh`. The `notify` job runs the same script at the end of every run: it writes the outcome to the run summary, and sends it to Telegram when that is configured and the `fix` job sent nothing.
 
@@ -205,7 +234,7 @@ Releasing without waiting for the next green run means opening a PR from `dev` i
 
 The tag starts `.github/workflows/release.yml`. It doesn't re-run the tests: it refuses to publish unless CI passed for the push of the tagged commit to `main`. It builds the images (`wyolet/relay:<version>`, `:latest` lean, `:standalone` all-in-one, and `wyolet/catalog-server:<version>`), fails on fixable HIGH/CRITICAL vulnerabilities, pushes them to Docker Hub and GHCR (catalog-server to GHCR only) with signed provenance and SBOM attestations, publishes the Helm chart to `oci://ghcr.io/wyolet/charts/relay` (chart version = image version), and creates the GitHub release with the SBOMs attached. [`SECURITY.md`](../SECURITY.md) shows how to verify the attestations.
 
-To exercise the pipeline without publishing: `gh workflow run release.yml --ref <branch>` (`dry_run` defaults to true).
+To exercise the pipeline without publishing: `gh workflow run release.yml --ref <branch>` (`dry_run` defaults to true). With `CI_POOL=cluster` a run on a branch builds on `ci-build`: the release pool admits only `v*` tag refs.
 
 ## Hotfixes
 
