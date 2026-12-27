@@ -154,6 +154,11 @@ jobs:
           go-version: '1.27'
           cache: true
 
+      # The runner image's go is older than go.mod's, and a tool that calls it fails on newer code.
+      - name: Go of go.mod
+        if: steps.label.outputs.skip != 'true' && runner.environment == 'self-hosted'
+        run: echo "$(go env GOROOT)/bin" >>"$GITHUB_PATH"
+
       - name: Tools of the test, performance and cleanup reviewers
         if: steps.label.outputs.skip != 'true' && matrix.reviewer != 'bug-reviewer'
         run: |
