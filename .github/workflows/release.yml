@@ -8,7 +8,7 @@ name: Release
 #
 # The tests are not re-run here: the guard requires a successful CI run (ci.yml, full tier) for the push of the tagged commit to main, and refuses to publish without one. Images build without pushing; the result stays in the builder's cache. The build job scans each image with trivy and fails on fixable HIGH/CRITICAL vulnerabilities; its CycloneDX SBOMs are attached to the GitHub release. The push job attests signed provenance and the SBOM for each pushed image (`gh attestation verify`, see SECURITY.md). Only after the build passes does the push job re-run the same bake with --push, which resolves from that cache.
 #
-# CI_POOL=cluster runs the jobs on the self-hosted pools, where the image build uses a shared remote BuildKit; otherwise they run GitHub-hosted with a local builder, and the push job rebuilds from scratch. Published bake targets skip the Dockerfile's Go cache mounts (GO_CACHE_MOUNTS=0), since other clients of a shared BuildKit can write them; the layer cache is still shared, so the BuildKit endpoint should accept only trusted clients.
+# CI_POOL=cluster runs the jobs on the self-hosted pools, where the image build of a v* tag uses a shared remote BuildKit. The release pool admits only those tags, so any other run builds on the pool ci-build with a BuildKit of its own (scripts/cluster-builder.sh). Without the switch they run GitHub-hosted with a local builder, and the push job rebuilds from scratch. Published bake targets skip the Dockerfile's Go cache mounts (GO_CACHE_MOUNTS=0), since other clients of a shared BuildKit can write them; the layer cache is still shared, so the BuildKit endpoint should accept only trusted clients.
 #
 # Manual runs (workflow_dispatch) default to dry_run: the CI check (warning only)
 # + the no-push build + the cached re-bake, with every push/publish step skipped.
@@ -52,7 +52,7 @@ jobs:
       contents: read
       actions: read
     outputs:
-      cluster: ${{ vars.CI_POOL == 'cluster' }}
+      pool: ${{ vars.CI_POOL != 'cluster' && 'ubuntu-latest' || startsWith(github.ref, 'refs/tags/v') && 'relay-release' || 'ci-build' }}
       publish: ${{ steps.v.outputs.publish }}
       version: ${{ steps.v.outputs.version }}
       ui_version: ${{ steps.v.outputs.ui_version }}
@@ -114,7 +114,7 @@ jobs:
   # An empty environment name means none: dry runs never enter `release`.
   build:
     needs: guard
-    runs-on: ${{ needs.guard.outputs.cluster == 'true' && 'relay-release' || 'ubuntu-latest' }}
+    runs-on: ${{ needs.guard.outputs.pool }}
     environment: ${{ needs.guard.outputs.publish == 'true' && 'release' || '' }}
     # Trivy fetches only its vulnerability DB; no update check or telemetry.
     env:
@@ -131,7 +131,11 @@ jobs:
         run: |
           [ -n "$DOCKERHUB_USERNAME" ] && [ -n "$DOCKERHUB_TOKEN" ] || { echo "::error::DOCKERHUB_USERNAME + DOCKERHUB_TOKEN secrets are required"; exit 1; }
 
+      - run: scripts/cluster-builder.sh
+        if: needs.guard.outputs.pool == 'ci-build'
+
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+        if: needs.guard.outputs.pool != 'ci-build'
         with:
           driver: ${{ runner.environment == 'self-hosted' && 'remote' || 'docker-container' }}
           endpoint: ${{ runner.environment == 'self-hosted' && env.BUILDKIT_ENDPOINT || '' }}
@@ -196,7 +200,7 @@ jobs:
 
   push:
     needs: [guard, build]
-    runs-on: ${{ needs.guard.outputs.cluster == 'true' && 'relay-release' || 'ubuntu-latest' }}
+    runs-on: ${{ needs.guard.outputs.pool }}
     environment: ${{ needs.guard.outputs.publish == 'true' && 'release' || '' }}
     permissions:
       contents: read
@@ -206,7 +210,11 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
+      - run: scripts/cluster-builder.sh
+        if: needs.guard.outputs.pool == 'ci-build'
+
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+        if: needs.guard.outputs.pool != 'ci-build'
         with:
           driver: ${{ runner.environment == 'self-hosted' && 'remote' || 'docker-container' }}
           endpoint: ${{ runner.environment == 'self-hosted' && env.BUILDKIT_ENDPOINT || '' }}
@@ -338,7 +346,7 @@ jobs:
   publish:
     needs: [guard, push]
     if: needs.guard.outputs.publish == 'true'
-    runs-on: ${{ needs.guard.outputs.cluster == 'true' && 'relay-release' || 'ubuntu-latest' }}
+    runs-on: ${{ needs.guard.outputs.pool }}
     permissions:
       contents: write
       packages: write
@@ -390,7 +398,7 @@ jobs:
   notify:
     needs: [guard, build, push, publish]
     if: (failure() || cancelled()) && !inputs.dry_run
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_POOL == 'cluster' && 'ci-small' || 'ubuntu-latest' }}
     steps:
       - name: Notify failure
         env:
