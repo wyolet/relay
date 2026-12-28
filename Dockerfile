@@ -20,7 +20,7 @@ ARG CATALOG_REF
 ARG CATALOG_SHA256
 
 # --- assets: fetch pinned UI dist + catalog data; no toolchain reaches final ---
-FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS assets
+FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS assets
 RUN apk add --no-cache curl tar jq ca-certificates
 ARG UI_VERSION
 ARG UI_SHA256
@@ -124,7 +124,7 @@ ENTRYPOINT ["/relay"]
 # the apk postgresql16 package (no LLVM JIT) — a fraction of the official
 # postgres image's size. Single-node only; production uses the lean image above
 # against managed PG.
-FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS standalone
+FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS standalone
 LABEL org.opencontainers.image.source="https://github.com/wyolet/relay"
 # apk upgrade takes base-image fixes newer than the pinned digest. libxml2 floor: CVE-2026-11979; a cached layer otherwise keeps the version it was built with.
 RUN apk upgrade --no-cache \
@@ -159,7 +159,7 @@ ENTRYPOINT ["/usr/local/bin/relay-standalone-entrypoint.sh"]
 # --- catalog-server: serves relay-catalog releases; also the catalog repo's CI tools ---
 # git is required: release data tarballs are `git archive` output. No ENTRYPOINT,
 # so `docker run <image> catalog-validate ...` runs either binary.
-FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS catalog-server
+FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS catalog-server
 LABEL org.opencontainers.image.source="https://github.com/wyolet/relay"
 RUN apk upgrade --no-cache \
     && apk add --no-cache git \
