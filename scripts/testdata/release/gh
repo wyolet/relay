@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# Answers scripts/release-pr.sh from the repository in the working directory.
+set -euo pipefail
+
+filter=.
+method=GET
+path=
+sha=
+args=("$@")
+for ((i = 0; i < $#; i++)); do
+  case ${args[i]} in
+    --jq) filter=${args[i + 1]} ;;
+    -X) method=${args[i + 1]} ;;
+    repos/*) path=${args[i]#repos/example/repo/} ;;
+    sha=*) sha=${args[i]#sha=} ;;
+  esac
+done
+
+case "$1 $2" in
+  "pr list") jq -r "$filter" <<<"$OPEN_PULLS"; exit ;;
+  "pr edit") echo "edit $3" >>"$PULL_LOG"; exit ;;
+  "pr create")
+    if [ -n "${CREATE_ERROR:-}" ]; then
+      echo "$CREATE_ERROR" >&2
+      exit 1
+    fi
+    if [ "$(git rev-list --count main..release/next)" = 0 ]; then
+      echo "pull request create failed: GraphQL: No commits between main and release/next (createPullRequest)" >&2
+      exit 1
+    fi
+    echo create >>"$PULL_LOG"
+    exit
+    ;;
+esac
+
+case "$method $path" in
+  "GET releases/latest") jq -r "$filter" <<<'{"tag_name":"v0.1.0"}' ;;
+  "GET git/ref/heads/release/next") git rev-parse --verify --quiet refs/heads/release/next ;;
+  "PATCH git/refs/heads/release/next")
+    git merge-base --is-ancestor release/next "$sha"
+    git update-ref refs/heads/release/next "$sha"
+    ;;
+  "POST git/refs") git update-ref refs/heads/release/next "$sha" ;;
+  "GET compare/"*)
+    [ -z "${COMPARE_ERROR:-}" ] || { echo "$COMPARE_ERROR" >&2; exit 1; }
+    range=${path#compare/}
+    jq -r "$filter" <<<"{\"ahead_by\":$(git rev-list --count "${range%...*}..${range#*...}")}"
+    ;;
+  *) echo "unexpected call: gh $*" >&2; exit 1 ;;
+esac

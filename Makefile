@@ -467,7 +467,7 @@ bench-gate: ## fail on an allocs/op regression beyond $(BENCH_ALLOC_TOLERANCE)%
 bench-baseline: ## regenerate $(BENCH_BASELINE) from the current tree
 	@$(call RUN_BENCH,3,--baseline $(BENCH_BASELINE))
 
-lint-rules: ## enforce the codebase rules a script can check (CLAUDE.md)
+lint-rules: ## enforce the codebase rules a script can check (AGENTS.md)
 	./scripts/check-codebase-rules.sh
 
 GOLANGCI_LINT ?= golangci-lint

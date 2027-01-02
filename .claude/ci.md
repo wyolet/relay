@@ -125,7 +125,9 @@ The reviewers are those of the branch on leaving draft. One whose job failed pos
 
 The run takes the label off when it starts, so adding it again starts the next round and cancels one still running. On a draft, a fork's PR or any other branch the label starts nothing and stays on: take it off before adding it again. GitHub starts no run for a PR that conflicts with its base.
 
-Start the gate by hand only for another choice of stages, such as an epic whose spec holds something private and must run without the spec check:
+A spec check that passed stands: later rounds skip it, also when the spec changes.
+
+Start the gate by hand only for another choice of stages. `-f spec=true` checks an epic again after a pass, for a spec that changed since. `-f spec=false` leaves the check out, for a spec that holds something private:
 
 ```sh
 gh workflow run gate.yml --ref epic/<slug> -f pr=<n> -f spec=false
@@ -200,7 +202,7 @@ A red full run on `dev` also starts `.github/workflows/fix-dev.yml`, once per fa
 
 It never merges. A failure on a commit that came from a `dev-fix` PR is not retried; the guard opens a `needs-decision` issue for a human instead. A run is skipped when `fix/dev-<sha>`, an open `dev-fix` PR or an open `needs-decision` issue already names the commit. Its tokens have contents, pull-request and issue write and at most `actions` read: no `actions` write and no `workflows` permission, so it can neither start runs nor change `.github/workflows/`.
 
-Claude Code runs as a plain `claude -p` at a pinned version (`CLAUDE_CODE_VERSION` in the workflow), started by `scripts/fixer-claude.sh`: only the Bash, Read and Edit tools, no MCP servers, hooks or plugins, no settings or `CLAUDE.md` picked up from the checked-out branch, and one model for every call. Bash is unrestricted, since the job runs on a throwaway runner and the token's scope is the boundary; the few denies (merging, starting workflows, force pushes, edits under `.github/` and `.claude/`) encode policy. Limits: 30 minutes, 80 turns, $5 per run, 16000 output tokens per request. With `CI_POOL=cluster` the fix job runs on the `relay-ci-integration` pool: Postgres, Dragonfly and ClickHouse come from the pod's sidecars, Node and `gh` are installed by the job, and the CI egress proxy has to allow the relay host in `DEV_FIXER_BASE_URL` and `api.telegram.org`.
+Claude Code runs as a plain `claude -p` at a pinned version (`CLAUDE_CODE_VERSION` in the workflow), started by `scripts/fixer-claude.sh`: only the Bash, Read and Edit tools, no MCP servers, hooks or plugins, no settings or `AGENTS.md` picked up from the checked-out branch, and one model for every call. Bash is unrestricted, since the job runs on a throwaway runner and the token's scope is the boundary; the few denies (merging, starting workflows, force pushes, edits of `AGENTS.md` and under `.github/`, `.claude/` and `.agents/`) encode policy. Limits: 30 minutes, 80 turns, $5 per run, 16000 output tokens per request. With `CI_POOL=cluster` the fix job runs on the `relay-ci-integration` pool: Postgres, Dragonfly and ClickHouse come from the pod's sidecars, Node and `gh` are installed by the job, and the CI egress proxy has to allow the relay host in `DEV_FIXER_BASE_URL` and `api.telegram.org`.
 
 When Claude ends with an error or without a result, the `Claude` step fails and the reason, with keys and tokens removed, goes only into the notification. The log, the run summary and the outcome say that the fixer could not run and that the reason is in the notification, or that no notification is configured; `Report the run` then prints that line instead of the transcript. The `fix` job sends this notification itself, through `scripts/fixer-notify.sh`. The `notify` job runs the same script at the end of every run: it writes the outcome to the run summary, and sends it to Telegram when that is configured and the `fix` job sent nothing.
 
@@ -222,7 +224,7 @@ Without the token, Claude Code signs in to relay with the key, in `--bare` mode.
 
 ## Releasing
 
-`release/next` follows the last `dev` commit whose full run passed, and there is always one open PR `release/next` → `main`. After each green full run, `scripts/release-pr.sh` (from `full.yml`) fast-forwards the branch and rewrites that PR's description: the commits since the latest release grouped as draft release notes, a link to the green run, and a checklist of what needs coordinating (a `versions.env` change, new migrations, control API code changes that may need a UI release). The PR runs no CI of its own: its head already has a green full run, and the required checks match by commit. Nothing merges or tags automatically. `DRY_RUN=1 scripts/release-pr.sh <sha> <run-url>` prints the description without touching anything.
+`release/next` follows the last `dev` commit whose full run passed, and one PR `release/next` → `main` stays open while that commit has something `main` lacks. After each green full run, `scripts/release-pr.sh` (from `full.yml`) fast-forwards the branch and rewrites that PR's description: the commits since the latest release grouped as draft release notes, a link to the green run, and a checklist of what needs coordinating (a `versions.env` change, new migrations, control API code changes that may need a UI release). The PR runs no CI of its own: its head already has a green full run, and the required checks match by commit. Nothing merges or tags automatically. `DRY_RUN=1 scripts/release-pr.sh <sha> <run-url>` prints the description without touching anything.
 
 1. Work through the checklist in the release PR.
 2. Merge it with a merge commit. That creates a new commit on `main`.

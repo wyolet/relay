@@ -106,6 +106,9 @@ func TestGatePlan(t *testing.T) {
 		{"batch recheck without the bug report", "batch/01.02.26", recordedReviews(t, 1, 4), []string{"RECHECK=true"}, bugReviewerOnly},
 		{"epic of documentation leaving draft", "epic/x", nil, []string{"DOCS_ONLY=true"}, fullTierOnly},
 		{"batch of documentation leaving draft", "batch/01.02.26", nil, []string{"DOCS_ONLY=true"}, fullTierOnly},
+		{"by hand with the default", "epic/x", nil, []string{"SPEC=auto"}, everythingOnEpic},
+		{"by hand asking for the spec check", "epic/x", recordedReviews(t, 0, 1, 2, 3, 4, 5), []string{"SPEC=true"}, everythingOnEpic},
+		{"by hand asking for the spec check of a batch", "batch/01.02.26", nil, []string{"SPEC=true"}, everythingOnBatch},
 		{"by hand with inputs", "epic/x", nil, []string{"SPEC=false", `REVIEWERS=["bug-reviewer"]`}, bugReviewerOnly},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -133,5 +136,12 @@ func TestGatePlanRefuses(t *testing.T) {
 				t.Errorf("planned %q", out)
 			}
 		})
+	}
+}
+
+func TestGatePlanRefusesAnUnknownSpecChoice(t *testing.T) {
+	t.Parallel()
+	if out, err := gatePlan(t, "epic/x", "example/repo", nil, "SPEC=yes"); err == nil {
+		t.Errorf("planned %q", out)
 	}
 }
