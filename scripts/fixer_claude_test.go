@@ -223,7 +223,7 @@ func TestFixerClaudeSignIn(t *testing.T) {
 			for _, limit := range []string{
 				"--setting-sources user", "--tools Bash,Read,Edit", "--strict-mcp-config", "--permission-mode dontAsk",
 				"--max-turns 80", "--max-budget-usd 5", "--model some-model", `"availableModels":["some-model"]`,
-				"--disallowedTools Agent TaskStop WebFetch WebSearch mcp__* Edit(.github/**) Edit(.claude/**) " +
+				"--disallowedTools Agent TaskStop WebFetch WebSearch mcp__* Edit(.github/**) Edit(.claude/**) Edit(.agents/**) Edit(AGENTS.md) " +
 					"Bash(gh pr merge *) Bash(gh workflow *) Bash(git push *--force*) Bash(git push * -f*) --",
 			} {
 				if !strings.Contains(args, limit) {

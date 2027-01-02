@@ -1,6 +1,22 @@
 # Reviewing Relay
 
-An index. A script matches a change to this table, and the reviewer reads the pages of the rows that match, as they stand on the base. The rules for everybody are in `CLAUDE.md`, and a break of one blocks.
+What every reviewer here reads, on a ticket and on an epic. The general points come first, then the pages for what the change touches.
+
+## On every change
+
+All of these block, except those marked as noted. On a ticket, ask them of the changed lines. On an epic, ask them of the whole: each ticket can be fine and their sum not.
+
+- **Does it keep what always holds?** The numbered rules in `AGENTS.md`.
+- **Is it in the right place?** `.claude/architecture.md` says what each part holds. Name the better place when there is one.
+- **Is it needed?** (noted) The smallest change that does the job. What exists is extended, and nothing is built for later.
+- **Is there one way?** The old way goes together with its tests, settings and docs.
+- **Is the cause fixed?** Where it starts, not around it with a flag or a special case.
+- **Does it do only what it says?** An effect that neither the name nor the docs tell is a finding.
+- **Can it be read?** (noted) The code can be followed without the description.
+
+## Pages by what it touches
+
+A script matches the change to this table. Read the pages of the rows that match, as they stand on the base.
 
 | The change touches | Read |
 |---|---|

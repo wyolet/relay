@@ -17,7 +17,7 @@ stdout=$RUNNER_TEMP/claude.stdout stderr=$RUNNER_TEMP/claude.stderr
 key=$RELAY_API_KEY token=${CLAUDE_CODE_OAUTH_TOKEN:-}
 unset RELAY_API_KEY CLAUDE_CODE_OAUTH_TOKEN ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN ANTHROPIC_CUSTOM_HEADERS
 # Bare mode never reads the token. Safe mode does, and also leaves out hooks, plugins, skills, MCP servers
-# and CLAUDE.md of the checked-out branch.
+# and AGENTS.md of the checked-out branch.
 if [ -n "$token" ]; then
   export CLAUDE_CODE_OAUTH_TOKEN=$token
   export ANTHROPIC_CUSTOM_HEADERS="X-WR-API-Key: $key"$'\n'"X-WR-Proxy-Mode: Proxy"
@@ -45,7 +45,7 @@ timeout --signal=TERM --kill-after=1m "$limit" claude -p "$prompt" \
   --tools "Bash,Read,Edit" \
   --allowedTools Bash Read Edit \
   --disallowedTools Agent TaskStop WebFetch WebSearch "mcp__*" \
-    "Edit(.github/**)" "Edit(.claude/**)" \
+    "Edit(.github/**)" "Edit(.claude/**)" "Edit(.agents/**)" "Edit(AGENTS.md)" \
     "Bash(gh pr merge *)" "Bash(gh workflow *)" "Bash(git push *--force*)" "Bash(git push * -f*)" \
   --strict-mcp-config --permission-mode dontAsk --permission-prompts none \
   --max-turns 80 --max-budget-usd 5 \

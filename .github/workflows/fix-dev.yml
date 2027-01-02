@@ -247,7 +247,7 @@ jobs:
       - if: env.HAS_APP != 'true'
         run: echo "::warning::RELAY_CI_APP_ID or RELAY_CI_APP_KEY is not set; a fix pull request won't start CI on its own"
 
-      # No MCP servers, hooks, plugins, CLAUDE.md auto-discovery or settings from
+      # No MCP servers, hooks, plugins, AGENTS.md auto-discovery or settings from
       # the checked-out branch, one model for every call. Bash is unrestricted on
       # this throwaway runner; the job token's scope is the boundary, and the
       # denies only encode policy.
@@ -284,7 +284,7 @@ jobs:
           cat > "$RUNNER_TEMP/prompt.md" <<EOF
           The full CI run on \`$TARGET\` failed at commit $SHA. The last commit whose full run passed is \`$GOOD_SHA\` (empty means unknown: bisect from the commit before the failing one backwards, at most 20 commits). The failing jobs' logs are in $LOG.
 
-          Read CLAUDE.md and .claude/ci.md first. You are on branch fix/dev-$SHORT, created at the failing commit.
+          Read AGENTS.md, .agents/coding/builder.md and .claude/ci.md first. You are on branch fix/dev-$SHORT, created at the failing commit.
 
           1. Reproduce. From the log, find the failing test or check and run only that, e.g. \`go test ./<pkg> -run '^<Test>$'\`; add \`-tags=integration\` for integration tests. Postgres, Dragonfly and ClickHouse are running; RELAY_TEST_PG_DSN, RELAY_TEST_REDIS_ADDR and RELAY_TEST_CH_DSN are set.
           2. Bisect the range with that test only (\`git bisect start <bad> <good>\`, \`git bisect run ...\`) to find the culprit commit, then \`git bisect reset\` and \`git switch fix/dev-$SHORT\`.
@@ -294,7 +294,7 @@ jobs:
 
           (b) The fix is not small, touches the architecture or a design decision, or you could not reproduce or bisect. Open one issue: \`gh issue create --label needs-decision\`, title \`dev $SHORT: <summary>\`, with the failure, the culprit commit, the root cause and the options you see. Then stop: push nothing, open no PR, write no draft code.
 
-          Change nothing under .github/ or .claude/ and never touch .env. Never merge anything.
+          Change nothing under .github/, .claude/ or .agents/, leave AGENTS.md as it is, and never touch .env. Never merge anything.
           EOF
           "$RUNNER_TEMP/fixer-claude.sh" "$RUNNER_TEMP/prompt.md"
 

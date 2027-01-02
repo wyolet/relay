@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Enforces the codebase rules a script can check. They must hold on every commit.
-# The rules and their numbers are in CLAUDE.md, "Rules a change must not break".
+# The rules and their numbers are in AGENTS.md, "What always holds".
 #
 # These are mostly import-graph checks — the unambiguous, automatable core of the
 # rules. (Rule 3's broader "no vendor *names* in app/" also covers error
@@ -122,7 +122,7 @@ fi
 
 if [ $fail -ne 0 ]; then
   echo
-  echo "Codebase-rule check FAILED — see CLAUDE.md, \"Rules a change must not break\"."
+  echo "Codebase-rule check FAILED — see AGENTS.md, \"What always holds\"."
   exit 1
 fi
 echo
