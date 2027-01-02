@@ -7,7 +7,6 @@ Wyolet Relay is a high-throughput LLM router in Go: self-hosted, Kubernetes-nati
 | Work | Read |
 |---|---|
 | Writing code | `CONTRIBUTING.md` |
-| Reviewing a ticket's pull request | `REVIEW.md`, before the diff |
 | Understanding a part: packages, domain model, API, auth, key pooling | that section of `.claude/architecture.md` |
 | Branches, CI, releases | `.claude/ci.md` |
 
