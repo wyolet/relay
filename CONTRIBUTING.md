@@ -75,7 +75,7 @@ The repo is a **multi-module monorepo**: the server module (`github.com/wyolet/r
 
 ## Rules a change must not break
 
-They are listed in [`CLAUDE.md`](CLAUDE.md#rules-a-change-must-not-break). `make lint-rules` checks the ones a script can check, and must pass on every commit. A vendor name in `app/` is fine in catalog data, an error message or a URL path.
+They are listed in [`AGENTS.md`](AGENTS.md#what-always-holds). `make lint-rules` checks the ones a script can check, and must pass on every commit. A vendor name in `app/` is fine in catalog data, an error message or a URL path.
 
 ## Conventions
 
@@ -85,7 +85,7 @@ Treat every file as public: a tracked file holds no plans, private hosts or deci
 - **Names** are direct. A function's name says what its body does, a variable's what it holds. No abstract concepts and no marketing words: the code must read without outside context.
 - **Commits and pull requests** are minimal and specific: what changed, why, and what was decided, not what the diff already shows. Reference issues and related pull requests. Technical tone, and nothing a public reader could not follow.
 - **Docs** answer how to do something, or how and why it works this way; the code says what is done. Keep them short and technical, without marketing words.
-- **Plans, designs and roadmaps** stay in `.tmp/`, which is gitignored. `docs/` states facts only. [`CLAUDE.md`](CLAUDE.md) stays short: rules and where to read, no current state.
+- **Plans, designs and roadmaps** stay in `.tmp/`, which is gitignored. `docs/` states facts only. [`AGENTS.md`](AGENTS.md) stays short: what relay is, what always holds and where to read, no current state.
 - **Configuration** goes through `.env` or the tool's own configuration, never hardcoded. Concrete hosts stay in `.env`; `.env.example` has neutral placeholders.
 
 Prefer the simple design. Push back when a feature does not earn its complexity, take the boring choice at the edges (the router is one) and spend the effort in the pipeline. Three similar lines are better than a premature abstraction.
@@ -107,7 +107,7 @@ A request goes from the inbound shape to canonical (`sdk/v1`) to the upstream sh
 - **`extensions` holds what is specific to a vendor** and has no clean counterpart, such as safety settings, on `Request` and `Response`. Do not add a top-level canonical field for it. Prompt caching is the exception, because its intent is the same across vendors: `Request.CacheConfig` and the per-item `ItemCacheConfig`. No vendor's cache vocabulary reaches canonical, and the hit rate is read from `Usage["cache_read"]`.
 - **`provider_data` holds opaque blobs**, signed or encrypted by the vendor, as `json.RawMessage` on the item they belong to. They return verbatim to the same vendor and are dropped for another.
 - **A refusal is a finish reason, not an item type.** Its text is a normal `message` item and the response has `finish_reason: "refusal"`. There is no `refusal_part`.
-- **Nothing is dropped silently**, in either direction: rule 4 in [`CLAUDE.md`](CLAUDE.md#rules-a-change-must-not-break).
+- **Nothing is dropped silently**, in either direction: rule 4 in [`AGENTS.md`](AGENTS.md#what-always-holds).
 - **`app/httpapi/inference/` does not know the shapes.** Routes are mounted from the registry with `inference.MountRegistry`. A new shape is a `Spec` in `internal/adapterspecs`; tests take theirs from `adapterspecs.Specs()`.
 
 What relay sends and answers for every pair of inbound and upstream shape is recorded in `app/httpapi/inference/testdata/shape_pairs/recorded`, one file per pair, and `TestRecordedShapePairs` fails on the first byte that differs. When a change is meant to alter those bytes, record them again and review the diff:

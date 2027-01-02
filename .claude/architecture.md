@@ -1,6 +1,6 @@
 # Architecture
 
-How Relay is built. Read the section for the part you work on. The rules a change must not break are in [`CLAUDE.md`](../CLAUDE.md), how code is written is in [`CONTRIBUTING.md`](../CONTRIBUTING.md), and what operators see is in [`docs/`](../docs/). Each package's doc comment (`go doc ./app/plan`) is more detailed than its line here.
+How Relay is built. Read the section for the part you work on. The rules a change must not break are in [`AGENTS.md`](../AGENTS.md#what-always-holds), how code is written is in [`CONTRIBUTING.md`](../CONTRIBUTING.md), and what operators see is in [`docs/`](../docs/). Each package's doc comment (`go doc ./app/plan`) is more detailed than its line here.
 
 ## Scope
 
