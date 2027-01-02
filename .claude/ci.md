@@ -125,7 +125,9 @@ The reviewers are those of the branch on leaving draft. One whose job failed pos
 
 The run takes the label off when it starts, so adding it again starts the next round and cancels one still running. On a draft, a fork's PR or any other branch the label starts nothing and stays on: take it off before adding it again. GitHub starts no run for a PR that conflicts with its base.
 
-Start the gate by hand only for another choice of stages, such as an epic whose spec holds something private and must run without the spec check:
+A spec check that passed stands: later rounds skip it, also when the spec changes.
+
+Start the gate by hand only for another choice of stages. `-f spec=true` checks an epic again after a pass, for a spec that changed since. `-f spec=false` leaves the check out, for a spec that holds something private:
 
 ```sh
 gh workflow run gate.yml --ref epic/<slug> -f pr=<n> -f spec=false
