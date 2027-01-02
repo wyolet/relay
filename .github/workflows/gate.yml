@@ -13,9 +13,10 @@ on:
         type: number
         required: true
       spec:
-        description: Run the spec check; an epic only
-        type: boolean
-        default: true
+        description: "An epic's spec check. auto: until it has passed; true: also after it passed; false: never"
+        type: choice
+        options: [auto, 'true', 'false']
+        default: auto
       reviewers:
         description: Reviewers to run, as a JSON array; empty runs the usual ones for the branch
         type: string
@@ -223,6 +224,7 @@ jobs:
         if: steps.label.outputs.skip != 'true'
         with:
           pr: ${{ env.PR }}
+          again: ${{ inputs.spec == 'true' }}
           anthropic-base-url: ${{ vars.ANTHROPIC_BASE_URL }}
           claude-code-oauth-token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           relay-api-key: ${{ secrets.RELAY_API_KEY }}

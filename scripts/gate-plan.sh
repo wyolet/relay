@@ -28,7 +28,14 @@ has_report() {
 
 case $BRANCH in
   epic/*)
-    spec=${SPEC:-true}
+    case ${SPEC:-auto} in
+      auto | true) spec=true ;;
+      false) spec=false ;;
+      *)
+        echo "::error::spec is auto, true or false, not $SPEC" >&2
+        exit 1
+        ;;
+    esac
     reviewers=(bug-reviewer test-reviewer perf-reviewer cleanup-reviewer)
     ;;
   batch/*)
